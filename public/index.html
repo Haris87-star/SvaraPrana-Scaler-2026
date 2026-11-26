@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -31,11 +32,14 @@
       --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
 
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
     }
 
-    html, body {
+    html,
+    body {
       margin: 0;
       padding: 0;
       background-color: var(--bg-canvas);
@@ -46,7 +50,10 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    button, input, select, textarea {
+    button,
+    input,
+    select,
+    textarea {
       font: inherit;
       color: inherit;
     }
@@ -290,7 +297,8 @@
       color: var(--ink-secondary);
     }
 
-    .input, .select {
+    .input,
+    .select {
       width: 100%;
       min-height: 42px;
       padding: 9px 12px;
@@ -301,7 +309,8 @@
       font-size: 0.94rem;
     }
 
-    .input:focus, .select:focus {
+    .input:focus,
+    .select:focus {
       border-color: var(--sage);
       outline: none;
       box-shadow: 0 0 0 3px rgba(61, 107, 89, 0.14);
@@ -590,24 +599,30 @@
         grid-template-columns: 1fr;
         padding: 14px;
       }
+
       .side-nav {
         position: static;
         flex-direction: row;
         overflow-x: auto;
       }
+
       .side-note {
         display: none;
       }
+
       .nav-btn {
         white-space: nowrap;
         justify-content: center;
       }
-      .grid-2, .grid-3 {
+
+      .grid-2,
+      .grid-3 {
         grid-template-columns: 1fr;
       }
     }
   </style>
 </head>
+
 <body>
   <header class="app-header">
     <div class="header-inner">
@@ -630,24 +645,29 @@
 
   <main class="workspace">
     <nav class="side-nav" aria-label="Caregiver Navigation">
-      <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="true" data-tab="tab-vitality">
+      <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="true"
+        data-tab="tab-vitality">
         <span>Voice Check-In</span>
       </button>
-      <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-medication">
+      <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false"
+        data-tab="tab-medication">
         <span>Medications &amp; Refills</span>
         <span id="medBadgeCount" class="badge" style="padding:2px 8px;font-size:0.74rem;">0/0</span>
       </button>
-      <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-escalation">
+      <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false"
+        data-tab="tab-escalation">
         <span>Care Circle &amp; Safety</span>
       </button>
       <div class="side-note">
-        Voice audio stays in temporary memory, clears immediately after feature extraction, and never overwrites clinical diagnosis.
+        Voice audio stays in temporary memory, clears immediately after feature extraction, and never overwrites
+        clinical diagnosis.
       </div>
     </nav>
 
     <div style="display:flex;flex-direction:column;gap:18px;min-width:0;">
       <div id="connectionAlert" class="notice notice--caution" style="display:none;" role="alert">
-        Backend API is not reachable at the configured URL. Start <code>python server.py</code> on port 8000 to persist check-ins, medications, refills, and acoustic telemetry.
+        Backend API is not reachable at the configured URL. Start <code>python server.py</code> on port 8000 to persist
+        check-ins, medications, refills, and acoustic telemetry.
       </div>
 
       <!-- TAB 1: VOICE CHECK-IN & ACOUSTIC TELEMETRY -->
@@ -663,13 +683,13 @@
             </button>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-3">
             <div class="field-group">
               <label class="field-label" for="patientSelect">Active Care Profile</label>
               <select id="patientSelect" class="select"></select>
             </div>
             <div class="field-group">
-              <label class="field-label" for="langSelect">Primary Voice Language</label>
+              <label class="field-label" for="langSelect">Elder Spoken Language</label>
               <select id="langSelect" class="select">
                 <option value="kn">Kannada (ಕನ್ನಡ)</option>
                 <option value="ta">Tamil (தமிழ்)</option>
@@ -678,13 +698,32 @@
                 <option value="en">English (India)</option>
               </select>
             </div>
+            <div class="field-group">
+              <label class="field-label" for="caregiverLangSelect">Caregiver UI Preference</label>
+              <select id="caregiverLangSelect" class="select">
+                <option value="en">English (India)</option>
+                <option value="kn">Kannada (ಕನ್ನಡ)</option>
+                <option value="ta">Tamil (தமிழ்)</option>
+                <option value="te">Telugu (తెలుగు)</option>
+                <option value="hi">Hindi (हिन्दी)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-row" style="margin-top:10px;justify-content:space-between;">
+            <span id="ttsEngineBadge" class="badge">Checking Sarvam TTS…</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;color:var(--ink-secondary);cursor:pointer;">
+              <input id="autoListenToggle" type="checkbox" style="width:16px;height:16px;accent-color:var(--sage);">
+              Auto-activate mic after bot finishes speaking
+            </label>
           </div>
 
           <div id="telephonyBanner" class="notice" style="margin-top:12px;">
             Checking telephony configuration…
           </div>
           <div id="consentWarningBanner" class="notice notice--caution" style="margin-top:10px;display:none;">
-            Voice processing consent is disabled for this profile. <button id="btnQuickEnableVoiceConsent" class="btn btn-secondary btn-sm" type="button" style="margin-left:8px;">Grant Voice Consent</button>
+            Voice processing consent is disabled for this profile. <button id="btnQuickEnableVoiceConsent"
+              class="btn btn-secondary btn-sm" type="button" style="margin-left:8px;">Grant Voice Consent</button>
           </div>
         </div>
 
@@ -692,7 +731,8 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Voice Check-In Conversation</h2>
-              <p id="voiceStateText" class="card-desc">Press Start Check-In to speak or use microphone, text, or keypad fallback.</p>
+              <p id="voiceStateText" class="card-desc">Press Start Check-In to speak or use microphone, text, or keypad
+                fallback.</p>
             </div>
             <div class="btn-row">
               <button id="btnStartVoiceSession" class="btn btn-primary" type="button">Start Check-In</button>
@@ -704,26 +744,34 @@
           <div class="voice-stage">
             <div class="meter-wrap" aria-label="Microphone audio level">
               <span class="field-label" style="min-width:95px;">Mic Level</span>
-              <div class="meter-track"><div id="micLevelFill" class="meter-fill"></div></div>
+              <div class="meter-track">
+                <div id="micLevelFill" class="meter-fill"></div>
+              </div>
               <span id="speechSupportTag" class="badge">Mic idle</span>
             </div>
 
             <div id="conversationLog" class="transcript-log" aria-live="polite">
-              <div class="notice">No conversation turns yet. Start a voice check-in or initiate Voice Demo Mode above.</div>
+              <div class="notice">No conversation turns yet. Start a voice check-in or initiate Voice Demo Mode above.
+              </div>
             </div>
 
             <form id="voiceTurnForm" class="btn-row" style="align-items:stretch;">
-              <input id="voiceTextInput" class="input" type="text" style="flex:1;min-width:220px;" placeholder="Speak or type elder reply (e.g. 'ಹೌದು ತಗೊಂಡೆ', 'Aama saaptuten', 'Not taken yet')…" aria-label="Elder spoken or typed response">
+              <input id="voiceTextInput" class="input" type="text" style="flex:1;min-width:220px;"
+                placeholder="Speak or type elder reply (e.g. 'ಹೌದು ತಗೊಂಡೆ', 'Aama saaptuten', 'Not taken yet')…"
+                aria-label="Elder spoken or typed response">
               <button class="btn btn-primary" type="submit">Send Reply</button>
             </form>
 
             <div>
-              <div class="field-label" style="margin-bottom:6px;">Keypad / Quick Fallback (Feature-Phone DTMF Equivalent)</div>
+              <div class="field-label" style="margin-bottom:6px;">Keypad / Quick Fallback (Feature-Phone DTMF
+                Equivalent)</div>
               <div class="btn-row">
                 <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="1" type="button">1 · Taken</button>
                 <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="2" type="button">2 · Not Taken Yet</button>
-                <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="0" type="button">0 · Repeat / Unclear</button>
-                <button class="btn btn-danger-outline btn-sm dtmf-btn" data-dtmf="9" type="button">9 · Need Help</button>
+                <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="0" type="button">0 · Repeat /
+                  Unclear</button>
+                <button class="btn btn-danger-outline btn-sm dtmf-btn" data-dtmf="9" type="button">9 · Need
+                  Help</button>
               </div>
             </div>
           </div>
@@ -733,20 +781,40 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Measured Acoustic Signals (Volatile RAM)</h2>
-              <p class="card-desc">Computed exclusively from real captured audio samples. Low-SNR or silent segments show N/A rather than fabricated metrics.</p>
+              <p class="card-desc">Computed exclusively from real captured audio samples. Low-SNR or silent segments
+                show N/A rather than fabricated metrics.</p>
             </div>
             <span id="ramPurgeBadge" class="badge">No audio buffer active</span>
           </div>
           <div id="acousticMetricsGrid" class="metric-grid">
-            <div class="metric-tile"><div class="metric-label">Signal Quality</div><div class="metric-value">Awaiting mic capture</div></div>
-            <div class="metric-tile"><div class="metric-label">Fundamental Pitch (F0)</div><div class="metric-value">—</div></div>
-            <div class="metric-tile"><div class="metric-label">Pitch Variation</div><div class="metric-value">—</div></div>
-            <div class="metric-tile"><div class="metric-label">RMS Energy</div><div class="metric-value">—</div></div>
-            <div class="metric-tile"><div class="metric-label">Pause Duration</div><div class="metric-value">—</div></div>
-            <div class="metric-tile"><div class="metric-label">SNR / Jitter</div><div class="metric-value">—</div></div>
+            <div class="metric-tile">
+              <div class="metric-label">Signal Quality</div>
+              <div class="metric-value">Awaiting mic capture</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Fundamental Pitch (F0)</div>
+              <div class="metric-value">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Pitch Variation</div>
+              <div class="metric-value">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">RMS Energy</div>
+              <div class="metric-value">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">Pause Duration</div>
+              <div class="metric-value">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-label">SNR / Jitter</div>
+              <div class="metric-value">—</div>
+            </div>
           </div>
           <div id="hesitationGuidanceBox" class="notice" style="margin-top:12px;">
-            Hesitation cues are used solely to prompt gentle clarification or caregiver follow-up — never to infer deception or medical diagnoses.
+            Hesitation cues are used solely to prompt gentle clarification or caregiver follow-up — never to infer
+            deception or medical diagnoses.
           </div>
         </div>
       </section>
@@ -762,7 +830,8 @@
           </div>
           <div id="medicationList" class="item-list"></div>
 
-          <form id="addMedicationForm" class="grid-3" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);align-items:end;">
+          <form id="addMedicationForm" class="grid-3"
+            style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);align-items:end;">
             <div class="field-group">
               <label class="field-label" for="medNameInput">Medication Name</label>
               <input id="medNameInput" class="input" type="text" required placeholder="e.g. Amlodipine">
@@ -791,7 +860,8 @@
           </div>
           <div id="reminderList" class="item-list"></div>
 
-          <form id="addReminderForm" class="grid-3" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
+          <form id="addReminderForm" class="grid-3"
+            style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
             <div class="field-group">
               <label class="field-label" for="remTitleInput">Reminder Title</label>
               <input id="remTitleInput" class="input" type="text" required placeholder="Evening BP Medicine Check">
@@ -808,7 +878,8 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Jan Aushadhi Refill Tracking</h2>
-              <p class="card-desc">Refill drafts always remain paused until a registered family caregiver explicitly approves dispatch.</p>
+              <p class="card-desc">Refill drafts always remain paused until a registered family caregiver explicitly
+                approves dispatch.</p>
             </div>
             <button id="btnRequestRefill" class="btn btn-primary btn-sm" type="button">Request Refill Draft</button>
           </div>
@@ -832,12 +903,14 @@
           <div class="card-header">
             <div>
               <h2 class="card-title" style="color:var(--emergency);">Emergency Escalation &amp; Location Status</h2>
-              <p class="card-desc">Simulated emergency drills record caregiver alerts clearly and NEVER claim live 108 ambulance dispatch.</p>
+              <p class="card-desc">Simulated emergency drills record caregiver alerts clearly and NEVER claim live 108
+                ambulance dispatch.</p>
             </div>
           </div>
 
           <div id="gpsStatusBanner" class="notice" style="margin-bottom:12px;">
-            Browser GPS not queried yet. Registered home address will be used unless device location permission is granted.
+            Browser GPS not queried yet. Registered home address will be used unless device location permission is
+            granted.
           </div>
 
           <div class="btn-row">
@@ -859,7 +932,8 @@
           </div>
           <div id="careCircleList" class="item-list"></div>
 
-          <form id="addContactForm" class="grid-3" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
+          <form id="addContactForm" class="grid-3"
+            style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
             <div class="field-group">
               <label class="field-label" for="contactNameInput">Contact Name</label>
               <input id="contactNameInput" class="input" type="text" required placeholder="e.g. Dr. Nair">
@@ -876,7 +950,8 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Privacy, Consent &amp; Data Deletion (DPDP Act 2023)</h2>
-              <p class="card-desc">Manage consent flags, API endpoint URL, and immediate erasure of stored patient records.</p>
+              <p class="card-desc">Manage consent flags, API endpoint URL, and immediate erasure of stored patient
+                records.</p>
             </div>
           </div>
 
@@ -891,13 +966,15 @@
           <div class="switch-row">
             <div>
               <div class="item-title">Ephemeral Acoustic Telemetry Consent</div>
-              <div class="item-sub">Extracts pitch/pause/SNR metrics in RAM only; raw voice waveform is never saved.</div>
+              <div class="item-sub">Extracts pitch/pause/SNR metrics in RAM only; raw voice waveform is never saved.
+              </div>
             </div>
             <input id="consentTelemetryToggle" type="checkbox" style="width:20px;height:20px;accent-color:var(--sage);">
           </div>
 
           <div class="btn-row" style="margin-top:16px;">
-            <button id="btnPrivacyShield" class="btn btn-danger-outline" type="button">Delete All Telemetry Data for Active Elder</button>
+            <button id="btnPrivacyShield" class="btn btn-danger-outline" type="button">Delete All Telemetry Data for
+              Active Elder</button>
           </div>
 
           <div id="auditLogList" class="item-list" style="margin-top:16px;"></div>
@@ -917,7 +994,7 @@
     (function () {
       'use strict';
 
-      const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+      const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
       const LANG_BCP47 = {
         kn: 'kn-IN',
         ta: 'ta-IN',
@@ -940,11 +1017,19 @@
         escalations: [],
         auditEvents: [],
         backendConnected: false,
+        ttsStatus: null,
         recognition: null,
         isListening: false,
+        isSpeaking: false,
+        speechSeq: 0,
+        activeAudio: null,
+        activeAudioUrl: null,
+        ttsAbortController: null,
+        voicesLoaded: false,
         audioContext: null,
         mediaStream: null,
         scriptNode: null,
+        gainNode: null,
         recordedChunks: [],
         sampleRate: 16000,
         lastPromptEndedAt: null,
@@ -966,7 +1051,7 @@
           headers: { 'Content-Type': 'application/json' }
         }, options || {}));
         let payload = {};
-        try { payload = await res.json(); } catch (_) {}
+        try { payload = await res.json(); } catch (_) { }
         if (!res.ok) {
           throw new Error(payload.detail || ('HTTP ' + res.status));
         }
@@ -1032,6 +1117,7 @@
         const active = getActivePatient();
         if (syncLang) {
           el('langSelect').value = active.language || 'kn';
+          el('caregiverLangSelect').value = active.caregiver_language || 'en';
         }
         const voiceOk = Boolean(active.consent_voice);
         const telemetryOk = Boolean(active.consent_telemetry);
@@ -1343,13 +1429,16 @@
 
       async function refreshAll(syncLang) {
         try {
-          const [health, patientsRes, telStatus] = await Promise.all([
+          const [health, patientsRes, telStatus, ttsStatus] = await Promise.all([
             apiFetch('/api/system/health'),
             apiFetch('/api/patients'),
-            apiFetch('/api/telephony/status')
+            apiFetch('/api/telephony/status'),
+            apiFetch('/api/tts/status').catch(() => null)
           ]);
           state.patients = patientsRes.patients || [];
           state.telephony = telStatus || health.telephony;
+          state.ttsStatus = ttsStatus || health.tts || null;
+          renderTtsStatusBadge();
           if (!state.patients.find((p) => p.id === state.activePatientId) && state.patients.length) {
             state.activePatientId = state.patients[0].id;
           }
@@ -1360,37 +1449,229 @@
         }
       }
 
-      function speakText(text, langCode) {
-        if (!('speechSynthesis' in window) || !text) return;
+      function renderTtsStatusBadge() {
+        const b = el('ttsEngineBadge');
+        if (!b) return;
+        const tts = state.ttsStatus;
+        if (tts && tts.sarvam_enabled && tts.sarvam_configured) {
+          b.className = 'badge badge--sage';
+          const lang = el('langSelect').value || 'kn';
+          const spk = tts.supported_languages && tts.supported_languages[lang] ? tts.supported_languages[lang].speaker : tts.model;
+          b.textContent = 'TTS: Sarvam ' + tts.model + ' (' + spk + ')';
+        } else {
+          b.className = 'badge badge--caution';
+          b.textContent = 'Voice Engine: Phase 1 Offline Interfaces Ready · Matching Native Voices Only (Paid APIs Disabled)';
+        }
+      }
+
+      async function ensureBrowserVoicesLoaded() {
+        if (!('speechSynthesis' in window)) return [];
+        let voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        if (voices && voices.length > 0) return voices;
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if ('onvoiceschanged' in window.speechSynthesis) {
+              window.speechSynthesis.onvoiceschanged = null;
+            }
+            resolve();
+          };
+          window.speechSynthesis.onvoiceschanged = finish;
+          setTimeout(finish, 1200);
+        });
+        return window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      }
+
+      function findMatchingBrowserVoice(voices, langCode) {
+        const prefix = (langCode || 'en').toLowerCase().split('-')[0];
+        const bcp = (LANG_BCP47[prefix] || 'en-IN').toLowerCase();
+        const exact = voices.find((v) => v.lang && v.lang.toLowerCase() === bcp);
+        if (exact) return exact;
+        return voices.find((v) => {
+          const vl = (v.lang || '').toLowerCase();
+          return vl === prefix || vl.startsWith(prefix + '-');
+        }) || null;
+      }
+
+      function stopActiveSpeech() {
+        state.isSpeaking = false;
+        if (state.ttsAbortController) {
+          try { state.ttsAbortController.abort(); } catch (_) { }
+          state.ttsAbortController = null;
+        }
+        if (state.activeAudio) {
+          try {
+            state.activeAudio.pause();
+            state.activeAudio.src = '';
+          } catch (_) { }
+          state.activeAudio = null;
+        }
+        if (state.activeAudioUrl) {
+          try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
+          state.activeAudioUrl = null;
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch (_) { }
+        }
+        if (!state.isListening) {
+          el('btnStopVoice').disabled = true;
+        }
+      }
+
+      function handleSpeechEnded(seqId) {
+        if (seqId !== state.speechSeq) return;
+        state.isSpeaking = false;
+        state.lastPromptEndedAt = Date.now();
+        el('btnStopVoice').disabled = !state.isListening;
+        el('speechSupportTag').textContent = 'Ready for elder speech';
+        if (state.activeAudioUrl) {
+          try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
+          state.activeAudioUrl = null;
+        }
+        if (el('autoListenToggle') && el('autoListenToggle').checked && !state.isListening) {
+          setTimeout(() => {
+            if (!state.isSpeaking && !state.isListening && state.sessionId) {
+              startMicrophoneCapture();
+            }
+          }, 300);
+        }
+      }
+
+      async function speakNativeMatchingLocale(text, langCode, seqId) {
+        if (!('speechSynthesis' in window)) return false;
+        const voices = await ensureBrowserVoicesLoaded();
+        if (seqId !== state.speechSeq) return false;
+        const matchedVoice = findMatchingBrowserVoice(voices, langCode);
+        // Never silently use an English browser voice for regional languages
+        if (!matchedVoice) return false;
+
+        return new Promise((resolve) => {
+          try {
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.voice = matchedVoice;
+            utter.lang = matchedVoice.lang || LANG_BCP47[langCode] || 'en-IN';
+            utter.rate = 0.92;
+            state.isSpeaking = true;
+            el('btnStopVoice').disabled = false;
+            el('speechSupportTag').textContent = 'Speaking (Browser · ' + matchedVoice.name + ')';
+            utter.onend = () => {
+              handleSpeechEnded(seqId);
+              resolve(true);
+            };
+            utter.onerror = () => {
+              handleSpeechEnded(seqId);
+              resolve(false);
+            };
+            window.speechSynthesis.speak(utter);
+          } catch (_) {
+            resolve(false);
+          }
+        });
+      }
+
+      async function speakText(text, langCode) {
+        if (!text) return;
+        const lang = (langCode || el('langSelect').value || 'kn').toLowerCase();
+        const mySeq = ++state.speechSeq;
+
+        // Prevent overlap & stop active microphone before emitting audio so mic cannot hear bot
+        if (state.isListening) {
+          stopAllAudioCaptureAndZeroBuffer();
+        }
+        stopActiveSpeech();
+
+        el('btnStopVoice').disabled = false;
+        el('speechSupportTag').textContent = 'Synthesizing ' + (LANG_BCP47[lang] || lang) + '…';
+
         try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(text);
-          const bcp = LANG_BCP47[langCode] || 'en-IN';
-          utter.lang = bcp;
-          utter.rate = 0.94;
-          const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-          const match = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(bcp.split('-')[0].toLowerCase()));
-          if (match) utter.voice = match;
-          utter.onend = () => { state.lastPromptEndedAt = Date.now(); };
-          window.speechSynthesis.speak(utter);
-        } catch (_) {
-          state.lastPromptEndedAt = Date.now();
+          const ctrl = new AbortController();
+          state.ttsAbortController = ctrl;
+          const res = await fetch(API_BASE + '/api/tts/synthesize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({
+              text: text,
+              language: lang,
+              patient_id: state.activePatientId,
+              session_id: state.sessionId,
+              pace: 0.92,
+              codec: 'mp3',
+              is_personalized: true
+            })
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (mySeq !== state.speechSeq) return;
+
+          if (res.ok && data.audio_base64) {
+            const binStr = atob(data.audio_base64);
+            const bytes = new Uint8Array(binStr.length);
+            for (let i = 0; i < binStr.length; i += 1) {
+              bytes[i] = binStr.charCodeAt(i);
+            }
+            const blob = new Blob([bytes], { type: data.mime_type || 'audio/mpeg' });
+            const url = URL.createObjectURL(blob);
+            const audio = new Audio(url);
+            state.activeAudio = audio;
+            state.activeAudioUrl = url;
+            state.isSpeaking = true;
+            el('ttsEngineBadge').className = 'badge badge--sage';
+            el('ttsEngineBadge').textContent = 'TTS: Sarvam ' + data.model + ' (' + data.speaker + ')';
+            el('speechSupportTag').textContent = 'Speaking (' + data.language_code + ' · ' + data.speaker + ')';
+
+            audio.onended = () => handleSpeechEnded(mySeq);
+            audio.onerror = () => {
+              handleSpeechEnded(mySeq);
+              showToast('Browser could not decode synthesized audio.', true);
+            };
+            await audio.play();
+            return;
+          }
+
+          // Sarvam failed or unconfigured -> allow matching native regional voice ONLY (never English fallback)
+          const spokeNative = data.allow_native_fallback !== false && await speakNativeMatchingLocale(text, lang, mySeq);
+          if (!spokeNative && mySeq === state.speechSeq) {
+            state.isSpeaking = false;
+            el('btnStopVoice').disabled = !state.isListening;
+            el('speechSupportTag').textContent = 'Audio unavailable (' + (data.error_code || ('HTTP_' + res.status)) + ')';
+            const notice = data.localized_notice || data.detail || 'Offline voice synthesis activates in Phase 2; matching native voice unavailable.';
+            showToast(notice, true);
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+          if (mySeq !== state.speechSeq) return;
+          const spokeNative = await speakNativeMatchingLocale(text, lang, mySeq);
+          if (!spokeNative && mySeq === state.speechSeq) {
+            state.isSpeaking = false;
+            el('btnStopVoice').disabled = !state.isListening;
+            el('speechSupportTag').textContent = 'TTS unreachable';
+            showToast('Speech synthesis error: ' + err.message, true);
+          }
         }
       }
 
       function stopAllAudioCaptureAndZeroBuffer() {
         state.isListening = false;
-        el('btnStopVoice').disabled = true;
+        el('btnStopVoice').disabled = !state.isSpeaking;
         el('btnListenMic').disabled = false;
         el('micLevelFill').style.width = '0%';
-        el('speechSupportTag').textContent = 'Mic idle';
+        if (!state.isSpeaking) {
+          el('speechSupportTag').textContent = 'Mic idle';
+        }
 
         if (state.recognition) {
-          try { state.recognition.abort(); } catch (_) {}
+          try { state.recognition.abort(); } catch (_) { }
           state.recognition = null;
         }
+        if (state.gainNode) {
+          try { state.gainNode.disconnect(); } catch (_) { }
+          state.gainNode = null;
+        }
         if (state.scriptNode) {
-          try { state.scriptNode.disconnect(); } catch (_) {}
+          try { state.scriptNode.disconnect(); } catch (_) { }
           state.scriptNode = null;
         }
         if (state.mediaStream) {
@@ -1398,7 +1679,7 @@
           state.mediaStream = null;
         }
         if (state.audioContext) {
-          try { state.audioContext.close(); } catch (_) {}
+          try { state.audioContext.close(); } catch (_) { }
           state.audioContext = null;
         }
       }
@@ -1433,13 +1714,13 @@
         try {
           const res = viaTelephonyDemo
             ? await apiFetch('/api/telephony/call', {
-                method: 'POST',
-                body: JSON.stringify({ patient_id: state.activePatientId, language: lang })
-              })
+              method: 'POST',
+              body: JSON.stringify({ patient_id: state.activePatientId, language: lang })
+            })
             : await apiFetch('/api/voice/session/start', {
-                method: 'POST',
-                body: JSON.stringify({ patient_id: state.activePatientId, language: lang, mode: 'microphone' })
-              });
+              method: 'POST',
+              body: JSON.stringify({ patient_id: state.activePatientId, language: lang, mode: 'microphone' })
+            });
 
           state.sessionId = res.session_id;
           const prompt = res.initial_prompt || res.assistant_reply || 'Namaskara. Have you taken your scheduled medicine?';
@@ -1458,7 +1739,7 @@
         }
       }
 
-      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples }) {
+      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples, asrConfidence }) {
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast('Voice consent is disabled for this profile.', true);
@@ -1484,7 +1765,9 @@
             dtmf_digit: dtmfDigit || null,
             audio_samples: audioSamples && audioSamples.length ? audioSamples : null,
             sample_rate: state.sampleRate || 16000,
-            response_latency_ms: latencyMs
+            response_latency_ms: latencyMs,
+            language: el('langSelect').value || 'kn',
+            asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null
           };
           const res = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/turn', {
             method: 'POST',
@@ -1521,12 +1804,15 @@
           return;
         }
 
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        // Barge-in & self-echo prevention: cancel any ongoing Sarvam or native TTS first
+        stopActiveSpeech();
         stopAllAudioCaptureAndZeroBuffer();
 
         if (!state.sessionId) {
           await startCheckInSession(false);
         }
+        // If startCheckInSession started speaking greeting, stop playback since user pressed Speak Now
+        stopActiveSpeech();
 
         state.isListening = true;
         state.recordedChunks = [];
@@ -1542,6 +1828,8 @@
               state.sampleRate = state.audioContext.sampleRate || 16000;
               const src = state.audioContext.createMediaStreamSource(state.mediaStream);
               state.scriptNode = state.audioContext.createScriptProcessor(4096, 1, 1);
+              state.gainNode = state.audioContext.createGain();
+              state.gainNode.gain.value = 0; // Mute mic monitor output to avoid speaker feedback loop
               state.scriptNode.onaudioprocess = (ev) => {
                 if (!state.isListening) return;
                 const input = ev.inputBuffer.getChannelData(0);
@@ -1553,7 +1841,8 @@
                 if (state.recordedChunks.length > 16) state.recordedChunks.shift().fill(0);
               };
               src.connect(state.scriptNode);
-              state.scriptNode.connect(state.audioContext.destination);
+              state.scriptNode.connect(state.gainNode);
+              state.gainNode.connect(state.audioContext.destination);
             }
           } catch (micErr) {
             el('speechSupportTag').textContent = 'Mic blocked (' + micErr.name + ')';
@@ -1577,10 +1866,12 @@
         el('speechSupportTag').textContent = 'Listening (' + rec.lang + ')';
 
         rec.onresult = async (ev) => {
-          const transcript = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+          const item = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0] : null;
+          const transcript = item ? item.transcript : '';
+          const asrConf = item && typeof item.confidence === 'number' ? item.confidence : null;
           const samples = collectAndZeroAudioSamples();
           stopAllAudioCaptureAndZeroBuffer();
-          await submitVoiceTurn({ transcript: transcript, audioSamples: samples });
+          await submitVoiceTurn({ transcript: transcript, audioSamples: samples, asrConfidence: asrConf });
         };
 
         rec.onerror = async (ev) => {
@@ -1683,15 +1974,63 @@
 
       function bindEvents() {
         document.querySelectorAll('.nav-btn').forEach((btn) => {
-          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+          btn.addEventListener('click', () => {
+            if (btn.dataset.tab !== 'tab-vitality') {
+              stopActiveSpeech();
+              stopAllAudioCaptureAndZeroBuffer();
+            }
+            switchTab(btn.dataset.tab);
+          });
         });
 
         el('patientSelect').addEventListener('change', async (e) => {
+          stopActiveSpeech();
+          stopAllAudioCaptureAndZeroBuffer();
           state.activePatientId = e.target.value;
           state.sessionId = null;
           state.conversation = [];
           renderConversation();
           await loadOverview(true);
+          renderTtsStatusBadge();
+        });
+
+        el('langSelect').addEventListener('change', async (e) => {
+          const newLang = e.target.value;
+          renderTtsStatusBadge();
+          stopActiveSpeech();
+          try {
+            await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
+              method: 'PATCH',
+              body: JSON.stringify({ elder_language: newLang })
+            });
+            if (state.sessionId) {
+              const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
+                method: 'PATCH',
+                body: JSON.stringify({ language: newLang })
+              });
+              state.conversation.push({
+                speaker: 'assistant',
+                text: updated.assistant_reply,
+                meta: 'Language switched (' + updated.bcp47 + ')'
+              });
+              renderConversation();
+              speakText(updated.assistant_reply, newLang);
+            }
+          } catch (err) {
+            showToast('Language switch error: ' + err.message, true);
+          }
+        });
+
+        el('caregiverLangSelect').addEventListener('change', async (e) => {
+          try {
+            await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
+              method: 'PATCH',
+              body: JSON.stringify({ caregiver_language: e.target.value })
+            });
+            showToast('Caregiver UI language preference saved.');
+          } catch (err) {
+            showToast('Could not save caregiver preference: ' + err.message, true);
+          }
         });
 
         el('btnStartVoiceSession').addEventListener('click', () => startCheckInSession(false));
@@ -1699,7 +2038,7 @@
         el('btnListenMic').addEventListener('click', startMicrophoneCapture);
 
         el('btnStopVoice').addEventListener('click', async () => {
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          stopActiveSpeech();
           const samples = collectAndZeroAudioSamples();
           const hadNoSpeechApi = !window.SpeechRecognition && !window.webkitSpeechRecognition;
           stopAllAudioCaptureAndZeroBuffer();
@@ -1713,13 +2052,13 @@
           const val = el('voiceTextInput').value.trim();
           if (!val) return;
           el('voiceTextInput').value = '';
-          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          stopActiveSpeech();
           await submitVoiceTurn({ transcript: val });
         });
 
         document.querySelectorAll('.dtmf-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
-            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            stopActiveSpeech();
             submitVoiceTurn({ dtmfDigit: btn.dataset.dtmf });
           });
         });
@@ -1928,7 +2267,7 @@
       }
 
       if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-        navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+        navigator.serviceWorker.register('/service-worker.js').catch(() => { });
       }
 
       bindEvents();
@@ -1936,4 +2275,5 @@
     })();
   </script>
 </body>
+
 </html>

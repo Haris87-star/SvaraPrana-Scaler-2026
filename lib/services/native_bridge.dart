@@ -1,10 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'web_tts_stub.dart'
+    if (dart.library.io) 'web_tts_io.dart'
+    if (dart.library.js_interop) 'web_tts_browser.dart';
+
 typedef SpeechCallback = void Function(String method, Map<String, dynamic> args);
 
 /// Bridges Flutter UI to Android Kotlin native SpeechRecognizer, AudioRecord PCM capture,
-/// TextToSpeech, LocationManager, and manual phone dialer (without pretending carrier audio access).
+/// TextToSpeech, MediaPlayer (Sarvam TTS), LocationManager, and browser Web audio playback.
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel('com.svaraprana.app/native');
   static bool _handlerInstalled = false;
@@ -12,7 +16,7 @@ class NativeBridge {
 
   static void setEventListener(SpeechCallback? listener) {
     _listener = listener;
-    if (!_handlerInstalled) {
+    if (!_handlerInstalled && !kIsWeb) {
       _handlerInstalled = true;
       _channel.setMethodCallHandler((call) async {
         final raw = call.arguments;
@@ -46,17 +50,61 @@ class NativeBridge {
     }
   }
 
-  static Future<bool> speakText(String text, {String lang = 'kn'}) async {
-    if (!isAndroid) return false;
+  static Future<Map<String, dynamic>> playBase64Audio(
+    String audioBase64, {
+    String codec = 'mp3',
+    String mimeType = 'audio/mpeg',
+    void Function()? onDone,
+    void Function()? onError,
+  }) async {
+    if (kIsWeb) {
+      final ok = await playWebBase64Audio(
+        audioBase64,
+        mimeType,
+        onDone: onDone,
+        onError: onError,
+      );
+      return {'played': ok, 'provider': ok ? 'sarvam_web_audio' : 'web_audio_failed'};
+    }
+    if (!isAndroid) {
+      return {'played': false, 'reason': 'DESKTOP_AUDIO_PLAYER_UNAVAILABLE'};
+    }
     try {
-      await _channel.invokeMethod('speakText', {'text': text, 'lang': lang});
-      return true;
-    } catch (_) {
-      return false;
+      final res = await _channel.invokeMethod<Map>('playAudioBase64', {
+        'audioBase64': audioBase64,
+        'codec': codec,
+      });
+      return res?.map((k, v) => MapEntry(k.toString(), v)) ?? {'played': false};
+    } catch (e) {
+      return {'played': false, 'reason': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> speakNativeMatchingOnly(
+    String text, {
+    String lang = 'kn',
+    void Function()? onDone,
+    void Function()? onError,
+  }) async {
+    if (kIsWeb) {
+      return speakWebMatchingLocale(text, lang, onDone: onDone, onError: onError);
+    }
+    if (!isAndroid) {
+      return {'spoken': false, 'reason': 'NON_ANDROID_NATIVE_TTS_UNAVAILABLE'};
+    }
+    try {
+      final res = await _channel.invokeMethod<Map>('speakText', {'text': text, 'lang': lang});
+      return res?.map((k, v) => MapEntry(k.toString(), v)) ?? {'spoken': false};
+    } catch (e) {
+      return {'spoken': false, 'reason': e.toString()};
     }
   }
 
   static Future<void> stopTts() async {
+    if (kIsWeb) {
+      stopWebAudio();
+      return;
+    }
     if (!isAndroid) return;
     try {
       await _channel.invokeMethod('stopTts');
@@ -64,7 +112,9 @@ class NativeBridge {
   }
 
   static Future<String?> startSpeechRecognition({required String lang}) async {
-    if (!isAndroid) return 'Speech recognition channel is available on Android devices or Web browser.';
+    if (!isAndroid) {
+      return 'Native microphone recognition runs on Android; use the Web portal (http://127.0.0.1:8010) on desktop Chrome for browser SpeechRecognition.';
+    }
     try {
       await _channel.invokeMethod('startSpeechRecognition', {'lang': lang});
       return null;

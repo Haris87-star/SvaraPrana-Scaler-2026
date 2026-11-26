@@ -6,6 +6,7 @@ class PatientProfile {
   final int age;
   final String phone;
   final String language;
+  final String caregiverLanguage;
   final String city;
   final String address;
   final String phoneType;
@@ -19,6 +20,7 @@ class PatientProfile {
     required this.age,
     required this.phone,
     required this.language,
+    this.caregiverLanguage = 'en',
     required this.city,
     required this.address,
     required this.phoneType,
@@ -33,6 +35,7 @@ class PatientProfile {
         age: (j['age'] as num?)?.toInt() ?? 70,
         phone: (j['phone'] ?? '').toString(),
         language: (j['language'] ?? 'kn').toString(),
+        caregiverLanguage: (j['caregiver_language'] ?? 'en').toString(),
         city: (j['city'] ?? '').toString(),
         address: (j['address'] ?? '').toString(),
         phoneType: (j['phone_type'] ?? 'Feature Phone').toString(),
@@ -40,13 +43,20 @@ class PatientProfile {
         consentTelemetry: j['consent_telemetry'] == 1 || j['consent_telemetry'] == true,
       );
 
-  PatientProfile copyWith({bool? consentVoice, bool? consentTelemetry, String? language}) => PatientProfile(
+  PatientProfile copyWith({
+    bool? consentVoice,
+    bool? consentTelemetry,
+    String? language,
+    String? caregiverLanguage,
+  }) =>
+      PatientProfile(
         id: id,
         name: name,
         relation: relation,
         age: age,
         phone: phone,
         language: language ?? this.language,
+        caregiverLanguage: caregiverLanguage ?? this.caregiverLanguage,
         city: city,
         address: address,
         phoneType: phoneType,

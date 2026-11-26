@@ -6,6 +6,7 @@ Author: Harish Hari (Principal Software Engineer & Technical Designer)
 
 from __future__ import annotations
 
+import hmac
 import os
 import sys
 import time
@@ -18,11 +19,14 @@ if sys.stdout.encoding != "utf-8":
         pass
 
 import numpy as np
+from dotenv import load_dotenv
 from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"), override=False)
 
 from dsp.acoustic_features import (
     SAMPLE_RATE_GSM,
@@ -37,24 +41,75 @@ from dsp.escalation_matrix import (
     generate_whatsapp_caregiver_digest,
 )
 from dsp.pharmacy_reconciliation import reconcile_blister_pack_velocity
-from storage.db import clean_text, get_db
+from storage.db import VALID_ADHERENCE_STATUSES, clean_text, get_db
 from telephony.gateway import get_telephony_gateway
 from voice.intent_nlu import (
     SUPPORTED_LANGUAGES,
     VoiceConversationEngine,
     classify_multilingual_intent,
+    get_localized_system_message,
     transcribe_audio_if_configured,
 )
+from voice.providers import get_voice_router
+from voice.sarvam_tts import TTSSynthesisError, get_tts_service
 
 app = FastAPI(
     title="SvaraPrana Voice-First Healthcare & Telephony API",
-    description="Voice-first eldercare companion with genuine acoustic analysis, multilingual NLU, SQLite persistence, and modular telephony.",
-    version="3.0.0",
+    description="Voice-first eldercare companion with genuine acoustic analysis, multilingual NLU, SQLite persistence, and modular offline voice interfaces.",
+    version="3.1.0-round2-phase1",
 )
+
+_PROTECTED_PATH_PREFIXES = (
+    "/api/patients",
+    "/api/medications",
+    "/api/adherence",
+    "/api/logs",
+    "/api/reminders",
+    "/api/refills",
+    "/api/care-circle",
+    "/api/escalations",
+    "/api/audit",
+    "/api/voice",
+    "/api/dsp",
+    "/api/stt",
+    "/api/tts/synthesize",
+    "/api/telephony/call",
+    "/api/parent-enquiry",
+)
+
+
+@app.middleware("http")
+async def public_deployment_access_guard(request: Request, call_next):
+    """
+    Allows zero-secret local demo execution while protecting patient endpoints
+    when SVARAPRANA_PUBLIC_DEPLOY=true or SVARAPRANA_API_AUTH_TOKEN is configured.
+    """
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    path = request.url.path
+    if any(path.startswith(prefix) for prefix in _PROTECTED_PATH_PREFIXES):
+        public_deploy = os.environ.get("SVARAPRANA_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes")
+        expected_token = os.environ.get("SVARAPRANA_API_AUTH_TOKEN", "").strip()
+        if public_deploy and not expected_token:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Public deployment requires SVARAPRANA_API_AUTH_TOKEN to protect patient endpoints."},
+            )
+        if expected_token:
+            auth_header = request.headers.get("Authorization", "")
+            supplied = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
+            if not supplied or not hmac.compare_digest(supplied, expected_token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Valid Bearer token required to access patient endpoints."},
+                )
+    return await call_next(request)
+
 
 _raw_origins = os.environ.get(
     "SVARAPRANA_ALLOWED_ORIGINS",
-    "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
+    "http://localhost:8010,http://127.0.0.1:8010,http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
 )
 _allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
 app.add_middleware(
@@ -77,11 +132,17 @@ class PatientUpsertRequest(BaseModel):
     age: int = Field(default=70, ge=1, le=120)
     phone: str = Field(..., min_length=8, max_length=24)
     language: str = Field(default="kn", max_length=10)
+    caregiver_language: str = Field(default="en", max_length=10)
     city: str = Field(default="", max_length=120)
     address: str = Field(default="", max_length=240)
     phone_type: str = Field(default="Feature / Keypad Phone", max_length=80)
     consent_voice: bool = True
     consent_telemetry: bool = True
+
+
+class PatientLanguagesRequest(BaseModel):
+    elder_language: Optional[str] = Field(default=None, max_length=10)
+    caregiver_language: Optional[str] = Field(default=None, max_length=10)
 
 
 class ConsentRequest(BaseModel):
@@ -102,6 +163,23 @@ class MedicationCreateRequest(BaseModel):
     jan_aushadhi_price: float = Field(default=0.0, ge=0.0, le=100000.0)
     retail_mrp: float = Field(default=0.0, ge=0.0, le=100000.0)
 
+    @field_validator("name")
+    @classmethod
+    def _validate_med_name(cls, value: str) -> str:
+        cleaned = " ".join(value.strip().split())
+        if not cleaned:
+            raise ValueError("Medication name cannot be empty or whitespace")
+        return cleaned
+
+    @field_validator("slot")
+    @classmethod
+    def _validate_slot(cls, value: str) -> str:
+        allowed = {"morning": "Morning", "afternoon": "Afternoon", "evening": "Evening", "night": "Night"}
+        key = value.strip().lower()
+        if key not in allowed:
+            raise ValueError("slot must be Morning, Afternoon, Evening, or Night")
+        return allowed[key]
+
 
 class AdherenceLogRequest(BaseModel):
     patient_id: str = Field(default="amma_savithri", max_length=64)
@@ -116,6 +194,14 @@ class AdherenceLogRequest(BaseModel):
     latency_sec: Optional[float] = Field(default=None, ge=0.0, le=60.0)
     hesitation_flagged: bool = False
     idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+    @field_validator("status")
+    @classmethod
+    def _validate_adherence_status(cls, value: str) -> str:
+        cleaned = value.strip()
+        if cleaned not in VALID_ADHERENCE_STATUSES:
+            raise ValueError(f"Unsupported adherence status '{cleaned}'")
+        return cleaned
 
 
 class ReminderCreateRequest(BaseModel):
@@ -234,6 +320,22 @@ class VoiceTurnRequest(BaseModel):
     audio_base64: Optional[str] = None
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+    language: Optional[str] = Field(default=None, max_length=10)
+    asr_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+
+class SessionLanguageRequest(BaseModel):
+    language: str = Field(..., min_length=2, max_length=10)
+
+
+class TTSSynthesizeRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2500)
+    language: str = Field(default="kn", max_length=10)
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    pace: float = Field(default=0.92, ge=0.65, le=1.5)
+    codec: str = Field(default="mp3", max_length=12)
+    is_personalized: Optional[bool] = None
 
 
 class SpeechToTextRequest(BaseModel):
@@ -283,15 +385,30 @@ def _build_calibration_signal(scenario: str, duration_sec: float = 1.0, fs: int 
 def get_system_health():
     gateway = get_telephony_gateway()
     caps = gateway.get_capabilities()
+    router = get_voice_router()
+    tts_status = get_tts_service().get_status() if router.is_sarvam_explicitly_enabled() else router.get_tts_status()
+    stt_status = router.get_stt_status()
     stt_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    public_deploy = os.environ.get("SVARAPRANA_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes")
+    auth_configured = bool(os.environ.get("SVARAPRANA_API_AUTH_TOKEN", "").strip())
     return {
         "status": "OPERATIONAL",
         "service": "SvaraPrana Voice-First Eldercare Backend",
         "event": "Scaler × Wispr Flow Hackathon 2026",
-        "version": "3.0.0",
+        "version": "3.1.0-round2-phase1",
         "telephony": caps,
+        "tts": tts_status,
+        "stt": stt_status,
         "server_stt_configured": stt_configured,
+        "secret_free_startup": True,
+        "paid_apis_enabled": False,
+        "edge_tts_excluded": True,
         "supported_languages": list(SUPPORTED_LANGUAGES.keys()),
+        "security_posture": {
+            "public_deploy_mode": public_deploy,
+            "bearer_auth_configured": auth_configured,
+            "unauthenticated_patient_access_blocked_in_public_mode": True,
+        },
         "dpdp_privacy": {
             "consent_required": True,
             "audio_storage_policy": "EPHEMERAL_RAM_ZEROED_ZERO_DISK_WRITES",
@@ -299,6 +416,75 @@ def get_system_health():
         },
         "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
     }
+
+
+@app.get("/api/tts/status")
+def get_tts_status():
+    router = get_voice_router()
+    if router.is_sarvam_explicitly_enabled():
+        return get_tts_service().get_status()
+    return router.get_tts_status()
+
+
+@app.post("/api/tts/synthesize")
+def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
+    db = get_db()
+    resolved_patient_id = req.patient_id
+    if req.session_id and not resolved_patient_id:
+        sess = db.get_voice_session(req.session_id)
+        if not sess:
+            raise HTTPException(status_code=404, detail="Unknown session_id")
+        resolved_patient_id = sess["patient_id"]
+
+    if resolved_patient_id:
+        patient = db.get_patient(resolved_patient_id)
+        if not patient:
+            raise HTTPException(status_code=404, detail=f"Unknown patient_id: {resolved_patient_id}")
+        if not patient.get("consent_voice"):
+            raise HTTPException(
+                status_code=403,
+                detail="Voice processing consent is required before speech synthesis.",
+            )
+
+    router = get_voice_router()
+    if not router.is_sarvam_explicitly_enabled():
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "ERROR",
+                "error_code": "OFFLINE_TTS_PHASE_2_PENDING",
+                "detail": "Paid Sarvam AI is disabled in Round 2. Offline TTS (VITS Rasa 13 / Kokoro-82M) activates in Phase 2.",
+                "message": "Offline TTS activates in Phase 2. Using matching native voice only if available.",
+                "localized_notice": get_localized_system_message(req.language, "tts_unavailable"),
+                "allow_native_fallback": True,
+                "silent_english_fallback": False,
+                "sarvam_enabled": False,
+                "edge_tts_excluded": True,
+            },
+        )
+
+    personalized = req.is_personalized if req.is_personalized is not None else bool(resolved_patient_id or req.session_id)
+    try:
+        return get_tts_service().synthesize(
+            text=req.text,
+            language=req.language,
+            pace=req.pace,
+            codec=req.codec,
+            is_personalized=personalized,
+        )
+    except TTSSynthesisError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "status": "ERROR",
+                "error_code": exc.error_code,
+                "detail": exc.message,
+                "message": exc.message,
+                "localized_notice": get_localized_system_message(req.language, "tts_unavailable"),
+                "allow_native_fallback": exc.allow_native_fallback,
+                "silent_english_fallback": False,
+            },
+        )
 
 
 @app.get("/api/telephony/status")
@@ -339,6 +525,23 @@ def update_patient_consent(patient_id: str, req: ConsentRequest):
     try:
         patient = get_db().update_consent(patient_id, req.consent_voice, req.consent_telemetry)
         return {"status": "CONSENT_UPDATED", "patient": patient}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.patch("/api/patients/{patient_id}/languages")
+def update_patient_languages_endpoint(patient_id: str, req: PatientLanguagesRequest):
+    if req.elder_language and req.elder_language.lower() not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail=f"Unsupported elder_language: {req.elder_language}")
+    if req.caregiver_language and req.caregiver_language.lower() not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail=f"Unsupported caregiver_language: {req.caregiver_language}")
+    try:
+        patient = get_db().update_patient_languages(
+            patient_id,
+            elder_language=req.elder_language,
+            caregiver_language=req.caregiver_language,
+        )
+        return {"status": "LANGUAGES_UPDATED", "patient": patient}
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -708,6 +911,16 @@ def start_voice_session(req: VoiceSessionStartRequest):
         raise HTTPException(status_code=404, detail=str(exc))
 
 
+@app.patch("/api/voice/session/{session_id}/language")
+def update_voice_session_language(session_id: str, req: SessionLanguageRequest):
+    engine = VoiceConversationEngine(get_db())
+    try:
+        return engine.set_session_language(session_id=session_id, language=req.language)
+    except ValueError as exc:
+        code = 404 if "Unknown session_id" in str(exc) else 400
+        raise HTTPException(status_code=code, detail=str(exc))
+
+
 @app.post("/api/voice/session/{session_id}/turn")
 def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     db = get_db()
@@ -717,6 +930,10 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     patient = db.get_patient(session["patient_id"])
     if not patient or not patient.get("consent_voice"):
         raise HTTPException(status_code=403, detail="Voice consent is required for this session")
+
+    effective_lang = (req.language or session["language"] or "kn").lower()
+    if effective_lang not in SUPPORTED_LANGUAGES:
+        effective_lang = session["language"]
 
     transcript = clean_text(req.transcript, 1000) if req.transcript else None
     acoustic_summary: Optional[Dict[str, Any]] = None
@@ -730,12 +947,17 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                 audio_base64=req.audio_base64,
                 sample_rate=req.sample_rate,
             )
-            if not transcript and req.audio_base64:
-                import base64 as _b64
-                raw_bytes = _b64.b64decode(req.audio_base64)
-                stt_info = transcribe_audio_if_configured(raw_bytes, language=session["language"], sample_rate=fs)
-                if stt_info.get("transcribed") and stt_info.get("transcript"):
-                    transcript = stt_info["transcript"]
+            if not transcript:
+                raw_bytes = b""
+                if req.audio_base64:
+                    import base64 as _b64
+                    raw_bytes = _b64.b64decode(req.audio_base64)
+                elif len(audio) > 0:
+                    raw_bytes = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+                if raw_bytes:
+                    stt_info = transcribe_audio_if_configured(raw_bytes, language=effective_lang, sample_rate=fs)
+                    if stt_info.get("transcribed") and stt_info.get("transcript"):
+                        transcript = stt_info["transcript"]
             acoustic_summary = extract_acoustic_biomarkers(
                 audio,
                 fs=fs,
@@ -762,12 +984,15 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
             response_latency_ms=req.response_latency_ms,
             acoustic_summary=acoustic_summary,
             hesitation_assessment=hesitation_assessment,
+            override_language=effective_lang,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    if req.asr_confidence is not None and isinstance(result.get("nlu"), dict):
+        result["nlu"]["asr_confidence"] = round(float(req.asr_confidence), 3)
     result["acoustic_summary"] = acoustic_summary
     result["hesitation_assessment"] = hesitation_assessment
     if stt_info:
@@ -998,7 +1223,7 @@ if os.path.exists(STATIC_DIR):
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.environ.get("PORT", "8000"))
+    port = int(os.environ.get("PORT", "8010"))
     print("\n" + "=" * 70)
     print("SvaraPrana (स्वरप्राण) - Voice-First Healthcare Companion Server")
     print("Scaler × Wispr Flow Hackathon 2026")

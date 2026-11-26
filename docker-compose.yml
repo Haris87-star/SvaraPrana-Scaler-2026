@@ -5,20 +5,25 @@ services:
       dockerfile: Dockerfile
     container_name: svaraprana-backend
     ports:
-      - "${PORT:-8000}:8000"
+      - "${SVARAPRANA_PORT:-8010}:8000"
     environment:
-      PORT: ${PORT:-8000}
+      PORT: 8000
       SVARAPRANA_DB_PATH: /app/data/svarapraana.db
-      SVARAPRANA_ALLOWED_ORIGINS: ${SVARAPRANA_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
-      EXOTEL_SID: ${EXOTEL_SID:-}
-      EXOTEL_API_KEY: ${EXOTEL_API_KEY:-}
-      EXOTEL_API_TOKEN: ${EXOTEL_API_TOKEN:-}
-      EXOTEL_FROM_NUMBER: ${EXOTEL_FROM_NUMBER:-}
+      SVARAPRANA_MODEL_CACHE_DIR: /app/model_cache
+      SVARAPRANA_TTS_PROVIDER: offline_phase1
+      SVARAPRANA_SARVAM_ENABLED: "false"
+      SVARAPRANA_PUBLIC_DEPLOY: ${SVARAPRANA_PUBLIC_DEPLOY:-false}
+      SVARAPRANA_API_AUTH_TOKEN: ${SVARAPRANA_API_AUTH_TOKEN:-}
+      SVARAPRANA_ALLOWED_ORIGINS: ${SVARAPRANA_ALLOWED_ORIGINS:-http://localhost:8010,http://127.0.0.1:8010,http://localhost:8000,http://127.0.0.1:8000}
     volumes:
       - ./data:/app/data
+      - ./model_cache:/app/model_cache
+    mem_limit: 1536m
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/system/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped

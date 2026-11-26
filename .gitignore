@@ -45,10 +45,14 @@ scratch/
 .env
 *.db-journal
 *.db-wal
+*.db-shm
+data/
+model_cache/
 
 # Android Gradle
 .gradle/
 android/.gradle/
+android/build/
 android/local.properties
 android/captures/
 android/app/debug/

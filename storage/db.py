@@ -51,6 +51,16 @@ def clean_text(value: Optional[str], max_len: int = 240, default: str = "") -> s
     return text[:max_len] if len(text) > max_len else text
 
 
+VALID_ADHERENCE_STATUSES = frozenset({
+    "TAKEN_CONFIRMED",
+    "TAKEN_NEEDS_FOLLOWUP",
+    "UNCERTAIN_NEEDS_FOLLOWUP",
+    "CLARIFICATION_NEEDED",
+    "SKIPPED_OR_PENDING",
+    "NO_RESPONSE_FOLLOWUP",
+})
+
+
 class DatabaseManager:
     """Thread-safe SQLite manager for SvaraPrana healthcare workflows."""
 
@@ -60,6 +70,9 @@ class DatabaseManager:
             "svarapraana.db",
         )
         self.db_path = db_path or os.environ.get("SVARAPRANA_DB_PATH") or default_path
+        parent_dir = os.path.dirname(os.path.abspath(self.db_path))
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
         self._lock = threading.RLock()
         self.init_schema()
         self.seed_defaults_if_empty()
@@ -116,8 +129,7 @@ class DatabaseManager:
                     jan_aushadhi_price REAL NOT NULL DEFAULT 0.0,
                     retail_mrp REAL NOT NULL DEFAULT 0.0,
                     active INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    UNIQUE(patient_id, name, slot)
+                    created_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS adherence_logs (
@@ -234,6 +246,60 @@ class DatabaseManager:
             for col_name, ddl in migrations.items():
                 if col_name not in cols:
                     cur.execute(ddl)
+            # Migrate patients table to keep independent elder (spoken) and caregiver UI languages
+            patient_cols = {
+                row["name"]
+                for row in cur.execute("PRAGMA table_info(patients)").fetchall()
+            }
+            if "caregiver_language" not in patient_cols:
+                cur.execute(
+                    "ALTER TABLE patients ADD COLUMN caregiver_language TEXT NOT NULL DEFAULT 'en'"
+                )
+            # Migrate medications table away from legacy table-level UNIQUE(patient_id, name, slot)
+            # so soft-deleted medications (active = 0) can be cleanly re-added without IntegrityError.
+            med_ddl_row = cur.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'medications'"
+            ).fetchone()
+            med_ddl = (med_ddl_row["sql"] if med_ddl_row else "") or ""
+            if "UNIQUE(patient_id, name, slot)" in med_ddl or "UNIQUE (patient_id, name, slot)" in med_ddl:
+                conn.execute("PRAGMA foreign_keys = OFF;")
+                cur.executescript(
+                    """
+                    CREATE TABLE medications_migrated (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                        name TEXT NOT NULL,
+                        dosage TEXT NOT NULL DEFAULT '',
+                        slot TEXT NOT NULL DEFAULT 'Morning',
+                        scheduled_time TEXT NOT NULL DEFAULT '08:00',
+                        routine_anchor TEXT NOT NULL DEFAULT '',
+                        pack_size INTEGER NOT NULL DEFAULT 30,
+                        daily_dosage INTEGER NOT NULL DEFAULT 1,
+                        tablets_remaining INTEGER NOT NULL DEFAULT 30,
+                        last_refill_date TEXT,
+                        jan_aushadhi_price REAL NOT NULL DEFAULT 0.0,
+                        retail_mrp REAL NOT NULL DEFAULT 0.0,
+                        active INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL
+                    );
+                    INSERT INTO medications_migrated
+                        (id, patient_id, name, dosage, slot, scheduled_time, routine_anchor,
+                         pack_size, daily_dosage, tablets_remaining, last_refill_date,
+                         jan_aushadhi_price, retail_mrp, active, created_at)
+                    SELECT id, patient_id, name, dosage, slot, scheduled_time, routine_anchor,
+                           pack_size, daily_dosage, tablets_remaining, last_refill_date,
+                           jan_aushadhi_price, retail_mrp, active, created_at
+                    FROM medications;
+                    DROP TABLE medications;
+                    ALTER TABLE medications_migrated RENAME TO medications;
+                    """
+                )
+                conn.execute("PRAGMA foreign_keys = ON;")
+
+            cur.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_medications_active_unique "
+                "ON medications(patient_id, LOWER(name), LOWER(slot)) WHERE active = 1"
+            )
             cur.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_adherence_idempotency ON adherence_logs(idempotency_key) WHERE idempotency_key IS NOT NULL"
             )
@@ -371,7 +437,8 @@ class DatabaseManager:
             raise ValueError("Valid phone number (at least 8 digits) is required")
         age = max(1, min(120, int(payload.get("age", 70))))
         relation = clean_text(payload.get("relation"), 60, "Parent")
-        language = clean_text(payload.get("language"), 10, "kn").lower()
+        language = clean_text(payload.get("language") or payload.get("elder_language"), 10, "kn").lower()
+        caregiver_language = clean_text(payload.get("caregiver_language"), 10, "en").lower()
         city = clean_text(payload.get("city"), 120, "")
         address = clean_text(payload.get("address"), 240, "")
         phone_type = clean_text(payload.get("phone_type"), 80, "Feature / Keypad Phone")
@@ -385,24 +452,43 @@ class DatabaseManager:
                 conn.execute(
                     """
                     UPDATE patients
-                    SET name=?, relation=?, age=?, phone=?, language=?, city=?, address=?,
+                    SET name=?, relation=?, age=?, phone=?, language=?, caregiver_language=?, city=?, address=?,
                         phone_type=?, consent_voice=?, consent_telemetry=?, consent_updated_at=?
                     WHERE id=?
                     """,
-                    (name, relation, age, phone, language, city, address, phone_type, consent_voice, consent_telemetry, now, pid),
+                    (name, relation, age, phone, language, caregiver_language, city, address, phone_type, consent_voice, consent_telemetry, now, pid),
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO patients (
-                        id, name, relation, age, phone, language, city, address,
+                        id, name, relation, age, phone, language, caregiver_language, city, address,
                         phone_type, consent_voice, consent_telemetry, consent_updated_at, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (pid, name, relation, age, phone, language, city, address, phone_type, consent_voice, consent_telemetry, now, now),
+                    (pid, name, relation, age, phone, language, caregiver_language, city, address, phone_type, consent_voice, consent_telemetry, now, now),
                 )
         self.log_audit(pid, "PATIENT_SAVED", f"Updated profile for {name} (consent_voice={consent_voice})")
         return self.get_patient(pid)  # type: ignore
+
+    def update_patient_languages(
+        self,
+        patient_id: str,
+        elder_language: Optional[str] = None,
+        caregiver_language: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        existing = self.get_patient(patient_id)
+        if not existing:
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+        next_elder = clean_text(elder_language, 10, existing.get("language", "kn")).lower()
+        next_caregiver = clean_text(caregiver_language, 10, existing.get("caregiver_language", "en")).lower()
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE patients SET language=?, caregiver_language=? WHERE id=?",
+                (next_elder, next_caregiver, patient_id),
+            )
+        self.log_audit(patient_id, "LANGUAGE_UPDATED", f"elder={next_elder}, caregiver={next_caregiver}")
+        return self.get_patient(patient_id)  # type: ignore
 
     def update_consent(self, patient_id: str, consent_voice: bool, consent_telemetry: bool) -> Dict[str, Any]:
         now = utc_now_iso()
@@ -446,8 +532,9 @@ class DatabaseManager:
 
             for m in meds:
                 m["today_log"] = latest_by_med.get(m["id"])
+                # Safety invariant: only unambiguous explicit confirmation marks medication taken.
                 m["taken_today"] = bool(
-                    m["today_log"] and m["today_log"]["status"] in ("TAKEN_CONFIRMED", "TAKEN_NEEDS_FOLLOWUP")
+                    m["today_log"] and m["today_log"]["status"] == "TAKEN_CONFIRMED"
                 )
             return meds
 
@@ -459,14 +546,23 @@ class DatabaseManager:
         if not name:
             raise ValueError("Medication name is required")
         dosage = clean_text(payload.get("dosage"), 60, "")
-        slot = clean_text(payload.get("slot"), 30, "Morning")
+        slot_raw = clean_text(payload.get("slot"), 30, "Morning").lower()
+        slot_map = {"morning": "Morning", "afternoon": "Afternoon", "evening": "Evening", "night": "Night"}
+        if slot_raw not in slot_map:
+            raise ValueError("Medication slot must be Morning, Afternoon, Evening, or Night")
+        slot = slot_map[slot_raw]
         scheduled_time = clean_text(payload.get("scheduled_time"), 20, "08:00")
         routine_anchor = clean_text(payload.get("routine_anchor"), 140, "")
-        pack_size = max(1, min(365, int(payload.get("pack_size", 30))))
-        daily_dosage = max(1, min(10, int(payload.get("daily_dosage", 1))))
-        tablets_remaining = max(0, min(pack_size, int(payload.get("tablets_remaining", pack_size))))
-        jan_price = max(0.0, float(payload.get("jan_aushadhi_price", 0.0)))
-        retail_mrp = max(0.0, float(payload.get("retail_mrp", 0.0)))
+        raw_pack = payload.get("pack_size")
+        pack_size = max(1, min(365, int(30 if raw_pack is None else raw_pack)))
+        raw_daily = payload.get("daily_dosage")
+        daily_dosage = max(1, min(10, int(1 if raw_daily is None else raw_daily)))
+        raw_remaining = payload.get("tablets_remaining")
+        tablets_remaining = pack_size if raw_remaining is None else max(0, min(pack_size, int(raw_remaining)))
+        raw_jan = payload.get("jan_aushadhi_price")
+        jan_price = max(0.0, float(0.0 if raw_jan is None else raw_jan))
+        raw_mrp = payload.get("retail_mrp")
+        retail_mrp = max(0.0, float(0.0 if raw_mrp is None else raw_mrp))
         now = utc_now_iso()
 
         with self.connection() as conn:
@@ -517,6 +613,8 @@ class DatabaseManager:
         idempotency_key: Optional[str] = None,
         allow_daily_update: bool = True,
     ) -> Dict[str, Any]:
+        if status not in VALID_ADHERENCE_STATUSES:
+            raise ValueError(f"Invalid adherence status '{status}'. Allowed: {sorted(VALID_ADHERENCE_STATUSES)}")
         patient = self.get_patient(patient_id)
         if not patient:
             raise ValueError(f"Unknown patient_id: {patient_id}")
@@ -526,6 +624,14 @@ class DatabaseManager:
         metrics_json = json.dumps(acoustic_metrics or {})
 
         with self.connection() as conn:
+            if medication_id is not None:
+                med_row = conn.execute(
+                    "SELECT id, patient_id FROM medications WHERE id = ? AND active = 1",
+                    (medication_id,),
+                ).fetchone()
+                if not med_row or med_row["patient_id"] != patient_id:
+                    raise ValueError(f"Active medication {medication_id} not found for patient '{patient_id}'")
+
             # 1. Exact idempotency key deduplication
             if idempotency_key:
                 dup = conn.execute(
@@ -537,7 +643,7 @@ class DatabaseManager:
                     res["duplicate_prevented"] = True
                     return res
 
-            # 2. Daily per-medication duplicate prevention
+            # 2. Daily per-medication duplicate prevention & transition-safe blister stock accounting
             if medication_id is not None:
                 existing_today = conn.execute(
                     "SELECT * FROM adherence_logs WHERE patient_id = ? AND medication_id = ? AND log_date = ? ORDER BY id DESC LIMIT 1",
@@ -552,7 +658,8 @@ class DatabaseManager:
                         res = dict(existing_today)
                         res["duplicate_prevented"] = True
                         return res
-                    # Update today's existing entry cleanly rather than inserting duplicates
+                    was_taken = existing_today["status"] == "TAKEN_CONFIRMED"
+                    is_taken = status == "TAKEN_CONFIRMED"
                     conn.execute(
                         """
                         UPDATE adherence_logs
@@ -568,6 +675,16 @@ class DatabaseManager:
                             idempotency_key, now, existing_today["id"],
                         ),
                     )
+                    if not was_taken and is_taken:
+                        conn.execute(
+                            "UPDATE medications SET tablets_remaining = MAX(0, tablets_remaining - daily_dosage) WHERE id = ?",
+                            (medication_id,),
+                        )
+                    elif was_taken and not is_taken:
+                        conn.execute(
+                            "UPDATE medications SET tablets_remaining = MIN(pack_size, tablets_remaining + daily_dosage) WHERE id = ?",
+                            (medication_id,),
+                        )
                     updated = dict(conn.execute("SELECT * FROM adherence_logs WHERE id = ?", (existing_today["id"],)).fetchone())
                     updated["duplicate_prevented"] = False
                     updated["updated_existing_daily_record"] = True
@@ -591,8 +708,8 @@ class DatabaseManager:
             )
             log_id = cur.lastrowid
 
-            # Decrement remaining blister stock once when newly confirmed taken today
-            if medication_id is not None and status in ("TAKEN_CONFIRMED", "TAKEN_NEEDS_FOLLOWUP"):
+            # Decrement remaining blister stock strictly on explicit confirmed intake
+            if medication_id is not None and status == "TAKEN_CONFIRMED":
                 conn.execute(
                     "UPDATE medications SET tablets_remaining = MAX(0, tablets_remaining - daily_dosage) WHERE id = ?",
                     (medication_id,),
@@ -884,6 +1001,7 @@ class DatabaseManager:
         status: Optional[str] = None,
         context: Optional[Dict[str, Any]] = None,
         append_turn: Optional[Dict[str, Any]] = None,
+        language: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         existing = self.get_voice_session(session_id)
         if not existing:
@@ -894,15 +1012,16 @@ class DatabaseManager:
         ctx = context if context is not None else existing["context"]
         new_step = current_step or existing["current_step"]
         new_status = status or existing["status"]
+        new_lang = clean_text(language, 10, existing["language"]).lower() if language else existing["language"]
         ended_at = utc_now_iso() if new_status in ("COMPLETED", "ENDED", "ESCALATED") else existing["ended_at"]
         with self.connection() as conn:
             conn.execute(
                 """
                 UPDATE voice_sessions
-                SET current_step=?, status=?, context_json=?, turns_json=?, ended_at=?
+                SET language=?, current_step=?, status=?, context_json=?, turns_json=?, ended_at=?
                 WHERE id=?
                 """,
-                (new_step, new_status, json.dumps(ctx), json.dumps(turns), ended_at, session_id),
+                (new_lang, new_step, new_status, json.dumps(ctx), json.dumps(turns), ended_at, session_id),
             )
         return self.get_voice_session(session_id)
 

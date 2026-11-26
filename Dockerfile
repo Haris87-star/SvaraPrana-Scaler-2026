@@ -3,7 +3,11 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8000 \
-    SVARAPRANA_DB_PATH=/app/data/svarapraana.db
+    SVARAPRANA_DB_PATH=/app/data/svarapraana.db \
+    SVARAPRANA_MODEL_CACHE_DIR=/app/model_cache \
+    SVARAPRANA_TTS_PROVIDER=offline_phase1 \
+    SVARAPRANA_SARVAM_ENABLED=false \
+    SVARAPRANA_PUBLIC_DEPLOY=false
 
 WORKDIR /app
 
@@ -18,11 +22,11 @@ COPY storage ./storage
 COPY voice ./voice
 COPY telephony ./telephony
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/model_cache
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8000\")}/api/system/health', timeout=3)" || exit 1
 
-CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

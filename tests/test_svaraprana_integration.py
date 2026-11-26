@@ -38,6 +38,11 @@ def client(tmp_path, monkeypatch):
         "EXOTEL_FROM_NUMBER",
         "PUBLIC_BASE_URL",
         "OPENAI_API_KEY",
+        "SARVAM_API_KEY",
+        "SVARAPRANA_SARVAM_ENABLED",
+        "SVARAPRANA_TTS_PROVIDER",
+        "SVARAPRANA_PUBLIC_DEPLOY",
+        "SVARAPRANA_API_AUTH_TOKEN",
     ):
         monkeypatch.delenv(key, raising=False)
     db_mod._default_db = None
@@ -58,8 +63,9 @@ def _make_wav_base64(freq_hz: float = 170.0, duration_sec: float = 0.8, sample_r
 
 
 def test_system_health_and_branding(client: TestClient):
-    resp = client.get("/api/system/health")
+    resp = client.get("/api/system/health", headers={"Origin": "http://localhost:62487"})
     assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:62487"
     body = resp.json()
     assert body["service"] == "SvaraPrana Voice-First Eldercare Backend"
     assert body["event"] == "Scaler × Wispr Flow Hackathon 2026"
@@ -325,3 +331,468 @@ def test_consent_gating_validation_and_dpdp_deletion(client: TestClient):
     assert erased.json()["status"] == "ERASED"
     logs_after = client.get("/api/adherence/logs?patient_id=amma_savithri").json()["logs"]
     assert logs_after == []
+
+
+def test_sarvam_tts_all_languages_cache_policy_and_failures(client: TestClient, monkeypatch):
+    import types
+    import voice.sarvam_tts as tts_mod
+    from voice.sarvam_tts import ApiError
+
+    monkeypatch.setattr(tts_mod, "load_dotenv", lambda *args, **kwargs: False)
+    tts_mod._default_tts_service = None
+
+    # 0. By default in Round 2 Phase 1, Sarvam is disabled & Edge TTS excluded
+    default_status = client.get("/api/tts/status")
+    assert default_status.status_code == 200
+    assert default_status.json()["sarvam_enabled"] is False
+    assert default_status.json()["edge_tts_excluded"] is True
+    assert default_status.json()["paid_apis_enabled"] is False
+
+    default_synth = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ನಮಸ್ಕಾರ ಅಮ್ಮ", "language": "kn", "patient_id": "amma_savithri"},
+    )
+    assert default_synth.status_code == 503
+    assert default_synth.json()["error_code"] == "OFFLINE_TTS_PHASE_2_PENDING"
+    assert default_synth.json()["silent_english_fallback"] is False
+
+    # Enable optional Sarvam path explicitly for regression verification only
+    monkeypatch.setenv("SVARAPRANA_SARVAM_ENABLED", "true")
+    monkeypatch.setenv("SVARAPRANA_TTS_PROVIDER", "sarvam")
+
+    # 1. Missing API key returns structured 503 with native fallback enabled and NO silent English fallback
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    status_missing = client.get("/api/tts/status")
+    assert status_missing.status_code == 200
+    assert status_missing.json()["sarvam_configured"] is False
+    assert status_missing.json()["privacy_policy"]["silent_english_fallback_disabled"] is True
+
+    missing_resp = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ನಮಸ್ಕಾರ ಅಮ್ಮ", "language": "kn", "patient_id": "amma_savithri"},
+    )
+    assert missing_resp.status_code == 503
+    missing_body = missing_resp.json()
+    assert missing_body["error_code"] == "SARVAM_KEY_MISSING"
+    assert missing_body["allow_native_fallback"] is True
+    assert missing_body["silent_english_fallback"] is False
+    assert any(0x0C80 <= ord(ch) <= 0x0CFF for ch in missing_body["localized_notice"])
+
+    # 2. Successful mocked synthesis across all 5 languages + generic vs personalized cache behavior
+    monkeypatch.setenv("SARVAM_API_KEY", "sk_test_secret_value_123")
+    calls = []
+    fake_mp3_b64 = base64.b64encode(b"ID3" + b"\x00" * 240).decode("ascii")
+
+    class _FakeTTS:
+        def convert(self, **kwargs):
+            calls.append(kwargs)
+            return types.SimpleNamespace(request_id=f"req_{len(calls)}", audios=[fake_mp3_b64])
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            self.text_to_speech = _FakeTTS()
+
+    monkeypatch.setattr(tts_mod, "SarvamAI", _FakeClient)
+
+    expected_locales = {
+        "kn": ("kn-IN", "ನಮಸ್ಕಾರ, ದಯವಿಟ್ಟು ಮಾತ್ರೆ ತೆಗೆದುಕೊಳ್ಳಿ."),
+        "ta": ("ta-IN", "வணக்கம், காலை மருந்து சாப்பிட்டீர்களா?"),
+        "te": ("te-IN", "నమస్కారం, ఉదయం మందు వేసుకున్నారా?"),
+        "hi": ("hi-IN", "नमस्ते, क्या आपने सुबह की दवाई ली?"),
+        "en": ("en-IN", "Hello, did you take your morning tablet?"),
+    }
+    for lang, (expected_bcp47, sample_text) in expected_locales.items():
+        r = client.post(
+            "/api/tts/synthesize",
+            json={"text": sample_text, "language": lang, "patient_id": "amma_savithri", "is_personalized": True},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["provider"] == "sarvam_bulbul"
+        assert body["model"] == "bulbul:v4-flash"
+        assert body["language_code"] == expected_bcp47
+        assert body["audio_bytes"] >= 128
+        assert body["cached"] is False
+
+    # Personalized repeat MUST NOT hit RAM cache
+    r_pers_repeat = client.post(
+        "/api/tts/synthesize",
+        json={"text": expected_locales["kn"][1], "language": "kn", "patient_id": "amma_savithri", "is_personalized": True},
+    )
+    assert r_pers_repeat.status_code == 200
+    assert r_pers_repeat.json()["cached"] is False
+    assert len(calls) == 6
+
+    # Non-personalized generic phrase SHOULD cache in volatile RAM
+    r_gen_1 = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.", "language": "kn", "is_personalized": False},
+    )
+    r_gen_2 = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.", "language": "kn", "is_personalized": False},
+    )
+    assert r_gen_1.status_code == 200 and r_gen_1.json()["cached"] is False
+    assert r_gen_2.status_code == 200 and r_gen_2.json()["cached"] is True
+    assert len(calls) == 7
+
+    # 3. Consent blocked (403) before any Sarvam call
+    client.post("/api/patients/amma_savithri/consent", json={"consent_voice": False, "consent_telemetry": True})
+    blocked = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ನಮಸ್ಕಾರ", "language": "kn", "patient_id": "amma_savithri"},
+    )
+    assert blocked.status_code == 403
+    assert len(calls) == 7
+    client.post("/api/patients/amma_savithri/consent", json={"consent_voice": True, "consent_telemetry": True})
+
+    # 4. Invalid API key (401) & redaction + Quota exhausted (429) + Bounded retries (503)
+    class _AuthFailTTS:
+        def convert(self, **kwargs):
+            raise ApiError(status_code=401, body={"message": "Bad key sk_test_secret_value_123"})
+
+    class _AuthFailClient:
+        def __init__(self, **kwargs):
+            self.text_to_speech = _AuthFailTTS()
+
+    monkeypatch.setattr(tts_mod, "SarvamAI", _AuthFailClient)
+    auth_fail = client.post("/api/tts/synthesize", json={"text": "ನಮಸ್ಕಾರ", "language": "kn"})
+    assert auth_fail.status_code == 401
+    assert auth_fail.json()["error_code"] == "INVALID_API_KEY"
+    assert auth_fail.json()["allow_native_fallback"] is True
+    assert "sk_test_secret_value_123" not in auth_fail.text
+
+    class _QuotaFailTTS:
+        def convert(self, **kwargs):
+            raise ApiError(status_code=429, body={"message": "Rate limit exceeded"})
+
+    class _QuotaFailClient:
+        def __init__(self, **kwargs):
+            self.text_to_speech = _QuotaFailTTS()
+
+    monkeypatch.setattr(tts_mod, "SarvamAI", _QuotaFailClient)
+    quota_fail = client.post("/api/tts/synthesize", json={"text": "வணக்கம்", "language": "ta"})
+    assert quota_fail.status_code == 429
+    assert quota_fail.json()["error_code"] == "QUOTA_EXHAUSTED"
+
+    class _NoCreditsFailTTS:
+        def convert(self, **kwargs):
+            raise ApiError(status_code=402, body={"error": {"message": "No credits available.", "code": "insufficient_quota_error"}})
+
+    class _NoCreditsFailClient:
+        def __init__(self, **kwargs):
+            self.text_to_speech = _NoCreditsFailTTS()
+
+    monkeypatch.setattr(tts_mod, "SarvamAI", _NoCreditsFailClient)
+    no_credits = client.post("/api/tts/synthesize", json={"text": "ಹೌದು ತಗೊಂಡೆ", "language": "kn"})
+    assert no_credits.status_code == 402
+    assert no_credits.json()["error_code"] == "QUOTA_EXHAUSTED"
+    assert no_credits.json()["allow_native_fallback"] is True
+
+    monkeypatch.setattr(tts_mod.time, "sleep", lambda _s: None)
+    net_attempts = {"count": 0}
+
+    class _NetFailTTS:
+        def convert(self, **kwargs):
+            net_attempts["count"] += 1
+            raise RuntimeError("Simulated socket timeout with sk_test_secret_value_123")
+
+    class _NetFailClient:
+        def __init__(self, **kwargs):
+            self.text_to_speech = _NetFailTTS()
+
+    monkeypatch.setattr(tts_mod, "SarvamAI", _NetFailClient)
+    net_fail = client.post("/api/tts/synthesize", json={"text": "నమస్కారం", "language": "te"})
+    assert net_fail.status_code == 503
+    assert net_fail.json()["error_code"] == "SARVAM_NETWORK_ERROR"
+    assert net_attempts["count"] == 3
+    assert "sk_test_secret_value_123" not in net_fail.text
+
+    # 5. Daily request budget limit enforcement & unsupported language validation
+    monkeypatch.setattr(tts_mod, "SarvamAI", _FakeClient)
+    monkeypatch.setenv("SARVAM_TTS_MAX_REQUESTS_PER_DAY", "7")
+    cap_resp = client.post("/api/tts/synthesize", json={"text": "नमस्ते", "language": "hi"})
+    assert cap_resp.status_code == 429
+    assert cap_resp.json()["error_code"] == "LOCAL_DAILY_LIMIT_EXCEEDED"
+
+    bad_lang = client.post("/api/tts/synthesize", json={"text": "Bonjour", "language": "fr"})
+    assert bad_lang.status_code == 400
+    assert bad_lang.json()["error_code"] == "UNSUPPORTED_LANGUAGE"
+    assert bad_lang.json()["allow_native_fallback"] is False
+    tts_mod._default_tts_service = None
+
+
+@pytest.mark.parametrize(
+    "lang,unicode_range,confirm_text,deny_text,unclear_text,refill_text,sos_text",
+    [
+        ("kn", (0x0C80, 0x0CFF), "ಹೌದು, ಮಾತ್ರೆ ತಗೊಂಡೆ", "ಇಲ್ಲ ಇನ್ನೂ ತಗೊಂಡಿಲ್ಲ", "ಗೊತ್ತಿಲ್ಲ ಸ್ವಲ್ಪ ಅನುಮಾನ", "ಮಾತ್ರೆ ಖಾಲಿ ಆಗಿದೆ ರೀಫಿಲ್ ಬೇಕು", "ಎದೆ ನೋವು ಸಹಾಯ ಮಾಡಿ"),
+        ("ta", (0x0B80, 0x0BFF), "ஆமாம் சாப்பிட்டேன்", "இல்ல இன்னும் எடுக்கல", "தெரியல சந்தேகமா இருக்கு", "மாத்திரை முடிஞ்சு போச்சு ரீஃபில் வேணும்", "நெஞ்சு வலி உதவி செய்யுங்கள்"),
+        ("te", (0x0C00, 0x0C7F), "అవును మందు వేసుకున్నాను", "ఇంకా వేసుకోలేదు", "తెలియదు గుర్తులేదు", "మాత్రలు అయిపోయాయి రీఫిల్ కావాలి", "ఛాతీ నొప్పి సహాయం చేయండి"),
+        ("hi", (0x0900, 0x097F), "हाँ दवाई ले ली है", "नहीं अभी नहीं ली", "पता नहीं याद नहीं आ रहा", "दवाई खत्म हो गई रीफिल चाहिए", "सीने में दर्द मदद कीजिए"),
+        ("en", (0x0041, 0x007A), "Yes I took my morning tablet", "No I skipped it today", "Maybe I am not sure", "My tablets finished need a refill", "Chest pain help me immediately"),
+    ],
+)
+def test_complete_multilingual_conversations_and_independent_languages(
+    client: TestClient,
+    lang: str,
+    unicode_range,
+    confirm_text: str,
+    deny_text: str,
+    unclear_text: str,
+    refill_text: str,
+    sos_text: str,
+):
+    lo, hi = unicode_range
+
+    def _has_target_script(s: str) -> bool:
+        return any(lo <= ord(ch) <= hi for ch in s)
+
+    # Independent caregiver UI language vs elder spoken language
+    lang_upd = client.patch(
+        "/api/patients/amma_savithri/languages",
+        json={"elder_language": lang, "caregiver_language": "en" if lang != "en" else "hi"},
+    )
+    assert lang_upd.status_code == 200
+    assert lang_upd.json()["patient"]["language"] == lang
+    assert lang_upd.json()["patient"]["caregiver_language"] == ("en" if lang != "en" else "hi")
+
+    start = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": lang})
+    assert start.status_code == 200
+    sess_id = start.json()["session_id"]
+    greeting = start.json()["assistant_reply"]
+    assert _has_target_script(greeting)
+    if lang != "en":
+        assert "your caregiver" not in greeting.lower()
+
+    for spoken, expected_intent in [
+        (unclear_text, "UNCERTAIN_RESPONSE"),
+        (deny_text, "DENY_OR_SKIPPED"),
+        (refill_text, "REFILL_REQUEST"),
+        (confirm_text, "CONFIRM_TAKEN"),
+        ("", "SILENCE_OR_EMPTY"),
+        (sos_text, "EMERGENCY_SOS"),
+    ]:
+        turn = client.post(
+            f"/api/voice/session/{sess_id}/turn",
+            json={"transcript": spoken, "language": lang, "asr_confidence": 0.91},
+        )
+        assert turn.status_code == 200
+        data = turn.json()
+        assert data["reply_language"] == lang
+        assert data["nlu"]["intent"] == expected_intent
+        assert _has_target_script(data["assistant_reply"])
+        if lang != "en":
+            assert "your caregiver" not in data["assistant_reply"].lower()
+
+
+def test_live_mid_session_language_switch_without_restart(client: TestClient):
+    start = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "kn"})
+    assert start.status_code == 200
+    sess_id = start.json()["session_id"]
+
+    # Switch mid-session from Kannada -> Telugu without starting a new session
+    switched = client.patch(f"/api/voice/session/{sess_id}/language", json={"language": "te"})
+    assert switched.status_code == 200
+    assert switched.json()["session_id"] == sess_id
+    assert switched.json()["language"] == "te"
+    assert any(0x0C00 <= ord(ch) <= 0x0C7F for ch in switched.json()["assistant_reply"])
+
+    # Subsequent turn on the same session responds in Telugu and handles audio_samples cleanly
+    samples = (0.3 * np.sin(2.0 * np.pi * 165.0 * np.linspace(0, 0.5, 8000))).tolist()
+    turn = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"transcript": "అవును వేసుకున్నాను", "audio_samples": samples, "sample_rate": 16000, "asr_confidence": 0.88},
+    )
+    assert turn.status_code == 200
+    assert turn.json()["reply_language"] == "te"
+    assert any(0x0C00 <= ord(ch) <= 0x0C7F for ch in turn.json()["assistant_reply"])
+
+
+def test_phase1_medication_bugs_soft_delete_and_stock_transitions(client: TestClient):
+    # 1. Omitted tablets_remaining (defaults to None in Pydantic) succeeds and equals pack_size
+    add_res = client.post(
+        "/api/medications",
+        json={
+            "patient_id": "amma_savithri",
+            "name": "Amlodipine",
+            "dosage": "5mg",
+            "slot": "Morning",
+            "scheduled_time": "08:30",
+        },
+    )
+    assert add_res.status_code == 200
+    med = add_res.json()["medication"]
+    assert med["pack_size"] == 30
+    assert med["tablets_remaining"] == 30
+    med_id = med["id"]
+
+    # 2. Invalid whitespace name or bad slot rejected cleanly with 422
+    bad_name = client.post(
+        "/api/medications",
+        json={"patient_id": "amma_savithri", "name": "   ", "dosage": "5mg", "slot": "Morning"},
+    )
+    assert bad_name.status_code == 422
+    bad_slot = client.post(
+        "/api/medications",
+        json={"patient_id": "amma_savithri", "name": "Calcium", "dosage": "500mg", "slot": "Midnight"},
+    )
+    assert bad_slot.status_code == 422
+
+    # 3. Soft-delete then re-add same medication & slot (even different case) must succeed without IntegrityError
+    del_res = client.delete(f"/api/medications/{med_id}")
+    assert del_res.status_code == 200
+    readd_res = client.post(
+        "/api/medications",
+        json={
+            "patient_id": "amma_savithri",
+            "name": "amlodipine",
+            "dosage": "5mg",
+            "slot": "morning",
+            "pack_size": 14,
+            "daily_dosage": 2,
+        },
+    )
+    assert readd_res.status_code == 200
+    readded = readd_res.json()["medication"]
+    assert readded["tablets_remaining"] == 14
+    readded_id = readded["id"]
+
+    # 4. Ambiguous / invalid adherence states NEVER mark taken_today=True or decrement tablets
+    bad_status = client.post(
+        "/api/adherence/log",
+        json={
+            "patient_id": "amma_savithri",
+            "medication_id": readded_id,
+            "medication_name": "amlodipine 5mg",
+            "status": "BOGUS_STATUS",
+        },
+    )
+    assert bad_status.status_code == 422
+
+    uncertain_log = client.post(
+        "/api/adherence/log",
+        json={
+            "patient_id": "amma_savithri",
+            "medication_id": readded_id,
+            "medication_name": "amlodipine 5mg",
+            "status": "UNCERTAIN_NEEDS_FOLLOWUP",
+        },
+    )
+    assert uncertain_log.status_code == 200
+    meds_now = client.get("/api/medications?patient_id=amma_savithri").json()["medications"]
+    cur = next(m for m in meds_now if m["id"] == readded_id)
+    assert cur["taken_today"] is False
+    assert cur["tablets_remaining"] == 14
+
+    # 5. Same-day transition UNCERTAIN_NEEDS_FOLLOWUP -> TAKEN_CONFIRMED decrements stock once;
+    #    duplicate TAKEN_CONFIRMED -> TAKEN_CONFIRMED is prevented; undo -> SKIPPED_OR_PENDING restores stock.
+    confirm_log = client.post(
+        "/api/adherence/log",
+        json={
+            "patient_id": "amma_savithri",
+            "medication_id": readded_id,
+            "medication_name": "amlodipine 5mg",
+            "status": "TAKEN_CONFIRMED",
+        },
+    )
+    assert confirm_log.status_code == 200
+    assert confirm_log.json()["record"]["duplicate_prevented"] is False
+    meds_after = client.get("/api/medications?patient_id=amma_savithri").json()["medications"]
+    cur = next(m for m in meds_after if m["id"] == readded_id)
+    assert cur["taken_today"] is True
+    assert cur["tablets_remaining"] == 12
+
+    dup_confirm = client.post(
+        "/api/adherence/log",
+        json={
+            "patient_id": "amma_savithri",
+            "medication_id": readded_id,
+            "medication_name": "amlodipine 5mg",
+            "status": "TAKEN_CONFIRMED",
+        },
+    )
+    assert dup_confirm.status_code == 200
+    assert dup_confirm.json()["record"]["duplicate_prevented"] is True
+
+    undo_log = client.post(
+        "/api/adherence/log",
+        json={
+            "patient_id": "amma_savithri",
+            "medication_id": readded_id,
+            "medication_name": "amlodipine 5mg",
+            "status": "SKIPPED_OR_PENDING",
+        },
+    )
+    assert undo_log.status_code == 200
+    meds_restored = client.get("/api/medications?patient_id=amma_savithri").json()["medications"]
+    cur = next(m for m in meds_restored if m["id"] == readded_id)
+    assert cur["taken_today"] is False
+    assert cur["tablets_remaining"] == 14
+
+
+def test_phase1_voice_interfaces_guardrails_security_and_docker_config(client: TestClient, monkeypatch):
+    import os
+    import yaml
+    from voice.providers import Phase1OfflineSTTPlaceholder, Phase1OfflineTTSPlaceholder, get_voice_router
+
+    # Offline Phase 1 placeholders refuse to fabricate speech or transcripts
+    stt_p = Phase1OfflineSTTPlaceholder()
+    tts_p = Phase1OfflineTTSPlaceholder()
+    with pytest.raises(NotImplementedError):
+        stt_p.transcribe(b"\x00\x01", language="kn")
+    with pytest.raises(NotImplementedError):
+        tts_p.synthesize(text="ನಮಸ್ಕಾರ", language="kn")
+
+    health = client.get("/api/system/health").json()
+    assert health["paid_apis_enabled"] is False
+    assert health["edge_tts_excluded"] is True
+    assert health["secret_free_startup"] is True
+    assert get_voice_router().get_tts_status()["sarvam_enabled"] is False
+
+    # Medical dosage advice request refuses cleanly and never logs dose taken
+    start = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "kn"})
+    sess_id = start.json()["session_id"]
+    med_q = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"transcript": "Should I double dose my tablet today?"},
+    )
+    assert med_q.status_code == 200
+    assert med_q.json()["nlu"]["intent"] == "MEDICAL_ADVICE_REQUESTED"
+    assert med_q.json()["adherence_logged"] == []
+
+    # Hesitant acoustic speech triggers clarification and never marks taken_today=True
+    wav_b64 = _make_wav_base64(freq_hz=175.0, duration_sec=0.8, sample_rate=16000)
+    hesitant_turn = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"transcript": "yes", "audio_base64": wav_b64, "sample_rate": 16000, "response_latency_ms": 3800.0},
+    )
+    assert hesitant_turn.status_code == 200
+    if hesitant_turn.json()["adherence_logged"]:
+        assert hesitant_turn.json()["adherence_logged"][0]["status"] != "TAKEN_CONFIRMED"
+
+    # Public deployment safety guard: / and /api/system/health remain secret-free, patient APIs gated
+    monkeypatch.setenv("SVARAPRANA_PUBLIC_DEPLOY", "true")
+    monkeypatch.delenv("SVARAPRANA_API_AUTH_TOKEN", raising=False)
+    assert client.get("/").status_code == 200
+    assert client.get("/api/system/health").status_code == 200
+    assert client.get("/api/patients").status_code == 503
+
+    monkeypatch.setenv("SVARAPRANA_API_AUTH_TOKEN", "round2-secret-token")
+    assert client.get("/api/patients").status_code == 401
+    assert client.get("/api/patients", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get("/api/patients", headers={"Authorization": "Bearer round2-secret-token"}).status_code == 200
+
+    # Docker Compose & .dockerignore checks
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root_dir, "docker-compose.yml"), "r", encoding="utf-8") as f:
+        dc = yaml.safe_load(f)
+    svc = dc["services"]["svaraprana"]
+    assert "${SVARAPRANA_PORT:-8010}:8000" in svc["ports"]
+    assert "./data:/app/data" in svc["volumes"]
+    assert "./model_cache:/app/model_cache" in svc["volumes"]
+    assert svc["environment"]["SVARAPRANA_SARVAM_ENABLED"] == "false"
+
+    with open(os.path.join(root_dir, ".dockerignore"), "r", encoding="utf-8") as f:
+        di = f.read()
+    for excluded in ("*.apk", "download", "flutter", "build", ".venv", ".git"):
+        assert excluded in di

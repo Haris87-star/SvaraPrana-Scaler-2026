@@ -31,16 +31,43 @@ class CareApiService {
     final text = resp.body;
     final decoded = text.isNotEmpty ? jsonDecode(text) : <String, dynamic>{};
     if (resp.statusCode >= 400) {
-      final detail = decoded is Map ? (decoded['detail'] ?? decoded.toString()) : text;
-      throw ApiException(resp.statusCode, detail.toString());
+      if (decoded is Map) {
+        final topMap = Map<String, dynamic>.from(decoded);
+        final rawDetail = topMap['detail'];
+        if (rawDetail is Map) {
+          final map = Map<String, dynamic>.from(rawDetail);
+          throw ApiException(
+            resp.statusCode,
+            (map['message'] ?? map['code'] ?? map.toString()).toString(),
+            detailMap: map,
+          );
+        }
+        throw ApiException(
+          resp.statusCode,
+          (topMap['message'] ?? rawDetail ?? topMap.toString()).toString(),
+          detailMap: topMap,
+        );
+      }
+      throw ApiException(resp.statusCode, text);
     }
     return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
   }
 
   Future<Map<String, dynamic>> getHealth() => _request('GET', '/api/system/health');
+  Future<Map<String, dynamic>> getTtsStatus() => _request('GET', '/api/tts/status');
   Future<Map<String, dynamic>> listPatients() => _request('GET', '/api/patients');
   Future<Map<String, dynamic>> getOverview(String patientId) =>
       _request('GET', '/api/patients/$patientId/overview');
+
+  Future<Map<String, dynamic>> updatePatientLanguages(
+    String patientId, {
+    String? elderLanguage,
+    String? caregiverLanguage,
+  }) =>
+      _request('PATCH', '/api/patients/$patientId/languages', body: {
+        if (elderLanguage != null) 'elder_language': elderLanguage,
+        if (caregiverLanguage != null) 'caregiver_language': caregiverLanguage,
+      });
 
   Future<Map<String, dynamic>> updateConsent(String patientId, bool voice, bool telemetry) =>
       _request('POST', '/api/patients/$patientId/consent', body: {
@@ -58,6 +85,35 @@ class CareApiService {
         'mode': mode,
       });
 
+  Future<Map<String, dynamic>> updateSessionLanguage(String sessionId, String language) =>
+      _request('PATCH', '/api/voice/session/$sessionId/language', body: {
+        'language': language,
+      });
+
+  Future<Map<String, dynamic>> synthesizeTts({
+    required String text,
+    required String language,
+    String? patientId,
+    String? sessionId,
+    double pace = 0.92,
+    String codec = 'mp3',
+    bool isPersonalized = true,
+  }) =>
+      _request(
+        'POST',
+        '/api/tts/synthesize',
+        timeout: const Duration(seconds: 15),
+        body: {
+          'text': text,
+          'language': language,
+          if (patientId != null) 'patient_id': patientId,
+          if (sessionId != null) 'session_id': sessionId,
+          'pace': pace,
+          'codec': codec,
+          'is_personalized': isPersonalized,
+        },
+      );
+
   Future<Map<String, dynamic>> sendVoiceTurn(
     String sessionId, {
     String? transcript,
@@ -65,6 +121,8 @@ class CareApiService {
     String? audioBase64,
     int sampleRate = 16000,
     double? responseLatencyMs,
+    String? language,
+    double? asrConfidence,
   }) =>
       _request('POST', '/api/voice/session/$sessionId/turn', body: {
         if (transcript != null) 'transcript': transcript,
@@ -72,6 +130,8 @@ class CareApiService {
         if (audioBase64 != null) 'audio_base64': audioBase64,
         'sample_rate': sampleRate,
         if (responseLatencyMs != null) 'response_latency_ms': responseLatencyMs,
+        if (language != null) 'language': language,
+        if (asrConfidence != null) 'asr_confidence': asrConfidence,
       });
 
   Future<Map<String, dynamic>> initiateTelephonyCall(String patientId, {String? phone, String? language}) =>
@@ -109,7 +169,8 @@ class CareApiService {
 class ApiException implements Exception {
   final int statusCode;
   final String message;
-  ApiException(this.statusCode, this.message);
+  final Map<String, dynamic>? detailMap;
+  ApiException(this.statusCode, this.message, {this.detailMap});
 
   @override
   String toString() => 'HTTP $statusCode: $message';

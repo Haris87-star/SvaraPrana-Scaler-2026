@@ -1,47 +1,60 @@
 # SvaraPrana (स्वरप्राण)
 
-**Multilingual Voice-First Eldercare Companion & Caregiver Coordination Platform**  
-Built for the **Scaler × Wispr Flow Hackathon 2026** by **Harish Hari**.
+**Multilingual Voice-First Medication Adherence & Caregiver Coordination Assistant**  
+Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by **Harish Hari**.
 
-> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and substantially upgraded in this repository for the **Scaler × Wispr Flow Hackathon 2026** into a stateful voice-first companion backed by SQLite persistence, signal-quality-gated DSP, honest PSTN telephony abstractions, and DPDP Act 2023 privacy controls.
-
----
-
-## Core Architecture
-
-- **Python FastAPI Backend (`server.py`, `main.py`)**
-  - **Voice Conversation Engine & Multilingual NLU (`voice/intent_nlu.py`)**: Stateful multi-turn session orchestration supporting **Kannada (`kn`)**, **Tamil (`ta`)**, **Telugu (`te`)**, **Hindi (`hi`)**, and **English (`en`)**, including Romanized code-mixed utterances, negation-first parsing, explicit emergency phrase routing, hesitation/clarification prompts, silent/empty retry recovery, DTMF keypad fallbacks (`1`/`2`/`0`/`9`), and optional OpenAI Whisper STT (`OPENAI_API_KEY`).
-  - **Measured Acoustic Intelligence (`dsp/`)**:
-    - `dsp/acoustic_features.py`: Analyzes real captured PCM/float audio in volatile RAM (VAD, F0 pitch median & standard deviation, RMS energy, pause duration, SNR, and signal-quality-gated jitter/shimmer/HNR). Silences/noisy frames return `N/A` (`None`) instead of synthetic guesses, and the raw NumPy buffer is zeroed (`fill(0.0)`) immediately after feature extraction.
-    - `dsp/bayesian_latency.py`: Evaluates response latency + vocal hesitation solely to trigger **gentle clarification or caregiver follow-up** (`CLEAR_RESPONSE`, `CLARIFICATION_SUGGESTED`, `HESITATION_GENTLE_FOLLOWUP`). Does **not** claim deception detection, clinical diagnosis, or medical emergency prediction.
-    - `dsp/escalation_matrix.py`: Tiered caregiver alert logic with explicit `ambulance_dispatch_mode: "SIMULATED_ONLY"` and non-fabricated location handling.
-    - `dsp/pharmacy_reconciliation.py`: Jan Aushadhi vs. retail MRP savings and blister-pack depletion reconciliation.
-  - **Modular Telephony Gateway (`telephony/gateway.py`)**: Routes live inbound/outbound calls via **Twilio** or **Exotel** when credentials exist; otherwise activates **Genuine Microphone Voice Demo Mode** (`VOICE_DEMO_MODE`) without pretending cellular `ACTION_CALL` can stream call audio on standard Android.
-  - **Persistent SQLite Storage (`storage/db.py`)**: Patients, consent flags, medication schedules, duplicate-safe adherence logs (`idempotency_key`), reminders, caregiver-approved Jan Aushadhi refills, care circle contacts, escalation events, voice sessions, and audit trails.
-- **Accessible Web Client (`index.html`, synced to `public/index.html`)**
-  - Warm neutral healthcare interface (`#F7F5F0` canvas, `#3D6B59` sage green accents) with Web Speech API STT + SpeechSynthesis TTS (including barge-in cancellation on mic start), WebAudio volatile buffer capture, browser geolocation permission handling, and DPDP telemetry deletion.
-- **Flutter & Native Android Client (`lib/`, `android/`)**
-  - Material 3 healthcare UI (`lib/theme/svaraprana_theme.dart`, `lib/main.dart`, `lib/services/care_api_service.dart`, `lib/services/native_bridge.dart`) integrated with `MainActivity.kt` runtime mic/location permissions, native `SpeechRecognizer`, `TextToSpeech` with barge-in, volatile `AudioRecord` PCM capture, and honest phone dialer links.
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phase 1)** into a CPU-compatible Dockerized companion with persistent SQLite storage, 5-language support (**Kannada, Tamil, Telugu, Hindi, English**), explicit confirmation safety invariants, zero paid API expenditure, and modular offline speech interfaces.
 
 ---
 
-## Required External Credentials & Demo Mode Behavior
+## Language Scope (Five Languages Only)
 
-All core voice, DSP, adherence, reminder, refill, and privacy features run locally with **zero paid API keys**:
-
-| Capability | Env Variables Required | Behavior When Unconfigured |
-| --- | --- | --- |
-| Live PSTN Inbound/Outbound Calls (Twilio) | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `PUBLIC_BASE_URL` | Runs in `VOICE_DEMO_MODE` using genuine microphone capture & spoken TTS replies |
-| Live PSTN Calls (Exotel India) | `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN`, `EXOTEL_FROM_NUMBER`, `PUBLIC_BASE_URL` | Runs in `VOICE_DEMO_MODE` |
-| Server-Side Cloud Whisper STT | `OPENAI_API_KEY` | Uses browser Web Speech API / native Android `SpeechRecognizer` / typed or DTMF fallback |
-
-See [`.env.example`](.env.example) for configuration defaults (`SVARAPRANA_DB_PATH`, `SVARAPRANA_ALLOWED_ORIGINS`, `PORT`).
+- **Kannada (`kn` / `kn-IN`)**
+- **Tamil (`ta` / `ta-IN`)**
+- **Telugu (`te` / `te-IN`)**
+- **Hindi (`hi` / `hi-IN`)**
+- **English (`en` / `en-IN`)**
 
 ---
 
-## Exact Commands to Run the Application
+## Round 2 Phase 1 Architecture & Code Lineage
 
-### 1. Python Backend & Web App
+### Pre-Existing Repository Modules Preserved
+- **Backend & Core APIs (`server.py`, `main.py`, `storage/db.py`, `voice/intent_nlu.py`)**: FastAPI endpoints, SQLite schema/persistence, 5-language intent classifier & localized elder prompts, consent enforcement (`403`), DPDP telemetry erasure (`DELETE /api/patients/{id}/data`).
+- **Acoustic DSP & Modular Telephony (`dsp/`, `telephony/gateway.py`)**: RAM-only acoustic signal metrics, Bayesian clarification trigger, simulated 108/GPS boundaries, optional Twilio/Exotel webhook interface (deferred past Phase 1).
+- **Web Portal (`index.html`, `public/index.html`, `build_index.py`)**: Responsive high-contrast elder/caregiver portal.
+- **Flutter & Android Client (`lib/`, `android/`)**: Preserved untouched by Round 2 web/Docker scope unless separately built.
+
+### Newly Added / Fixed in Round 2 Phase 1
+- **Backend Bug Fixes & Safety Hardening (`storage/db.py`, `server.py`, `voice/intent_nlu.py`)**:
+  - Fixed `add_medication()` `TypeError` when `tablets_remaining` is omitted (`None`).
+  - Migrated `medications` uniqueness constraint to a partial unique index (`WHERE active = 1`) so soft-deleted medications can be re-added cleanly without SQLite `IntegrityError`.
+  - Fixed same-day adherence transitions (`SKIPPED_OR_PENDING` / `UNCERTAIN_NEEDS_FOLLOWUP` -> `TAKEN_CONFIRMED` and undo restorations) to update `tablets_remaining` consistently.
+  - Enforced strict explicit confirmation (`taken_today=True` and stock deduction occur **only** on `TAKEN_CONFIRMED`; hesitant or ambiguous turns trigger clarification without marking taken).
+  - Added non-diagnostic dosage-change safety guardrail (`MEDICAL_ADVICE_REQUESTED`) and validated request slots/statuses.
+  - Added `SVARAPRANA_PUBLIC_DEPLOY` / `SVARAPRANA_API_AUTH_TOKEN` middleware gating patient PII/write endpoints when publicly deployed, while keeping the local/Docker main screen 100% secret-free.
+- **Modular Offline Voice Interfaces (`voice/providers.py`)**:
+  - Added `BaseSTTProvider`, `BaseTTSProvider`, and `VoiceProviderRouter` staging `Systran/faster-whisper-small` (`MIT`, `faster-whisper-base` CPU fallback), `ai4bharat/vits_rasa_13` (`CC-BY-4.0`, `kn`/`ta`/`te`), and `hexgrad/Kokoro-82M` (`Apache-2.0`, `en`/`hi` pending Phase 2 audit) plus matching-locale native fallback (never silently substituting English).
+  - Disabled paid Sarvam AI by default (`SVARAPRANA_SARVAM_ENABLED=false`) and excluded unofficial `edge-tts`.
+- **Docker Compose Integration (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example`)**:
+  - CPU-only `python:3.12-slim` image excluding Flutter/Android APKs (`~4 GB` build context bloat removed), persistent `./data:/app/data` SQLite storage, configurable `./model_cache:/app/model_cache` volume, `HEALTHCHECK`, and host port **`8010`** (avoiding port `8000` conflict).
+
+---
+
+## Exact Commands to Start & Verify
+
+### Option 1: One-Command Docker Compose (CPU-Only, Secret-Free, Port `8010`)
+
+```bash
+docker compose up --build -d
+```
+
+- **Application URL**: `http://127.0.0.1:8010`
+- **Health Endpoint**: `http://127.0.0.1:8010/api/system/health`
+- **API Docs**: `http://127.0.0.1:8010/docs`
+- Override host port if needed via `SVARAPRANA_PORT=8020 docker compose up --build -d`.
+
+### Option 2: Local Python Backend
 
 ```bash
 pip install -r requirements.txt
@@ -49,42 +62,21 @@ python build_index.py
 python server.py
 ```
 
-Open `http://127.0.0.1:8000` in Chrome or Edge (Web Speech API works best in Chromium browsers). API documentation is served at `http://127.0.0.1:8000/docs`.
+Open `http://127.0.0.1:8010`.
 
-### 2. Verification & Tests
+### Automated Tests & Syntax Checks
 
 ```bash
 pytest -v
 python verify_all.py
-flutter analyze lib test
-flutter test
+python build_index.py
+docker compose config
 ```
-
-### 3. Flutter Mobile / Desktop App
-
-```bash
-flutter pub get
-flutter run
-```
-
-*(When running on the Android emulator, the Flutter client automatically defaults its API base URL to `http://10.0.2.2:8000` and lets you edit the server URL under **Care & Safety** for physical devices.)*
 
 ---
 
-## Docker & Hackathon Deployment
+## Phase 1 Limitations & Phase 2 Roadmap
 
-1. Copy `.env.example` to `.env` and set any optional keys (leave blank for local microphone demo mode).
-2. Start the container with persistent SQLite volume storage:
-
-```bash
-docker compose up --build -d
-```
-
-Or build and run the image directly:
-
-```bash
-docker build -t svaraprana:2026 .
-docker run -d -p 8000:8000 -v $(pwd)/data:/app/data --name svaraprana svaraprana:2026
-```
-
-Verify container health at `http://localhost:8000/api/system/health`.
+- **Voice Engine Placeholders**: In Phase 1, large model weights (`Faster-Whisper Small`, `VITS Rasa 13`, `Kokoro-82M`) are **not** downloaded or executed yet. Live speech audio synthesis and server-side offline STT activate in Phase 2. Until then, `/api/tts/synthesize` returns structured `503 OFFLINE_TTS_PHASE_2_PENDING`, falling back strictly to matching-locale OS/browser voices when installed (never silently falling back to English).
+- **No Fake Audio or Transcripts**: Unrecognized/silent inputs never synthesize fake confirmations.
+- **Third-Party Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for dependency licenses and Phase 2 model attribution requirements (`CC-BY-4.0`, `Apache-2.0`, `MIT`, and Kokoro G2P copyleft audit notes).

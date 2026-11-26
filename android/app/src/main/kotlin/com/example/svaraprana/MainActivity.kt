@@ -6,11 +6,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +28,7 @@ import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Arrays
@@ -38,8 +42,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     private var textToSpeech: TextToSpeech? = null
     private var isTtsInitialized = false
-    private var pendingSpeechText: String? = null
-    private var pendingSpeechLang: String? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var tempAudioFile: File? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
@@ -79,14 +83,6 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("utteranceId" to utteranceId, "error" to true)) }
                 }
             })
-
-            val pending = pendingSpeechText
-            val lang = pendingSpeechLang ?: "kn"
-            pendingSpeechText = null
-            pendingSpeechLang = null
-            if (!pending.isNullOrEmpty()) {
-                speakTextInternal(pending, lang)
-            }
         }
     }
 
@@ -106,31 +102,138 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
         else -> "en-IN"
     }
 
-    private fun speakTextInternal(text: String, lang: String) {
-        if (text.isEmpty()) return
-        if (textToSpeech == null) {
-            textToSpeech = TextToSpeech(applicationContext, this)
-            pendingSpeechText = text
-            pendingSpeechLang = lang
-            return
+    private fun stopAudioPlaybackInternal() {
+        try {
+            textToSpeech?.stop()
+        } catch (_: Exception) {
         }
-        if (!isTtsInitialized) {
-            pendingSpeechText = text
-            pendingSpeechLang = lang
+        try {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) mp.stop()
+                mp.reset()
+                mp.release()
+            }
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+        try {
+            tempAudioFile?.delete()
+        } catch (_: Exception) {
+        }
+        tempAudioFile = null
+    }
+
+    private fun playAudioBase64Internal(audioBase64: String, codec: String, result: MethodChannel.Result) {
+        if (audioBase64.isEmpty()) {
+            result.success(mapOf("played" to false, "reason" to "EMPTY_AUDIO"))
             return
         }
         try {
-            val locale = toLocale(lang)
-            val res = textToSpeech?.setLanguage(locale)
+            stopSpeechRecognitionInternal()
+            stopAudioPlaybackInternal()
+
+            val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
+            val ext = when (codec.lowercase(Locale.ROOT)) {
+                "wav" -> "wav"
+                "ogg", "opus" -> "ogg"
+                "aac" -> "aac"
+                else -> "mp3"
+            }
+            val tmp = File.createTempFile("svp_tts_", ".$ext", cacheDir)
+            tmp.writeBytes(bytes)
+            tempAudioFile = tmp
+
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                setDataSource(tmp.absolutePath)
+                setOnPreparedListener { player ->
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsStart", mapOf("provider" to "sarvam_bulbul")) }
+                    player.start()
+                }
+                setOnCompletionListener {
+                    stopAudioPlaybackInternal()
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "sarvam_bulbul")) }
+                }
+                setOnErrorListener { _, what, extra ->
+                    stopAudioPlaybackInternal()
+                    mainHandler.post {
+                        methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "sarvam_bulbul", "error" to true, "what" to what, "extra" to extra))
+                    }
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+            result.success(mapOf("played" to true, "provider" to "sarvam_bulbul"))
+        } catch (e: Exception) {
+            stopAudioPlaybackInternal()
+            result.success(mapOf("played" to false, "reason" to (e.message ?: "MEDIA_PLAYER_ERROR")))
+        }
+    }
+
+    private fun isLocaleVoiceInstalled(locale: Locale): Boolean {
+        val tts = textToSpeech ?: return false
+        val avail = tts.isLanguageAvailable(locale)
+        if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED || avail < 0) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                val voices = tts.voices
+                if (voices != null && voices.isNotEmpty()) {
+                    val hasMatchingVoice = voices.any { v ->
+                        v.locale.language.equals(locale.language, ignoreCase = true) &&
+                            !v.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+                    }
+                    if (!hasMatchingVoice) return false
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return true
+    }
+
+    private fun speakTextInternal(text: String, lang: String): Map<String, Any> {
+        if (text.isEmpty()) return mapOf("spoken" to false, "reason" to "EMPTY_TEXT")
+        if (textToSpeech == null) {
+            textToSpeech = TextToSpeech(applicationContext, this)
+            return mapOf("spoken" to false, "reason" to "TTS_INITIALIZING")
+        }
+        if (!isTtsInitialized) {
+            return mapOf("spoken" to false, "reason" to "TTS_NOT_READY")
+        }
+
+        val locale = toLocale(lang)
+        // Strict rule: never silently switch regional text to English en-IN
+        if (!isLocaleVoiceInstalled(locale)) {
+            return mapOf(
+                "spoken" to false,
+                "reason" to "REGIONAL_VOICE_UNAVAILABLE",
+                "language" to toBcp47(lang)
+            )
+        }
+
+        return try {
+            stopSpeechRecognitionInternal()
+            stopAudioPlaybackInternal()
+            val res = textToSpeech?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                textToSpeech?.setLanguage(Locale("en", "IN"))
+                mapOf("spoken" to false, "reason" to "REGIONAL_VOICE_UNAVAILABLE", "language" to toBcp47(lang))
+            } else {
+                val params = Bundle().apply {
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                    putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                }
+                textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sp_${System.currentTimeMillis()}")
+                mapOf("spoken" to true, "provider" to "android_native_tts", "language" to toBcp47(lang))
             }
-            val params = Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-            }
-            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sp_${System.currentTimeMillis()}")
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            mapOf("spoken" to false, "reason" to (e.message ?: "TTS_SPEAK_ERROR"))
         }
     }
 
@@ -155,11 +258,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // Barge-in: immediately stop TTS playback before listening
-        try {
-            textToSpeech?.stop()
-        } catch (_: Exception) {
-        }
+        // Barge-in: immediately stop TTS & Sarvam audio playback before listening
+        stopAudioPlaybackInternal()
 
         mainHandler.post {
             try {
@@ -332,16 +432,13 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         super.onPause()
-        try {
-            textToSpeech?.stop()
-        } catch (_: Exception) {
-        }
+        stopAudioPlaybackInternal()
         stopSpeechRecognitionInternal()
     }
 
     override fun onDestroy() {
         try {
-            textToSpeech?.stop()
+            stopAudioPlaybackInternal()
             textToSpeech?.shutdown()
             speechRecognizer?.destroy()
         } catch (_: Exception) {
@@ -379,12 +476,16 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 "speakText" -> {
                     val text = call.argument<String>("text") ?: ""
                     val lang = call.argument<String>("lang") ?: "kn"
-                    speakTextInternal(text, lang)
-                    result.success(true)
+                    result.success(speakTextInternal(text, lang))
+                }
+                "playAudioBase64" -> {
+                    val audioB64 = call.argument<String>("audioBase64") ?: ""
+                    val codec = call.argument<String>("codec") ?: "mp3"
+                    playAudioBase64Internal(audioB64, codec, result)
                 }
                 "stopTts" -> {
                     try {
-                        textToSpeech?.stop()
+                        stopAudioPlaybackInternal()
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("STOP_TTS_ERROR", e.message, null)

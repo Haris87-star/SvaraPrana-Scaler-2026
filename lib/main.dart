@@ -87,6 +87,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   ];
   String _activePatientId = 'amma_savithri';
   String _selectedLang = 'kn';
+  String _caregiverLang = 'en';
+  String _ttsEngineLabel = 'Voice: Sarvam Bulbul (checking status...)';
+  int _speechSeq = 0;
+  bool _autoListenAfterSpeech = false;
 
   List<Map<String, dynamic>> _medications = [];
   List<Map<String, dynamic>> _reminders = [];
@@ -113,9 +117,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   String _gpsNote = 'Location not acquired';
 
   PatientProfile get _activePatient => _patients.firstWhere(
-        (p) => p.id == _activePatientId,
-        orElse: () => _patients.first,
-      );
+    (p) => p.id == _activePatientId,
+    orElse: () => _patients.first,
+  );
 
   @override
   void initState() {
@@ -130,6 +134,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
 
   @override
   void dispose() {
+    _speechSeq++;
     NativeBridge.setEventListener(null);
     NativeBridge.stopTts();
     NativeBridge.stopSpeechRecognition();
@@ -145,9 +150,18 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         setState(() => _isSpeaking = true);
         break;
       case 'onTtsDone':
+        if (_isSpeaking) {
+          _onTtsPlaybackCompleted(
+            _speechSeq,
+            'Voice prompt finished. Ready for reply.',
+          );
+        }
+        break;
+      case 'onTtsError':
         setState(() {
           _isSpeaking = false;
-          _promptFinishedAt = DateTime.now();
+          _voiceStatusNote =
+              'Native TTS error (${args['reason'] ?? 'UNKNOWN'}).';
         });
         break;
       case 'onSpeechBegin':
@@ -161,8 +175,13 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         break;
       case 'onSpeechResult':
         final transcript = (args['transcript'] ?? '').toString();
+        final confRaw = args['confidence'];
+        final double? confidence = confRaw is num ? confRaw.toDouble() : null;
         setState(() => _isListening = false);
-        _submitVoiceTurnWithOptionalSample(transcript: transcript);
+        _submitVoiceTurnWithOptionalSample(
+          transcript: transcript,
+          asrConfidence: confidence,
+        );
         break;
       case 'onSpeechError':
         final reason = (args['reason'] ?? 'UNKNOWN').toString();
@@ -202,15 +221,34 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       final pList = await _api.listPatients();
       final patientsJson = (pList['patients'] as List?) ?? [];
       if (patientsJson.isNotEmpty) {
-        _patients = patientsJson.map((e) => PatientProfile.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        _patients =
+            patientsJson
+                .map(
+                  (e) => PatientProfile.fromJson(
+                    Map<String, dynamic>.from(e as Map),
+                  ),
+                )
+                .toList();
         if (!_patients.any((p) => p.id == _activePatientId)) {
           _activePatientId = _patients.first.id;
         }
       }
-      final tel = Map<String, dynamic>.from((health['telephony'] as Map?) ?? {});
+      final tel = Map<String, dynamic>.from(
+        (health['telephony'] as Map?) ?? {},
+      );
       _telephonyMode = (tel['active_mode'] ?? 'VOICE_DEMO_MODE').toString();
       _liveTelephonyAvailable = tel['live_telephony_available'] == true;
+      Map<String, dynamic> tts = Map<String, dynamic>.from(
+        (health['tts'] as Map?) ?? {},
+      );
+      if (tts.isEmpty) {
+        try {
+          tts = await _api.getTtsStatus();
+        } catch (_) {}
+      }
+      _ttsEngineLabel = _formatTtsChip(tts);
       _selectedLang = _activePatient.language;
+      _caregiverLang = _activePatient.caregiverLanguage;
       await _loadOverview();
       if (mounted) {
         setState(() {
@@ -223,7 +261,8 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         setState(() {
           _backendConnected = false;
           _isLoading = false;
-          _connectionError = 'Backend unreachable at ${_api.baseUrl}. Start `python server.py` or update URL in Settings.';
+          _connectionError =
+              'Backend unreachable at ${_api.baseUrl}. Start `python server.py` or update URL in Settings.';
         });
       }
     }
@@ -233,12 +272,42 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     final ov = await _api.getOverview(_activePatientId);
     if (!mounted) return;
     setState(() {
-      _medications = List<Map<String, dynamic>>.from((ov['medications'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
-      _reminders = List<Map<String, dynamic>>.from((ov['reminders'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
-      _refills = List<Map<String, dynamic>>.from((ov['refill_requests'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
-      _careCircle = List<Map<String, dynamic>>.from((ov['care_circle'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
-      _escalations = List<Map<String, dynamic>>.from((ov['escalations'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
-      _adherenceLogs = List<Map<String, dynamic>>.from((ov['adherence_logs'] as List?)?.map((e) => Map<String, dynamic>.from(e as Map)) ?? []);
+      _medications = List<Map<String, dynamic>>.from(
+        (ov['medications'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
+      _reminders = List<Map<String, dynamic>>.from(
+        (ov['reminders'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
+      _refills = List<Map<String, dynamic>>.from(
+        (ov['refill_requests'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
+      _careCircle = List<Map<String, dynamic>>.from(
+        (ov['care_circle'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
+      _escalations = List<Map<String, dynamic>>.from(
+        (ov['escalations'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
+      _adherenceLogs = List<Map<String, dynamic>>.from(
+        (ov['adherence_logs'] as List?)?.map(
+              (e) => Map<String, dynamic>.from(e as Map),
+            ) ??
+            [],
+      );
     });
   }
 
@@ -248,17 +317,302 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? SvaraPranaTheme.emergency : SvaraPranaTheme.sageDark,
+        backgroundColor:
+            isError ? SvaraPranaTheme.emergency : SvaraPranaTheme.sageDark,
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
-  Future<void> _startVoiceSession({bool viaTelephonyGateway = false}) async {
+  String _formatTtsChip(Map<String, dynamic> tts) {
+    final sarvamActive =
+        tts['sarvam_enabled'] == true && tts['sarvam_configured'] == true;
+    final model =
+        (tts['model'] ?? tts['default_model'] ?? 'VITS Rasa 13 + Kokoro-82M').toString();
+    if (sarvamActive) {
+      return 'Voice: Sarvam Bulbul ($model)';
+    }
+    return 'Voice: Offline Phase 1 Ready · Matching Native Only';
+  }
+
+  String _caregiverHintText(String caregiverLang, String elderLang) {
+    final elderLabel = _languages[elderLang] ?? elderLang;
+    switch (caregiverLang) {
+      case 'kn':
+        return 'ಪೋಷಕರ UI ಭಾಷೆ: ಕನ್ನಡ • ಹಿರಿಯರ ಧ್ವನಿ ಭಾಷೆ: $elderLabel';
+      case 'ta':
+        return 'பராமரிப்பாளர் UI மொழி: தமிழ் • பெரியவர் குரல் மொழி: $elderLabel';
+      case 'te':
+        return 'సంరక్షకుని UI భాష: తెలుగు • పెద్దవారి వాయిస్ భాష: $elderLabel';
+      case 'hi':
+        return 'देखभालकर्ता UI भाषा: हिन्दी • बुजुर्ग की आवाज़ भाषा: $elderLabel';
+      default:
+        return 'Caregiver dashboard: English • Elder hears & speaks: $elderLabel';
+    }
+  }
+
+  Future<void> _stopAllVoiceAudio({bool stopRecognition = true}) async {
+    _speechSeq++;
+    await NativeBridge.stopTts();
+    if (stopRecognition) {
+      await NativeBridge.stopSpeechRecognition();
+    }
+    if (mounted) {
+      setState(() {
+        _isSpeaking = false;
+        if (stopRecognition) _isListening = false;
+      });
+    }
+  }
+
+  void _onTtsPlaybackCompleted(int seq, String statusMsg) {
+    if (!mounted || seq != _speechSeq) return;
+    setState(() {
+      _isSpeaking = false;
+      _promptFinishedAt = DateTime.now();
+      _voiceStatusNote = statusMsg;
+    });
+    if (_autoListenAfterSpeech && _activeSessionId != null && !_isListening) {
+      _listenWithMicrophone();
+    }
+  }
+
+  Future<void> _speakNativeFallback(
+    int seq,
+    String text,
+    String lang,
+    String reasonNote,
+  ) async {
+    if (!mounted || seq != _speechSeq) return;
+    final nativeRes = await NativeBridge.speakNativeMatchingOnly(
+      text,
+      lang: lang,
+      onDone:
+          () => _onTtsPlaybackCompleted(
+            seq,
+            'Spoken via matching native $lang voice ($reasonNote).',
+          ),
+      onError: () {
+        if (!mounted || seq != _speechSeq) return;
+        setState(() {
+          _isSpeaking = false;
+          _promptFinishedAt = DateTime.now();
+          _voiceStatusNote = 'Native $lang audio error ($reasonNote).';
+        });
+      },
+    );
+    if (!mounted || seq != _speechSeq) return;
+    if (nativeRes['spoken'] == true) {
+      setState(() {
+        _ttsEngineLabel =
+            'Voice: Native ${nativeRes['locale'] ?? lang} (Fallback)';
+        _voiceStatusNote =
+            'Speaking via native matching $lang voice ($reasonNote)...';
+      });
+    } else {
+      final errDetail = (nativeRes['reason'] ?? reasonNote).toString();
+      setState(() {
+        _isSpeaking = false;
+        _promptFinishedAt = DateTime.now();
+        _ttsEngineLabel = 'Voice Unavailable ($lang) — No English Fallback';
+        _voiceStatusNote =
+            'Voice unavailable for ${_languages[lang] ?? lang}: $errDetail. Silent English fallback is disabled.';
+      });
+      _showSnack(
+        'Audio unavailable in ${_languages[lang] ?? lang} ($errDetail). No English fallback used.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _speakAssistantReply(String text, String lang) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
     if (!_activePatient.consentVoice) {
-      _showSnack('Enable voice processing consent before starting a check-in.', isError: true);
+      setState(
+        () =>
+            _voiceStatusNote =
+                'Enable voice processing consent before speaking audio.',
+      );
       return;
     }
+
+    final int seq = ++_speechSeq;
+    await NativeBridge.stopTts();
+    if (NativeBridge.isAndroid) {
+      await NativeBridge.stopSpeechRecognition();
+    }
+    if (!mounted || seq != _speechSeq) return;
+
+    setState(() {
+      _isSpeaking = true;
+      _isListening = false;
+      _voiceStatusNote =
+          'Synthesizing natural ${_languages[lang] ?? lang} voice...';
+    });
+
+    try {
+      final res = await _api.synthesizeTts(
+        text: clean,
+        language: lang,
+        patientId: _activePatientId,
+        sessionId: _activeSessionId,
+        pace: 0.92,
+        codec: 'mp3',
+        isPersonalized: true,
+      );
+      if (!mounted || seq != _speechSeq) return;
+
+      final b64 = (res['audio_base64'] ?? '').toString();
+      if (b64.isEmpty) {
+        await _speakNativeFallback(
+          seq,
+          clean,
+          lang,
+          'Empty audio returned by TTS',
+        );
+        return;
+      }
+
+      final codec = (res['codec'] ?? 'mp3').toString();
+      final mimeType = (res['mime_type'] ?? 'audio/mpeg').toString();
+      final model = (res['model'] ?? 'bulbul:v4-flash').toString();
+      final speaker = (res['speaker'] ?? '').toString();
+
+      setState(() {
+        _ttsEngineLabel =
+            'Voice: Sarvam $model${speaker.isNotEmpty ? ' ($speaker)' : ''}';
+        _voiceStatusNote =
+            'Speaking ${_languages[lang] ?? lang} via Sarvam Bulbul...';
+      });
+
+      final playRes = await NativeBridge.playBase64Audio(
+        b64,
+        codec: codec,
+        mimeType: mimeType,
+        onDone:
+            () => _onTtsPlaybackCompleted(
+              seq,
+              'Spoke ${_languages[lang] ?? lang} via Sarvam $model. Ready for reply.',
+            ),
+        onError: () async {
+          if (!mounted || seq != _speechSeq) return;
+          await _speakNativeFallback(
+            seq,
+            clean,
+            lang,
+            'Device audio playback failed or autoplay blocked',
+          );
+        },
+      );
+      if (!mounted || seq != _speechSeq) return;
+      if (playRes['played'] != true) {
+        await _speakNativeFallback(
+          seq,
+          clean,
+          lang,
+          (playRes['reason'] ?? 'Device audio player could not start')
+              .toString(),
+        );
+      }
+    } on ApiException catch (e) {
+      if (!mounted || seq != _speechSeq) return;
+      final code =
+          (e.detailMap?['error_code'] ??
+                  e.detailMap?['code'] ??
+                  'TTS_HTTP_${e.statusCode}')
+              .toString();
+      final allowFallback = e.detailMap?['allow_native_fallback'] == true;
+      if (e.statusCode == 403 &&
+          (code == 'VOICE_CONSENT_REQUIRED' ||
+              e.message.toLowerCase().contains('consent'))) {
+        setState(() {
+          _isSpeaking = false;
+          _voiceStatusNote = e.message;
+        });
+        _showSnack(e.message, isError: true);
+        return;
+      }
+      if (allowFallback) {
+        await _speakNativeFallback(seq, clean, lang, '$code: ${e.message}');
+      } else {
+        setState(() {
+          _isSpeaking = false;
+          _promptFinishedAt = DateTime.now();
+          _voiceStatusNote = 'TTS blocked ($code): ${e.message}';
+        });
+        _showSnack('TTS error: ${e.message}', isError: true);
+      }
+    } catch (e) {
+      if (!mounted || seq != _speechSeq) return;
+      await _speakNativeFallback(seq, clean, lang, 'TTS request failed: $e');
+    }
+  }
+
+  Future<void> _switchElderLanguage(String newLang) async {
+    setState(() {
+      _selectedLang = newLang;
+      _isSpeaking = false;
+      _voiceStatusNote =
+          'Switched elder voice language to ${_languages[newLang] ?? newLang}.';
+    });
+    await _stopAllVoiceAudio();
+    if (!_backendConnected) return;
+    try {
+      await _api.updatePatientLanguages(
+        _activePatientId,
+        elderLanguage: newLang,
+      );
+      if (_activeSessionId != null) {
+        final res = await _api.updateSessionLanguage(
+          _activeSessionId!,
+          newLang,
+        );
+        final greeting = (res['assistant_reply'] ?? '').toString();
+        if (greeting.isNotEmpty && mounted) {
+          setState(() {
+            _conversation.add(
+              VoiceTurnItem(
+                role: 'assistant',
+                text: greeting,
+                language: newLang,
+              ),
+            );
+            _promptFinishedAt = DateTime.now();
+          });
+          await _speakAssistantReply(greeting, newLang);
+        }
+      }
+    } catch (e) {
+      _showSnack(
+        'Could not update elder language on backend: $e',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _switchCaregiverLanguage(String newLang) async {
+    setState(() => _caregiverLang = newLang);
+    if (!_backendConnected) return;
+    try {
+      await _api.updatePatientLanguages(
+        _activePatientId,
+        caregiverLanguage: newLang,
+      );
+    } catch (e) {
+      _showSnack('Could not save caregiver UI language: $e', isError: true);
+    }
+  }
+
+  Future<void> _startVoiceSession({bool viaTelephonyGateway = false}) async {
+    if (!_activePatient.consentVoice) {
+      _showSnack(
+        'Enable voice processing consent before starting a check-in.',
+        isError: true,
+      );
+      return;
+    }
+    await _stopAllVoiceAudio();
     setState(() {
       _isLoading = true;
       _conversation.clear();
@@ -267,22 +621,39 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       _voiceStatusNote = 'Starting voice session...';
     });
     try {
-      final res = viaTelephonyGateway
-          ? await _api.initiateTelephonyCall(_activePatientId, language: _selectedLang)
-          : await _api.startVoiceSession(_activePatientId, language: _selectedLang, mode: 'VOICE_DEMO');
+      final res =
+          viaTelephonyGateway
+              ? await _api.initiateTelephonyCall(
+                _activePatientId,
+                language: _selectedLang,
+              )
+              : await _api.startVoiceSession(
+                _activePatientId,
+                language: _selectedLang,
+                mode: 'VOICE_DEMO',
+              );
 
-      final prompt = (res['assistant_reply'] ?? res['initial_prompt'] ?? '').toString();
-      final modeLabel = (res['call_mode'] ?? res['mode'] ?? 'VOICE_DEMO').toString();
+      final prompt =
+          (res['assistant_reply'] ?? res['initial_prompt'] ?? '').toString();
+      final modeLabel =
+          (res['call_mode'] ?? res['mode'] ?? 'VOICE_DEMO').toString();
       setState(() {
         _activeSessionId = res['session_id']?.toString();
-        _conversation.add(VoiceTurnItem(role: 'assistant', text: prompt, language: _selectedLang));
-        _voiceStatusNote = res['is_live_cellular_call'] == true
-            ? 'Live telephony call initiated ($modeLabel).'
-            : 'Voice Demo Mode active. Tap "Speak Now" or respond below.';
+        _conversation.add(
+          VoiceTurnItem(
+            role: 'assistant',
+            text: prompt,
+            language: _selectedLang,
+          ),
+        );
+        _voiceStatusNote =
+            res['is_live_cellular_call'] == true
+                ? 'Live telephony call initiated ($modeLabel).'
+                : 'Voice Demo Mode active. Tap "Speak Now" or respond below.';
         _promptFinishedAt = DateTime.now();
         _isLoading = false;
       });
-      await NativeBridge.speakText(prompt, lang: _selectedLang);
+      await _speakAssistantReply(prompt, _selectedLang);
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -298,18 +669,23 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       if (_activeSessionId == null) return;
     }
     // Support interruption / barge-in: stop assistant speech before capturing mic
-    await NativeBridge.stopTts();
+    await _stopAllVoiceAudio(stopRecognition: false);
 
     if (!NativeBridge.isAndroid) {
       setState(() {
-        _voiceStatusNote = 'Live microphone SpeechRecognizer runs on Android handsets or the Web app. Enter or speak via Web, or tap Key 1 / Key 2 below.';
+        _voiceStatusNote =
+            'Live microphone SpeechRecognizer runs on Android handsets or the Web app. Enter or speak via Web, or tap Key 1 / Key 2 below.';
       });
       return;
     }
 
     final granted = await NativeBridge.requestMicPermission();
     if (!granted) {
-      setState(() => _voiceStatusNote = 'Microphone permission denied. Please grant permission or use text/keypad fallback.');
+      setState(
+        () =>
+            _voiceStatusNote =
+                'Microphone permission denied. Please grant permission or use text/keypad fallback.',
+      );
       return;
     }
 
@@ -319,7 +695,8 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     } else {
       setState(() {
         _isListening = true;
-        _voiceStatusNote = 'Listening in ${_languages[_selectedLang] ?? _selectedLang}...';
+        _voiceStatusNote =
+            'Listening in ${_languages[_selectedLang] ?? _selectedLang}...';
       });
     }
   }
@@ -330,7 +707,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       return;
     }
     if (!NativeBridge.isAndroid) {
-      _showSnack('Direct AudioRecord PCM capture runs on Android; use the Web app on desktop browsers.');
+      _showSnack(
+        'Direct AudioRecord PCM capture runs on Android; use the Web app on desktop browsers.',
+      );
       return;
     }
     final granted = await NativeBridge.requestMicPermission();
@@ -338,7 +717,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       _showSnack('Microphone permission denied.', isError: true);
       return;
     }
-    setState(() => _voiceStatusNote = 'Capturing 2.5s temporary audio buffer in RAM...');
+    setState(
+      () =>
+          _voiceStatusNote = 'Capturing 2.5s temporary audio buffer in RAM...',
+    );
     final cap = await NativeBridge.captureAcousticSample(durationMs: 2500);
     if (cap == null || cap['audioBase64'] == null) {
       setState(() => _voiceStatusNote = 'Could not capture microphone audio.');
@@ -348,7 +730,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       await _startVoiceSession();
     }
     await _submitVoiceTurnWithOptionalSample(
-      transcript: _utteranceController.text.trim().isNotEmpty ? _utteranceController.text.trim() : null,
+      transcript:
+          _utteranceController.text.trim().isNotEmpty
+              ? _utteranceController.text.trim()
+              : null,
       audioBase64: cap['audioBase64']?.toString(),
       sampleRate: (cap['sampleRate'] as num?)?.toInt() ?? 16000,
     );
@@ -359,14 +744,21 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     String? dtmfDigit,
     String? audioBase64,
     int sampleRate = 16000,
+    double? asrConfidence,
   }) async {
     if (_activeSessionId == null) {
       await _startVoiceSession();
       if (_activeSessionId == null) return;
     }
-    final latencyMs = _promptFinishedAt != null
-        ? DateTime.now().difference(_promptFinishedAt!).inMilliseconds.toDouble().clamp(0.0, 30000.0)
-        : null;
+    await _stopAllVoiceAudio(stopRecognition: false);
+    final latencyMs =
+        _promptFinishedAt != null
+            ? DateTime.now()
+                .difference(_promptFinishedAt!)
+                .inMilliseconds
+                .toDouble()
+                .clamp(0.0, 30000.0)
+            : null;
 
     setState(() => _isLoading = true);
     try {
@@ -377,31 +769,44 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         audioBase64: audioBase64,
         sampleRate: sampleRate,
         responseLatencyMs: latencyMs,
+        language: _selectedLang,
+        asrConfidence: asrConfidence,
       );
       final nlu = Map<String, dynamic>.from((res['nlu'] as Map?) ?? {});
       final reply = (res['assistant_reply'] ?? '').toString();
       final replyLang = (res['reply_language'] ?? _selectedLang).toString();
-      final userDisplay = (transcript != null && transcript.isNotEmpty)
-          ? transcript
-          : (dtmfDigit != null ? 'Keypad $dtmfDigit' : '(Silence)');
+      final userDisplay =
+          (transcript != null && transcript.isNotEmpty)
+              ? transcript
+              : (dtmfDigit != null ? 'Keypad $dtmfDigit' : '(Silence)');
 
       setState(() {
-        _conversation.add(VoiceTurnItem(
-          role: 'user',
-          text: userDisplay,
-          language: (nlu['detected_language'] ?? _selectedLang).toString(),
-          intent: nlu['intent']?.toString(),
-          latencyMs: latencyMs,
-        ));
-        _conversation.add(VoiceTurnItem(role: 'assistant', text: reply, language: replyLang));
-        _latestAcoustics = res['acoustic_summary'] is Map ? Map<String, dynamic>.from(res['acoustic_summary'] as Map) : null;
-        _latestHesitation = res['hesitation_assessment'] is Map ? Map<String, dynamic>.from(res['hesitation_assessment'] as Map) : null;
+        _conversation.add(
+          VoiceTurnItem(
+            role: 'user',
+            text: userDisplay,
+            language: (nlu['detected_language'] ?? _selectedLang).toString(),
+            intent: nlu['intent']?.toString(),
+            latencyMs: latencyMs,
+          ),
+        );
+        _conversation.add(
+          VoiceTurnItem(role: 'assistant', text: reply, language: replyLang),
+        );
+        _latestAcoustics =
+            res['acoustic_summary'] is Map
+                ? Map<String, dynamic>.from(res['acoustic_summary'] as Map)
+                : null;
+        _latestHesitation =
+            res['hesitation_assessment'] is Map
+                ? Map<String, dynamic>.from(res['hesitation_assessment'] as Map)
+                : null;
         _voiceStatusNote = 'Intent: ${nlu['intent'] ?? 'PROCESSED'}';
         _utteranceController.clear();
         _isLoading = false;
       });
       await _loadOverview();
-      await NativeBridge.speakText(reply, lang: replyLang);
+      await _speakAssistantReply(reply, replyLang);
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -415,7 +820,8 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     if (!NativeBridge.isAndroid) {
       setState(() {
         _hasDeviceGps = false;
-        _gpsNote = 'Live GPS hardware check requires an Android device; using registered address only.';
+        _gpsNote =
+            'Live GPS hardware check requires an Android device; using registered address only.';
       });
       return;
     }
@@ -423,7 +829,8 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     if (!granted) {
       setState(() {
         _hasDeviceGps = false;
-        _gpsNote = 'Location permission denied. Coordinates will NOT be fabricated.';
+        _gpsNote =
+            'Location permission denied. Coordinates will NOT be fabricated.';
       });
       return;
     }
@@ -434,12 +841,14 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         _gpsLat = (loc['latitude'] as num?)?.toDouble();
         _gpsLng = (loc['longitude'] as num?)?.toDouble();
         _gpsAccuracy = (loc['accuracy'] as num?)?.toDouble();
-        _gpsNote = 'Device GPS acquired (±${_gpsAccuracy?.toStringAsFixed(0) ?? '?'}m)';
+        _gpsNote =
+            'Device GPS acquired (±${_gpsAccuracy?.toStringAsFixed(0) ?? '?'}m)';
       } else {
         _hasDeviceGps = false;
         _gpsLat = null;
         _gpsLng = null;
-        _gpsNote = 'Device GPS unavailable (${loc['reason'] ?? 'no fix'}). Using registered address only.';
+        _gpsNote =
+            'Device GPS unavailable (${loc['reason'] ?? 'no fix'}). Using registered address only.';
       }
     });
   }
@@ -453,10 +862,17 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('SvaraPrana', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            const Text(
+              'SvaraPrana',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
             Text(
               '${_activePatient.name} • ${_languages[_selectedLang] ?? _selectedLang}',
-              style: const TextStyle(fontSize: 12.5, color: SvaraPranaTheme.inkSecondary, fontWeight: FontWeight.w400),
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: SvaraPranaTheme.inkSecondary,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ],
         ),
@@ -464,14 +880,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Chip(
-              backgroundColor: _backendConnected ? SvaraPranaTheme.sageSoft : SvaraPranaTheme.cautionSoft,
+              backgroundColor:
+                  _backendConnected
+                      ? SvaraPranaTheme.sageSoft
+                      : SvaraPranaTheme.cautionSoft,
               side: BorderSide.none,
               label: Text(
                 _backendConnected ? 'Connected' : 'Offline',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: _backendConnected ? SvaraPranaTheme.sageDark : SvaraPranaTheme.caution,
+                  color:
+                      _backendConnected
+                          ? SvaraPranaTheme.sageDark
+                          : SvaraPranaTheme.caution,
                 ),
               ),
             ),
@@ -485,12 +907,27 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
               NavigationRail(
                 backgroundColor: SvaraPranaTheme.surface,
                 selectedIndex: _tabIndex,
-                onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                onDestinationSelected: (i) {
+                  _stopAllVoiceAudio();
+                  setState(() => _tabIndex = i);
+                },
                 labelType: NavigationRailLabelType.all,
                 destinations: const [
-                  NavigationRailDestination(icon: Icon(Icons.mic_none), selectedIcon: Icon(Icons.mic), label: Text('Voice Care')),
-                  NavigationRailDestination(icon: Icon(Icons.medication_outlined), selectedIcon: Icon(Icons.medication), label: Text('Medications')),
-                  NavigationRailDestination(icon: Icon(Icons.health_and_safety_outlined), selectedIcon: Icon(Icons.health_and_safety), label: Text('Care & Safety')),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.mic_none),
+                    selectedIcon: Icon(Icons.mic),
+                    label: Text('Voice Care'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.medication_outlined),
+                    selectedIcon: Icon(Icons.medication),
+                    label: Text('Medications'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.health_and_safety_outlined),
+                    selectedIcon: Icon(Icons.health_and_safety),
+                    label: Text('Care & Safety'),
+                  ),
                 ],
               ),
             Expanded(
@@ -500,13 +937,31 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     Container(
                       width: double.infinity,
                       color: SvaraPranaTheme.cautionSoft,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       child: Row(
                         children: [
-                          const Icon(Icons.cloud_off, size: 18, color: SvaraPranaTheme.caution),
+                          const Icon(
+                            Icons.cloud_off,
+                            size: 18,
+                            color: SvaraPranaTheme.caution,
+                          ),
                           const SizedBox(width: 10),
-                          Expanded(child: Text(_connectionError!, style: const TextStyle(fontSize: 12.5, color: SvaraPranaTheme.inkPrimary))),
-                          TextButton(onPressed: _refreshAll, child: const Text('Retry')),
+                          Expanded(
+                            child: Text(
+                              _connectionError!,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: SvaraPranaTheme.inkPrimary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _refreshAll,
+                            child: const Text('Retry'),
+                          ),
                         ],
                       ),
                     ),
@@ -526,19 +981,35 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: isWide
-          ? null
-          : NavigationBar(
-              backgroundColor: SvaraPranaTheme.surface,
-              indicatorColor: SvaraPranaTheme.sageSoft,
-              selectedIndex: _tabIndex,
-              onDestinationSelected: (i) => setState(() => _tabIndex = i),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.mic_none), selectedIcon: Icon(Icons.mic), label: 'Voice Care'),
-                NavigationDestination(icon: Icon(Icons.medication_outlined), selectedIcon: Icon(Icons.medication), label: 'Medications'),
-                NavigationDestination(icon: Icon(Icons.health_and_safety_outlined), selectedIcon: Icon(Icons.health_and_safety), label: 'Care & Safety'),
-              ],
-            ),
+      bottomNavigationBar:
+          isWide
+              ? null
+              : NavigationBar(
+                backgroundColor: SvaraPranaTheme.surface,
+                indicatorColor: SvaraPranaTheme.sageSoft,
+                selectedIndex: _tabIndex,
+                onDestinationSelected: (i) {
+                  _stopAllVoiceAudio();
+                  setState(() => _tabIndex = i);
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.mic_none),
+                    selectedIcon: Icon(Icons.mic),
+                    label: 'Voice Care',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.medication_outlined),
+                    selectedIcon: Icon(Icons.medication),
+                    label: 'Medications',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.health_and_safety_outlined),
+                    selectedIcon: Icon(Icons.health_and_safety),
+                    label: 'Care & Safety',
+                  ),
+                ],
+              ),
     );
   }
 
@@ -563,18 +1034,28 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       child: DropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: _activePatientId,
-                        decoration: const InputDecoration(labelText: 'Active Care Profile'),
-                        items: _patients
-                            .map((pt) => DropdownMenuItem(
-                                  value: pt.id,
-                                  child: Text('${pt.name} (${pt.relation})', overflow: TextOverflow.ellipsis),
-                                ))
-                            .toList(),
+                        decoration: const InputDecoration(
+                          labelText: 'Active Care Profile',
+                        ),
+                        items:
+                            _patients
+                                .map(
+                                  (pt) => DropdownMenuItem(
+                                    value: pt.id,
+                                    child: Text(
+                                      '${pt.name} (${pt.relation})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
                         onChanged: (val) {
                           if (val == null) return;
+                          _stopAllVoiceAudio();
                           setState(() {
                             _activePatientId = val;
                             _selectedLang = _activePatient.language;
+                            _caregiverLang = _activePatient.caregiverLanguage;
                             _activeSessionId = null;
                             _conversation.clear();
                           });
@@ -585,21 +1066,66 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey('elder_lang_$_selectedLang'),
                         isExpanded: true,
                         initialValue: _selectedLang,
-                        decoration: const InputDecoration(labelText: 'Voice Language'),
-                        items: _languages.entries
-                            .map((e) => DropdownMenuItem(
-                                  value: e.key,
-                                  child: Text(e.value, overflow: TextOverflow.ellipsis),
-                                ))
-                            .toList(),
+                        decoration: const InputDecoration(
+                          labelText: 'Elder Voice Language',
+                        ),
+                        items:
+                            _languages.entries
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e.key,
+                                    child: Text(
+                                      e.value,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
                         onChanged: (val) {
-                          if (val != null) setState(() => _selectedLang = val);
+                          if (val != null && val != _selectedLang) {
+                            _switchElderLanguage(val);
+                          }
                         },
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('caregiver_lang_$_caregiverLang'),
+                  isExpanded: true,
+                  initialValue: _caregiverLang,
+                  decoration: const InputDecoration(
+                    labelText: 'Caregiver Dashboard Language (Independent)',
+                  ),
+                  items:
+                      _languages.entries
+                          .map(
+                            (e) => DropdownMenuItem(
+                              value: e.key,
+                              child: Text(
+                                e.value,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                  onChanged: (val) {
+                    if (val != null && val != _caregiverLang) {
+                      _switchCaregiverLanguage(val);
+                    }
+                  },
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _caregiverHintText(_caregiverLang, _selectedLang),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: SvaraPranaTheme.inkSecondary,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -610,17 +1136,46 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       backgroundColor: SvaraPranaTheme.sageSoft,
                       side: BorderSide.none,
                       label: Text(
+                        _ttsEngineLabel,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: SvaraPranaTheme.sageDark,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    FilterChip(
+                      selected: _autoListenAfterSpeech,
+                      label: const Text(
+                        'Auto-listen after AI speech',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      onSelected:
+                          (val) => setState(() => _autoListenAfterSpeech = val),
+                    ),
+                    Chip(
+                      backgroundColor: SvaraPranaTheme.sageSoft,
+                      side: BorderSide.none,
+                      label: Text(
                         _liveTelephonyAvailable
                             ? 'Telephony Ready: $_telephonyMode'
                             : 'Mode: Live Microphone Voice Demo (Telephony keys not set)',
-                        style: const TextStyle(fontSize: 12, color: SvaraPranaTheme.sageDark, fontWeight: FontWeight.w600),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: SvaraPranaTheme.sageDark,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     if (!p.consentVoice)
                       ActionChip(
                         backgroundColor: SvaraPranaTheme.cautionSoft,
-                        label: const Text('Voice consent disabled — Tap to enable', style: TextStyle(fontSize: 12)),
-                        onPressed: () => _toggleConsent(true, p.consentTelemetry),
+                        label: const Text(
+                          'Voice consent disabled — Tap to enable',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        onPressed:
+                            () => _toggleConsent(true, p.consentTelemetry),
                       ),
                   ],
                 ),
@@ -637,11 +1192,17 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Voice Check-In Companion', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                const Text(
+                  'Voice Check-In Companion',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   _voiceStatusNote,
-                  style: const TextStyle(fontSize: 13.5, color: SvaraPranaTheme.inkSecondary),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: SvaraPranaTheme.inkSecondary,
+                  ),
                 ),
                 const SizedBox(height: 14),
                 Wrap(
@@ -649,10 +1210,16 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   runSpacing: 10,
                   children: [
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: SvaraPranaTheme.sage,
+                      ),
                       onPressed: _isLoading ? null : () => _startVoiceSession(),
                       icon: const Icon(Icons.play_circle_outline),
-                      label: Text(_activeSessionId == null ? 'Start Voice Check-In' : 'Restart Check-In'),
+                      label: Text(
+                        _activeSessionId == null
+                            ? 'Start Voice Check-In'
+                            : 'Restart Check-In',
+                      ),
                     ),
                     OutlinedButton.icon(
                       onPressed: _isLoading ? null : _listenWithMicrophone,
@@ -661,21 +1228,24 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     ),
                     if (_isSpeaking)
                       OutlinedButton.icon(
-                        onPressed: () {
-                          NativeBridge.stopTts();
-                          setState(() => _isSpeaking = false);
-                        },
+                        onPressed: _stopAllVoiceAudio,
                         icon: const Icon(Icons.stop_circle_outlined),
                         label: const Text('Interrupt Speech'),
                       ),
                     OutlinedButton.icon(
-                      onPressed: _isLoading ? null : _captureAcousticSampleAndAnalyze,
+                      onPressed:
+                          _isLoading ? null : _captureAcousticSampleAndAnalyze,
                       icon: const Icon(Icons.graphic_eq),
                       label: const Text('Capture Acoustic Sample'),
                     ),
                     if (_liveTelephonyAvailable)
                       OutlinedButton.icon(
-                        onPressed: _isLoading ? null : () => _startVoiceSession(viaTelephonyGateway: true),
+                        onPressed:
+                            _isLoading
+                                ? null
+                                : () => _startVoiceSession(
+                                  viaTelephonyGateway: true,
+                                ),
                         icon: const Icon(Icons.call_outlined),
                         label: const Text('Place Telephony Call'),
                       ),
@@ -685,54 +1255,77 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
 
                 // Live Conversation Feed
                 Container(
-                  constraints: const BoxConstraints(minHeight: 150, maxHeight: 280),
+                  constraints: const BoxConstraints(
+                    minHeight: 150,
+                    maxHeight: 280,
+                  ),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: SvaraPranaTheme.canvas,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: SvaraPranaTheme.border),
                   ),
-                  child: _conversation.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Tap "Start Voice Check-In" to begin a multilingual voice conversation.',
-                            style: TextStyle(color: SvaraPranaTheme.inkSecondary),
-                            textAlign: TextAlign.center,
-                          ),
-                        )
-                      : ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: _conversation.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 10),
-                          itemBuilder: (_, idx) {
-                            final t = _conversation[idx];
-                            final isUser = t.role == 'user';
-                            return Align(
-                              alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: isUser ? SvaraPranaTheme.sageSoft : SvaraPranaTheme.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: SvaraPranaTheme.border),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      isUser
-                                          ? 'Elder (${t.language.toUpperCase()}${t.intent != null ? ' • ${t.intent}' : ''})'
-                                          : 'SvaraPrana (${t.language.toUpperCase()})',
-                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: SvaraPranaTheme.inkSecondary),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(t.text, style: const TextStyle(fontSize: 14.5)),
-                                  ],
-                                ),
+                  child:
+                      _conversation.isEmpty
+                          ? const Center(
+                            child: Text(
+                              'Tap "Start Voice Check-In" to begin a multilingual voice conversation.',
+                              style: TextStyle(
+                                color: SvaraPranaTheme.inkSecondary,
                               ),
-                            );
-                          },
-                        ),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                          : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: _conversation.length,
+                            separatorBuilder:
+                                (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, idx) {
+                              final t = _conversation[idx];
+                              final isUser = t.role == 'user';
+                              return Align(
+                                alignment:
+                                    isUser
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        isUser
+                                            ? SvaraPranaTheme.sageSoft
+                                            : SvaraPranaTheme.surface,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: SvaraPranaTheme.border,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        isUser
+                                            ? 'Elder (${t.language.toUpperCase()}${t.intent != null ? ' • ${t.intent}' : ''})'
+                                            : 'SvaraPrana (${t.language.toUpperCase()})',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: SvaraPranaTheme.inkSecondary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        t.text,
+                                        style: const TextStyle(fontSize: 14.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                 ),
                 const SizedBox(height: 14),
 
@@ -744,17 +1337,26 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                         controller: _utteranceController,
                         decoration: const InputDecoration(
                           labelText: 'Spoken / Mixed-Language Input',
-                          hintText: 'e.g. "Haan BP tablet tagonde" or "I skipped evening calcium"',
+                          hintText:
+                              'e.g. "Haan BP tablet tagonde" or "I skipped evening calcium"',
                         ),
-                        onSubmitted: (val) => _submitVoiceTurnWithOptionalSample(transcript: val.trim()),
+                        onSubmitted:
+                            (val) => _submitVoiceTurnWithOptionalSample(
+                              transcript: val.trim(),
+                            ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
-                      onPressed: _isLoading
-                          ? null
-                          : () => _submitVoiceTurnWithOptionalSample(transcript: _utteranceController.text.trim()),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: SvaraPranaTheme.sage,
+                      ),
+                      onPressed:
+                          _isLoading
+                              ? null
+                              : () => _submitVoiceTurnWithOptionalSample(
+                                transcript: _utteranceController.text.trim(),
+                              ),
                       child: const Text('Send'),
                     ),
                   ],
@@ -765,20 +1367,42 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: _isLoading ? null : () => _submitVoiceTurnWithOptionalSample(dtmfDigit: '1'),
+                      onPressed:
+                          _isLoading
+                              ? null
+                              : () => _submitVoiceTurnWithOptionalSample(
+                                dtmfDigit: '1',
+                              ),
                       child: const Text('Keypad 1: Taken'),
                     ),
                     OutlinedButton(
-                      onPressed: _isLoading ? null : () => _submitVoiceTurnWithOptionalSample(dtmfDigit: '2'),
+                      onPressed:
+                          _isLoading
+                              ? null
+                              : () => _submitVoiceTurnWithOptionalSample(
+                                dtmfDigit: '2',
+                              ),
                       child: const Text('Keypad 2: Not Taken'),
                     ),
                     OutlinedButton(
-                      onPressed: _isLoading ? null : () => _submitVoiceTurnWithOptionalSample(transcript: ''),
+                      onPressed:
+                          _isLoading
+                              ? null
+                              : () => _submitVoiceTurnWithOptionalSample(
+                                transcript: '',
+                              ),
                       child: const Text('Simulate Silence Retry'),
                     ),
                     OutlinedButton(
-                      style: OutlinedButton.styleFrom(foregroundColor: SvaraPranaTheme.emergency),
-                      onPressed: _isLoading ? null : () => _submitVoiceTurnWithOptionalSample(dtmfDigit: '9'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: SvaraPranaTheme.emergency,
+                      ),
+                      onPressed:
+                          _isLoading
+                              ? null
+                              : () => _submitVoiceTurnWithOptionalSample(
+                                dtmfDigit: '9',
+                              ),
                       child: const Text('Urgent Help (9)'),
                     ),
                   ],
@@ -796,38 +1420,75 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Measured Acoustic Signals (Ephemeral RAM)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const Text(
+                  'Measured Acoustic Signals (Ephemeral RAM)',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 6),
                 if (_latestAcoustics == null)
                   const Text(
                     'No audio sample processed yet. Capture a microphone sample during a voice turn to view measured pitch, energy, pause duration, and signal quality.',
-                    style: TextStyle(fontSize: 13.5, color: SvaraPranaTheme.inkSecondary),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: SvaraPranaTheme.inkSecondary,
+                    ),
                   )
                 else ...[
                   Wrap(
                     spacing: 16,
                     runSpacing: 10,
                     children: [
-                      _metricChip('Signal Quality', '${_latestAcoustics!['signal_quality']}'),
-                      _metricChip('F0 Pitch', _latestAcoustics!['f0_hz'] != null ? '${_latestAcoustics!['f0_hz']} Hz' : 'N/A'),
-                      _metricChip('Pitch Var', _latestAcoustics!['f0_std_hz'] != null ? '${_latestAcoustics!['f0_std_hz']} Hz' : 'N/A'),
-                      _metricChip('Energy', '${_latestAcoustics!['energy_dbfs']} dBFS'),
-                      _metricChip('Pause Gap', '${_latestAcoustics!['pause_duration_ms']} ms'),
+                      _metricChip(
+                        'Signal Quality',
+                        '${_latestAcoustics!['signal_quality']}',
+                      ),
+                      _metricChip(
+                        'F0 Pitch',
+                        _latestAcoustics!['f0_hz'] != null
+                            ? '${_latestAcoustics!['f0_hz']} Hz'
+                            : 'N/A',
+                      ),
+                      _metricChip(
+                        'Pitch Var',
+                        _latestAcoustics!['f0_std_hz'] != null
+                            ? '${_latestAcoustics!['f0_std_hz']} Hz'
+                            : 'N/A',
+                      ),
+                      _metricChip(
+                        'Energy',
+                        '${_latestAcoustics!['energy_dbfs']} dBFS',
+                      ),
+                      _metricChip(
+                        'Pause Gap',
+                        '${_latestAcoustics!['pause_duration_ms']} ms',
+                      ),
                       _metricChip('SNR', '${_latestAcoustics!['snr_db']} dB'),
-                      _metricChip('Jitter', _latestAcoustics!['jitter_pct'] != null ? '${_latestAcoustics!['jitter_pct']}%' : 'N/A (signal gate)'),
+                      _metricChip(
+                        'Jitter',
+                        _latestAcoustics!['jitter_pct'] != null
+                            ? '${_latestAcoustics!['jitter_pct']}%'
+                            : 'N/A (signal gate)',
+                      ),
                     ],
                   ),
                   if (_latestHesitation != null) ...[
                     const SizedBox(height: 10),
                     Text(
                       'Follow-up status: ${_latestHesitation!['status']} — ${_latestHesitation!['recommended_action']}',
-                      style: const TextStyle(fontSize: 13, color: SvaraPranaTheme.inkSecondary),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: SvaraPranaTheme.inkSecondary,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 6),
                   Text(
                     'RAM buffer zeroed: ${_latestAcoustics!['ram_destruction']?['dpdp_compliant'] == true ? 'Verified (0 bytes retained)' : 'Checked'}',
-                    style: const TextStyle(fontSize: 12, color: SvaraPranaTheme.sageDark, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: SvaraPranaTheme.sageDark,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ],
@@ -849,8 +1510,17 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11.5, color: SvaraPranaTheme.inkSecondary)),
-          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: SvaraPranaTheme.inkSecondary,
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
         ],
       ),
     );
@@ -866,9 +1536,14 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Daily Medication Schedule', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const Text(
+              'Daily Medication Schedule',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
             FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
+              style: FilledButton.styleFrom(
+                backgroundColor: SvaraPranaTheme.sage,
+              ),
               onPressed: _showAddMedicationDialog,
               icon: const Icon(Icons.add),
               label: const Text('Add Medication'),
@@ -880,7 +1555,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
-              child: Text('No medications loaded yet. Connect to backend or add a medication.'),
+              child: Text(
+                'No medications loaded yet. Connect to backend or add a medication.',
+              ),
             ),
           )
         else
@@ -892,16 +1569,29 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
                 child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  title: Text(
+                    name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   subtitle: Text(
                     '${med['slot']} • ${med['scheduled_time']} • ${med['tablets_remaining']}/${med['pack_size']} tablets left\nJan Aushadhi: ₹${med['jan_aushadhi_price']} (Retail MRP ₹${med['retail_mrp']})',
-                    style: const TextStyle(fontSize: 13, color: SvaraPranaTheme.inkSecondary),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: SvaraPranaTheme.inkSecondary,
+                    ),
                   ),
                   trailing: FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: taken ? SvaraPranaTheme.sageSoft : SvaraPranaTheme.sage,
-                      foregroundColor: taken ? SvaraPranaTheme.sageDark : Colors.white,
+                      backgroundColor:
+                          taken
+                              ? SvaraPranaTheme.sageSoft
+                              : SvaraPranaTheme.sage,
+                      foregroundColor:
+                          taken ? SvaraPranaTheme.sageDark : Colors.white,
                     ),
                     onPressed: () async {
                       if (medId == null) return;
@@ -911,12 +1601,18 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                           'medication_id': medId,
                           'slot_name': med['slot'] ?? 'Morning',
                           'medication_name': name,
-                          'status': taken ? 'SKIPPED_OR_PENDING' : 'TAKEN_CONFIRMED',
+                          'status':
+                              taken ? 'SKIPPED_OR_PENDING' : 'TAKEN_CONFIRMED',
                           'confirmation_method': 'caregiver_app',
-                          'idempotency_key': '${_activePatientId}_${medId}_${DateTime.now().toIso8601String().substring(0, 10)}_${taken ? 'undo' : 'taken'}',
+                          'idempotency_key':
+                              '${_activePatientId}_${medId}_${DateTime.now().toIso8601String().substring(0, 10)}_${taken ? 'undo' : 'taken'}',
                         });
                         await _loadOverview();
-                        _showSnack(taken ? '$name marked pending.' : '$name confirmed for today.');
+                        _showSnack(
+                          taken
+                              ? '$name marked pending.'
+                              : '$name confirmed for today.',
+                        );
                       } catch (e) {
                         _showSnack('Update failed: $e', isError: true);
                       }
@@ -939,7 +1635,13 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Scheduled Reminders', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    const Text(
+                      'Scheduled Reminders',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     OutlinedButton.icon(
                       onPressed: _showAddReminderDialog,
                       icon: const Icon(Icons.alarm_add, size: 18),
@@ -949,24 +1651,33 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 ),
                 const SizedBox(height: 8),
                 if (_reminders.isEmpty)
-                  const Text('No reminders scheduled.', style: TextStyle(color: SvaraPranaTheme.inkSecondary))
+                  const Text(
+                    'No reminders scheduled.',
+                    style: TextStyle(color: SvaraPranaTheme.inkSecondary),
+                  )
                 else
-                  ..._reminders.map((r) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(r['title']?.toString() ?? ''),
-                        subtitle: Text('${r['scheduled_time']} • ${r['status']}'),
-                        trailing: NativeBridge.isAndroid
-                            ? TextButton(
-                                onPressed: () => NativeBridge.setDeviceAlarm(
-                                  hour: 8,
-                                  minute: 30,
-                                  message: r['title']?.toString() ?? 'Medication Reminder',
-                                ),
+                  ..._reminders.map(
+                    (r) => ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(r['title']?.toString() ?? ''),
+                      subtitle: Text('${r['scheduled_time']} • ${r['status']}'),
+                      trailing:
+                          NativeBridge.isAndroid
+                              ? TextButton(
+                                onPressed:
+                                    () => NativeBridge.setDeviceAlarm(
+                                      hour: 8,
+                                      minute: 30,
+                                      message:
+                                          r['title']?.toString() ??
+                                          'Medication Reminder',
+                                    ),
                                 child: const Text('Device Alarm'),
                               )
-                            : null,
-                      )),
+                              : null,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -984,41 +1695,68 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Expanded(
-                      child: Text('Jan Aushadhi Refill Tracking', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      child: Text(
+                        'Jan Aushadhi Refill Tracking',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
-                      onPressed: _medications.isEmpty
-                          ? null
-                          : () async {
-                              try {
-                                await _api.createRefillRequest({
-                                  'patient_id': _activePatientId,
-                                  'pharmacy_name': 'Jan Aushadhi Kendra (Partner Network)',
-                                  'items': _medications
-                                      .map((m) => {
-                                            'medication_id': m['id'],
-                                            'name': '${m['name']} ${m['dosage']}'.trim(),
-                                            'pack_size': m['pack_size'] ?? 30,
-                                            'jan_aushadhi_price': m['jan_aushadhi_price'] ?? 0.0,
-                                            'retail_mrp': m['retail_mrp'] ?? 0.0,
-                                          })
-                                      .toList(),
-                                  'caregiver_name': _careCircle.isNotEmpty ? _careCircle.first['name'] : 'Caregiver',
-                                });
-                                await _loadOverview();
-                                _showSnack('Refill request created; awaiting caregiver approval.');
-                              } catch (e) {
-                                _showSnack('Refill error: $e', isError: true);
-                              }
-                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: SvaraPranaTheme.sage,
+                      ),
+                      onPressed:
+                          _medications.isEmpty
+                              ? null
+                              : () async {
+                                try {
+                                  await _api.createRefillRequest({
+                                    'patient_id': _activePatientId,
+                                    'pharmacy_name':
+                                        'Jan Aushadhi Kendra (Partner Network)',
+                                    'items':
+                                        _medications
+                                            .map(
+                                              (m) => {
+                                                'medication_id': m['id'],
+                                                'name':
+                                                    '${m['name']} ${m['dosage']}'
+                                                        .trim(),
+                                                'pack_size':
+                                                    m['pack_size'] ?? 30,
+                                                'jan_aushadhi_price':
+                                                    m['jan_aushadhi_price'] ??
+                                                    0.0,
+                                                'retail_mrp':
+                                                    m['retail_mrp'] ?? 0.0,
+                                              },
+                                            )
+                                            .toList(),
+                                    'caregiver_name':
+                                        _careCircle.isNotEmpty
+                                            ? _careCircle.first['name']
+                                            : 'Caregiver',
+                                  });
+                                  await _loadOverview();
+                                  _showSnack(
+                                    'Refill request created; awaiting caregiver approval.',
+                                  );
+                                } catch (e) {
+                                  _showSnack('Refill error: $e', isError: true);
+                                }
+                              },
                       child: const Text('Request Refill'),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
                 if (_refills.isEmpty)
-                  const Text('No refill requests yet.', style: TextStyle(color: SvaraPranaTheme.inkSecondary))
+                  const Text(
+                    'No refill requests yet.',
+                    style: TextStyle(color: SvaraPranaTheme.inkSecondary),
+                  )
                 else
                   ..._refills.map((rf) {
                     final approved = rf['caregiver_approved'] == 1;
@@ -1035,28 +1773,47 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Refill #$rfId • ${rf['pharmacy_name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(
+                            'Refill #$rfId • ${rf['pharmacy_name']}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                           Text(
                             'Status: $status • Jan Aushadhi: ₹${rf['jan_aushadhi_total']} (Retail ₹${rf['retail_total']})',
-                            style: const TextStyle(fontSize: 12.5, color: SvaraPranaTheme.inkSecondary),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: SvaraPranaTheme.inkSecondary,
+                            ),
                           ),
-                          if (!approved && status == 'PENDING_CAREGIVER_APPROVAL') ...[
+                          if (!approved &&
+                              status == 'PENDING_CAREGIVER_APPROVAL') ...[
                             const SizedBox(height: 8),
                             Row(
                               children: [
                                 FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: SvaraPranaTheme.sage,
+                                  ),
                                   onPressed: () async {
-                                    await _api.approveRefill(rfId, 'Caregiver', true);
+                                    await _api.approveRefill(
+                                      rfId,
+                                      'Caregiver',
+                                      true,
+                                    );
                                     await _loadOverview();
-                                    _showSnack('Refill #$rfId approved for Jan Aushadhi dispatch.');
+                                    _showSnack(
+                                      'Refill #$rfId approved for Jan Aushadhi dispatch.',
+                                    );
                                   },
                                   child: const Text('Approve Refill'),
                                 ),
                                 const SizedBox(width: 8),
                                 OutlinedButton(
                                   onPressed: () async {
-                                    await _api.approveRefill(rfId, 'Caregiver', false);
+                                    await _api.approveRefill(
+                                      rfId,
+                                      'Caregiver',
+                                      false,
+                                    );
                                     await _loadOverview();
                                   },
                                   child: const Text('Decline'),
@@ -1082,14 +1839,23 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Adherence Log History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  const Text(
+                    'Adherence Log History',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
                   const SizedBox(height: 8),
-                  ..._adherenceLogs.take(8).map((l) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${l['medication']} — ${l['status']}'),
-                        subtitle: Text('${l['confirmation_method']} • ${l['timestamp']}'),
-                      )),
+                  ..._adherenceLogs
+                      .take(8)
+                      .map(
+                        (l) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${l['medication']} — ${l['status']}'),
+                          subtitle: Text(
+                            '${l['confirmation_method']} • ${l['timestamp']}',
+                          ),
+                        ),
+                      ),
                 ],
               ),
             ),
@@ -1113,18 +1879,31 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Emergency Escalation & Caregiver Alert', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: SvaraPranaTheme.emergency)),
+                const Text(
+                  'Emergency Escalation & Caregiver Alert',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: SvaraPranaTheme.emergency,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 const Text(
                   'Simulated emergency drills log caregiver alerts cleanly and NEVER claim real ambulance dispatch. For real emergencies, dial 108 directly using your phone dialer.',
-                  style: TextStyle(fontSize: 13, color: SvaraPranaTheme.inkSecondary),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: SvaraPranaTheme.inkSecondary,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   _hasDeviceGps && _gpsLat != null && _gpsLng != null
                       ? 'GPS Ready: ${_gpsLat!.toStringAsFixed(5)}, ${_gpsLng!.toStringAsFixed(5)} (±${_gpsAccuracy?.toStringAsFixed(0) ?? '?'}m)'
                       : 'Location status: $_gpsNote • Registered address: ${p.address}',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -1137,19 +1916,29 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       label: const Text('Check Device GPS'),
                     ),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.emergency),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: SvaraPranaTheme.emergency,
+                      ),
                       onPressed: () async {
                         try {
                           final res = await _api.dispatchEmergency({
                             'patient_id': _activePatientId,
-                            'trigger_reason': 'Caregiver triggered simulated SOS check',
-                            if (_hasDeviceGps && _gpsLat != null) 'latitude': _gpsLat,
-                            if (_hasDeviceGps && _gpsLng != null) 'longitude': _gpsLng,
-                            'location_source': _hasDeviceGps ? 'DEVICE_GPS' : 'REGISTERED_ADDRESS_ONLY',
+                            'trigger_reason':
+                                'Caregiver triggered simulated SOS check',
+                            if (_hasDeviceGps && _gpsLat != null)
+                              'latitude': _gpsLat,
+                            if (_hasDeviceGps && _gpsLng != null)
+                              'longitude': _gpsLng,
+                            'location_source':
+                                _hasDeviceGps
+                                    ? 'DEVICE_GPS'
+                                    : 'REGISTERED_ADDRESS_ONLY',
                             'is_simulation': true,
                           });
                           await _loadOverview();
-                          _showSnack('Simulated escalation logged (${res['ambulance_dispatch_mode']}). Ambulance NOT dispatched.');
+                          _showSnack(
+                            'Simulated escalation logged (${res['ambulance_dispatch_mode']}). Ambulance NOT dispatched.',
+                          );
                         } catch (e) {
                           _showSnack('Escalation error: $e', isError: true);
                         }
@@ -1167,12 +1956,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 if (_escalations.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   const Divider(),
-                  ..._escalations.take(3).map((e) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('Tier ${e['tier']}: ${e['trigger_reason']}'),
-                        subtitle: Text('Ambulance status: ${e['ambulance_status']} • Location: ${e['location_source']}'),
-                      )),
+                  ..._escalations
+                      .take(3)
+                      .map(
+                        (e) => ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Tier ${e['tier']}: ${e['trigger_reason']}',
+                          ),
+                          subtitle: Text(
+                            'Ambulance status: ${e['ambulance_status']} • Location: ${e['location_source']}',
+                          ),
+                        ),
+                      ),
                 ],
               ],
             ),
@@ -1187,36 +1984,52 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Care Circle Contacts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const Text(
+                  'Care Circle Contacts',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 4),
                 const Text(
                   'Phone dialing opens the device dialer for a direct human call (Android restricts automated call audio injection).',
-                  style: TextStyle(fontSize: 12.5, color: SvaraPranaTheme.inkSecondary),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: SvaraPranaTheme.inkSecondary,
+                  ),
                 ),
                 const SizedBox(height: 10),
-                ..._careCircle.map((c) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(c['name']?.toString() ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${c['role']} • ${c['phone']}'),
-                      trailing: Wrap(
-                        spacing: 6,
-                        children: [
-                          IconButton(
-                            tooltip: 'Open phone dialer',
-                            icon: const Icon(Icons.call_outlined),
-                            onPressed: () => NativeBridge.dialPhone(c['phone']?.toString() ?? ''),
-                          ),
-                          IconButton(
-                            tooltip: 'Send WhatsApp care check-in',
-                            icon: const Icon(Icons.chat_bubble_outline),
-                            onPressed: () => NativeBridge.openWhatsApp(
-                              phone: c['phone']?.toString(),
-                              message: 'SvaraPrana Care Update for ${p.name}: Please check in when convenient.',
-                            ),
-                          ),
-                        ],
-                      ),
-                    )),
+                ..._careCircle.map(
+                  (c) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      c['name']?.toString() ?? '',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text('${c['role']} • ${c['phone']}'),
+                    trailing: Wrap(
+                      spacing: 6,
+                      children: [
+                        IconButton(
+                          tooltip: 'Open phone dialer',
+                          icon: const Icon(Icons.call_outlined),
+                          onPressed:
+                              () => NativeBridge.dialPhone(
+                                c['phone']?.toString() ?? '',
+                              ),
+                        ),
+                        IconButton(
+                          tooltip: 'Send WhatsApp care check-in',
+                          icon: const Icon(Icons.chat_bubble_outline),
+                          onPressed:
+                              () => NativeBridge.openWhatsApp(
+                                phone: c['phone']?.toString(),
+                                message:
+                                    'SvaraPrana Care Update for ${p.name}: Please check in when convenient.',
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1230,18 +2043,25 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Privacy, Consent & Server Connection', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                const Text(
+                  'Privacy, Consent & Server Connection',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Voice Processing Consent'),
-                  subtitle: const Text('Required before microphone speech recognition or voice check-ins'),
+                  subtitle: const Text(
+                    'Required before microphone speech recognition or voice check-ins',
+                  ),
                   value: p.consentVoice,
                   onChanged: (val) => _toggleConsent(val, p.consentTelemetry),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Ephemeral Acoustic Telemetry Consent'),
-                  subtitle: const Text('Audio stays in volatile RAM and is zeroed immediately; zero raw recordings saved'),
+                  subtitle: const Text(
+                    'Audio stays in volatile RAM and is zeroed immediately; zero raw recordings saved',
+                  ),
                   value: p.consentTelemetry,
                   onChanged: (val) => _toggleConsent(p.consentVoice, val),
                 ),
@@ -1251,7 +2071,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     Expanded(
                       child: TextField(
                         controller: _backendUrlController,
-                        decoration: const InputDecoration(labelText: 'Backend API Base URL'),
+                        decoration: const InputDecoration(
+                          labelText: 'Backend API Base URL',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -1266,10 +2088,14 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 ),
                 const SizedBox(height: 14),
                 OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: SvaraPranaTheme.emergency),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: SvaraPranaTheme.emergency,
+                  ),
                   onPressed: _confirmAndDeleteData,
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Delete All Telemetry Data for Active Elder'),
+                  label: const Text(
+                    'Delete All Telemetry Data for Active Elder',
+                  ),
                 ),
               ],
             ),
@@ -1286,9 +2112,18 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       _showSnack('Privacy consent preferences saved.');
     } catch (e) {
       setState(() {
-        _patients = _patients
-            .map((pt) => pt.id == _activePatientId ? pt.copyWith(consentVoice: voice, consentTelemetry: telemetry) : pt)
-            .toList();
+        _patients =
+            _patients
+                .map(
+                  (pt) =>
+                      pt.id == _activePatientId
+                          ? pt.copyWith(
+                            consentVoice: voice,
+                            consentTelemetry: telemetry,
+                          )
+                          : pt,
+                )
+                .toList();
       });
     }
   }
@@ -1296,18 +2131,26 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   Future<void> _confirmAndDeleteData() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Telemetry Data?'),
-        content: Text('This permanently deletes adherence logs, voice sessions, escalations, and refills for ${_activePatient.name} and revokes consent.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.emergency),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete Data'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Delete Telemetry Data?'),
+            content: Text(
+              'This permanently deletes adherence logs, voice sessions, escalations, and refills for ${_activePatient.name} and revokes consent.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: SvaraPranaTheme.emergency,
+                ),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Delete Data'),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     if (confirmed != true) return;
     try {
@@ -1330,51 +2173,71 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     String slot = 'Morning';
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Medication'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Medication Name')),
-            const SizedBox(height: 10),
-            TextField(controller: doseCtrl, decoration: const InputDecoration(labelText: 'Dosage')),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: slot,
-              items: const ['Morning', 'Afternoon', 'Evening']
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) slot = v;
-              },
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Add Medication'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Medication Name',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: doseCtrl,
+                  decoration: const InputDecoration(labelText: 'Dosage'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: slot,
+                  items:
+                      const ['Morning', 'Afternoon', 'Evening']
+                          .map(
+                            (s) => DropdownMenuItem(value: s, child: Text(s)),
+                          )
+                          .toList(),
+                  onChanged: (v) {
+                    if (v != null) slot = v;
+                  },
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx);
-              try {
-                await _api.addMedication({
-                  'patient_id': _activePatientId,
-                  'name': nameCtrl.text.trim(),
-                  'dosage': doseCtrl.text.trim(),
-                  'slot': slot,
-                  'scheduled_time': slot == 'Morning' ? '08:00' : (slot == 'Afternoon' ? '13:30' : '20:30'),
-                });
-                await _loadOverview();
-                _showSnack('Medication added.');
-              } catch (e) {
-                _showSnack('Error adding medication: $e', isError: true);
-              }
-            },
-            child: const Text('Save'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: SvaraPranaTheme.sage,
+                ),
+                onPressed: () async {
+                  if (nameCtrl.text.trim().isEmpty) return;
+                  Navigator.pop(ctx);
+                  try {
+                    await _api.addMedication({
+                      'patient_id': _activePatientId,
+                      'name': nameCtrl.text.trim(),
+                      'dosage': doseCtrl.text.trim(),
+                      'slot': slot,
+                      'scheduled_time':
+                          slot == 'Morning'
+                              ? '08:00'
+                              : (slot == 'Afternoon' ? '13:30' : '20:30'),
+                    });
+                    await _loadOverview();
+                    _showSnack('Medication added.');
+                  } catch (e) {
+                    _showSnack('Error adding medication: $e', isError: true);
+                  }
+                },
+                child: const Text('Save'),
+              ),
+            ],
           ),
-        ],
-      ),
     );
   }
 
@@ -1383,39 +2246,53 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     final timeCtrl = TextEditingController(text: '20:30');
     await showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Schedule Reminder'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Reminder Title')),
-            const SizedBox(height: 10),
-            TextField(controller: timeCtrl, decoration: const InputDecoration(labelText: 'Time (HH:MM)')),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: SvaraPranaTheme.sage),
-            onPressed: () async {
-              if (titleCtrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx);
-              try {
-                await _api.createReminder({
-                  'patient_id': _activePatientId,
-                  'title': titleCtrl.text.trim(),
-                  'scheduled_time': timeCtrl.text.trim(),
-                });
-                await _loadOverview();
-                _showSnack('Reminder scheduled.');
-              } catch (e) {
-                _showSnack('Error scheduling reminder: $e', isError: true);
-              }
-            },
-            child: const Text('Schedule'),
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Schedule Reminder'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Reminder Title',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: timeCtrl,
+                  decoration: const InputDecoration(labelText: 'Time (HH:MM)'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: SvaraPranaTheme.sage,
+                ),
+                onPressed: () async {
+                  if (titleCtrl.text.trim().isEmpty) return;
+                  Navigator.pop(ctx);
+                  try {
+                    await _api.createReminder({
+                      'patient_id': _activePatientId,
+                      'title': titleCtrl.text.trim(),
+                      'scheduled_time': timeCtrl.text.trim(),
+                    });
+                    await _loadOverview();
+                    _showSnack('Reminder scheduled.');
+                  } catch (e) {
+                    _showSnack('Error scheduling reminder: $e', isError: true);
+                  }
+                },
+                child: const Text('Schedule'),
+              ),
+            ],
           ),
-        ],
-      ),
     );
   }
 }
