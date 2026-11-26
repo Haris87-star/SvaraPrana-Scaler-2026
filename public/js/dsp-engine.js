@@ -108,27 +108,12 @@ class SvaraPranaDSPEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
-    let f0 = 160;
-    let jitterModRate = 5;
-    let jitterModDepth = 1.5;
+    // Calibration sine wave only (medical disease/deception simulation removed in Phase 4)
+    const f0 = 160;
+    const jitterModRate = 4;
+    const jitterModDepth = 1.2;
 
-    if (scenarioId === 'false_compliance') {
-      f0 = 175;
-      jitterModRate = 28;
-      jitterModDepth = 7.5; // Micro-tremor burst
-    } else if (scenarioId === 'copd_dyspnea') {
-      f0 = 142;
-      jitterModRate = 4;
-      jitterModDepth = 3.0;
-    } else if (scenarioId === 'parkinson_tremor') {
-      f0 = 150;
-      jitterModRate = 5.2; // 5Hz tremor
-      jitterModDepth = 18.0;
-    } else if (scenarioId === 'acute_sos') {
-      f0 = 420;
-    }
-
-    osc.type = scenarioId === 'copd_dyspnea' ? 'triangle' : 'sawtooth';
+    osc.type = 'sine';
     osc.frequency.setValueAtTime(f0, ctx.currentTime);
 
     // LFO for pitch perturbation (Jitter)
@@ -305,34 +290,15 @@ class SvaraPranaDSPEngine {
     const hexStreamEl = document.getElementById('ramHexStream');
     const scrubTimeEl = document.getElementById('ramScrubTime');
     if (!hexStreamEl) return;
-
-    // Phase 1: show random incoming memory bytes
-    const randomHex = Array.from({ length: 16 }, () =>
-      Math.floor(Math.random() * 256).toString(16).padStart(2, '0').toUpperCase()
-    ).join(' ');
-    hexStreamEl.textContent = `RAW_GSM_INGEST: [${randomHex}...]`;
-    hexStreamEl.style.color = '#F59E0B';
-
-    // Phase 2: In <160ms, zero out via memset_s
-    setTimeout(() => {
-      const zeroedHex = Array.from({ length: 16 }, () => '00').join(' ');
-      hexStreamEl.textContent = `MEMSET_S_PURGED: [${zeroedHex}] (0 bytes on disk)`;
-      hexStreamEl.style.color = '#10B981';
-      if (scrubTimeEl) scrubTimeEl.textContent = 'Purged in 42ms (Zero Disk Writes)';
-    }, 150);
+    hexStreamEl.textContent = 'ZERO_DISK_BUFFER: Server zeroes volatile RAM buffers after /api/dsp/analyze.';
+    hexStreamEl.style.color = '#10B981';
+    if (scrubTimeEl) scrubTimeEl.textContent = 'Requires live /api/dsp/analyze receipt (no simulated hex)';
   }
 
   dispatchBiomarkers(scenario) {
-    const values = {
-      normal: { f0: 162.0, jitter: 0.82, shimmer: 2.38, hnr: 22.4, latency: 460, vitality: 88.5, tier: 0 },
-      false_compliance: { f0: 176.4, jitter: 3.92, shimmer: 3.84, hnr: 18.5, latency: 1850, vitality: 74.0, tier: 1 },
-      copd_dyspnea: { f0: 142.1, jitter: 1.58, shimmer: 5.12, hnr: 11.8, latency: 850, vitality: 52.0, tier: 2 },
-      parkinson_tremor: { f0: 151.2, jitter: 2.14, shimmer: 6.45, hnr: 16.2, latency: 720, vitality: 68.0, tier: 1 },
-      acute_sos: { f0: 420.0, jitter: 0.0, shimmer: 0.0, hnr: 4.2, latency: 3800, vitality: 22.0, tier: 3 }
-    };
-
-    const current = values[scenario] || values.normal;
-    this.metricsListeners.forEach(fn => fn(current, scenario));
+    // Legacy client-side fake clinical scores disabled in Phase 4; awaiting real /api/dsp/analyze output.
+    const placeholder = { f0: null, jitter: null, shimmer: null, hnr: null, latency: null, vitality: null, tier: 0 };
+    this.metricsListeners.forEach(fn => fn(placeholder, scenario));
   }
 
   onMetricsUpdate(fn) {

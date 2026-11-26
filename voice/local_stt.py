@@ -17,7 +17,12 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from scipy import signal
 
-from dsp.acoustic_features import decode_audio_bytes, zero_audio_buffer
+from dsp.acoustic_features import (
+    assess_audio_quality,
+    decode_audio_bytes,
+    prepare_audio_for_stt,
+    zero_audio_buffer,
+)
 from voice.model_registry import get_model_cache_dir, get_stt_spec, verify_spec_cached
 from voice.providers import BaseSTTProvider, SUPPORTED_VOICE_LANGUAGES, normalize_language_code
 
@@ -179,20 +184,25 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
 
     def transcribe(
         self,
-        audio_bytes: bytes,
+        audio_bytes: bytes = b"",
         *,
         language: str = "kn",
         sample_rate: int = 16000,
+        audio_array: Optional[np.ndarray] = None,
+        enable_gentle_denoising: bool = False,
+        quality_report: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         spec = get_stt_spec()
-        if not audio_bytes:
+        if not audio_bytes and (audio_array is None or len(audio_array) == 0):
+            q_empty = assess_audio_quality(None, sample_rate, language=language)
             return {
                 "transcribed": False,
                 "provider": self.name,
                 "model": spec.model_id,
                 "transcript": None,
                 "error_code": "EMPTY_AUDIO",
-                "error": "No audio bytes provided.",
+                "error": q_empty["retry_reason"],
+                "audio_quality": q_empty,
             }
 
         req_lang = normalize_language_code(language) if language and language != "auto" else None
@@ -201,45 +211,72 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
         t_start = time.perf_counter()
 
         try:
-            decoded_buf, decoded_sr = decode_audio_bytes(audio_bytes, sample_rate=sample_rate)
-            if len(decoded_buf) == 0:
-                return {
-                    "transcribed": False,
-                    "provider": self.name,
-                    "model": spec.model_id,
-                    "transcript": None,
-                    "error_code": "EMPTY_AUDIO",
-                    "error": "Decoded audio buffer is empty.",
-                }
+            if audio_array is not None:
+                decoded_buf = np.asarray(audio_array, dtype=np.float32).copy()
+                decoded_sr = int(sample_rate)
+            else:
+                decoded_buf, decoded_sr = decode_audio_bytes(audio_bytes, sample_rate=sample_rate)
 
-            duration_sec = len(decoded_buf) / float(decoded_sr)
-            if duration_sec < MIN_SPEECH_DURATION_SEC:
+            quality = quality_report or assess_audio_quality(
+                decoded_buf,
+                decoded_sr,
+                language=req_lang or language,
+            )
+            duration_sec = float(quality.get("duration_sec", 0.0))
+
+            if quality.get("primary_issue") == "SILENCE":
                 return {
                     "transcribed": False,
                     "provider": self.name,
                     "model": spec.model_id,
                     "transcript": "",
-                    "duration_sec": round(duration_sec, 3),
-                    "error_code": "AUDIO_TOO_SHORT",
-                    "error": "Audio shorter than minimum speech duration.",
-                }
-
-            rms = float(np.sqrt(np.mean(np.square(decoded_buf))))
-            if rms < MIN_RMS_ENERGY:
-                return {
-                    "transcribed": False,
-                    "provider": self.name,
-                    "model": spec.model_id,
-                    "transcript": "",
-                    "duration_sec": round(duration_sec, 3),
+                    "duration_sec": duration_sec,
                     "error_code": "SILENCE_DETECTED",
-                    "error": "Silence detected; no recognizable speech energy.",
+                    "error": quality.get("retry_reason") or "Silence detected.",
+                    "audio_quality": quality,
                 }
 
-            audio_16k = _resample_to_16k(decoded_buf, decoded_sr)
             model = self._get_or_load_model()
 
+            if not quality.get("acceptable_for_stt", False):
+                primary = quality.get("primary_issue", "SILENCE")
+                err_map = {
+                    "SILENCE": "SILENCE_DETECTED",
+                    "INSUFFICIENT_SPEECH_DURATION": "AUDIO_TOO_SHORT",
+                    "EMPTY_AUDIO": "EMPTY_AUDIO",
+                    "UNSUPPORTED_OR_CORRUPTED": "INVALID_AUDIO",
+                    "TOO_LONG": "AUDIO_TOO_LONG",
+                }
+                return {
+                    "transcribed": False,
+                    "provider": self.name,
+                    "model": spec.model_id,
+                    "transcript": "",
+                    "duration_sec": duration_sec,
+                    "error_code": err_map.get(primary, primary),
+                    "error": quality.get("retry_reason") or "Audio quality insufficient for speech recognition.",
+                    "audio_quality": quality,
+                }
+
+            audio_16k, prep_info = prepare_audio_for_stt(
+                decoded_buf,
+                decoded_sr,
+                quality_report=quality,
+                enable_conservative_gain=True,
+                enable_gentle_denoising=enable_gentle_denoising,
+            )
+            vad_thresh = float(quality.get("vad_threshold_used", 0.45))
+            vad_params = {
+                "threshold": vad_thresh,
+                "neg_threshold": max(0.15, round(vad_thresh - 0.15, 2)),
+                "min_speech_duration_ms": 120,
+                "min_silence_duration_ms": 1400,
+                "speech_pad_ms": 320,
+                "max_speech_duration_s": 28.0,
+            }
+
             with self._infer_semaphore:
+                t_stt0 = time.perf_counter()
                 try:
                     segments_iter, info = model.transcribe(
                         audio_16k,
@@ -253,14 +290,10 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         no_repeat_ngram_size=3,
                         compression_ratio_threshold=2.2,
                         vad_filter=True,
-                        vad_parameters={
-                            "min_silence_duration_ms": 400,
-                            "speech_pad_ms": 200,
-                        },
+                        vad_parameters=vad_params,
                     )
                     segments = list(segments_iter)
                 except Exception as cuda_err:
-                    # Handle missing runtime CUDA kernels cleanly once by falling back to CPU INT8
                     if self._active_device == "cuda":
                         self.unload()
                         prev_env = os.environ.get("SVARAPRANA_STT_DEVICE")
@@ -279,6 +312,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                                 no_repeat_ngram_size=3,
                                 compression_ratio_threshold=2.2,
                                 vad_filter=True,
+                                vad_parameters=vad_params,
                             )
                             segments = list(segments_iter)
                         finally:
@@ -288,6 +322,25 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                                 os.environ["SVARAPRANA_STT_DEVICE"] = prev_env
                     else:
                         raise cuda_err
+
+                # Edge recovery: if our Silero VAD pass confirmed >= 0.20s voiced speech yet internal VAD filtered all segments,
+                # retry once without internal VAD clipping to avoid dropping ultra-short elderly answers.
+                if not segments and float(quality.get("voiced_duration_sec", 0.0)) >= 0.20:
+                    segments_iter, info = model.transcribe(
+                        audio_16k,
+                        language=req_lang,
+                        task="transcribe",
+                        beam_size=3,
+                        best_of=2,
+                        temperature=0.0,
+                        condition_on_previous_text=False,
+                        repetition_penalty=1.15,
+                        no_repeat_ngram_size=3,
+                        compression_ratio_threshold=2.2,
+                        vad_filter=False,
+                    )
+                    segments = list(segments_iter)
+                stt_ms = round((time.perf_counter() - t_stt0) * 1000.0, 2)
 
             kept_texts: List[str] = []
             confs: List[float] = []
@@ -303,7 +356,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 if comp_ratio > 2.8 and avg_lp < -1.0:
                     continue
                 kept_texts.append(txt)
-                # Honest calibrated score from Faster-Whisper avg_logprob + no_speech_prob
+                # Heuristic confidence proxy (explicitly NOT a calibrated probability)
                 prob_score = math.exp(max(-4.0, min(0.0, avg_lp)))
                 seg_conf = max(0.05, min(0.99, prob_score * (1.0 - 0.5 * no_speech)))
                 confs.append(seg_conf)
@@ -320,13 +373,17 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                     "model": spec.model_id,
                     "transcript": "",
                     "confidence": 0.0,
+                    "confidence_source": "whisper_avg_logprob_no_speech_proxy",
                     "detected_language": detected_lang,
                     "language_probability": round(lang_prob, 4),
-                    "duration_sec": round(duration_sec, 3),
+                    "duration_sec": duration_sec,
                     "inference_ms": elapsed_ms,
+                    "stt_ms": stt_ms,
                     "device": self._active_device,
                     "error_code": "NO_SPEECH_RECOGNIZED",
-                    "error": "No clear speech segments recognized after VAD filtering.",
+                    "error": "No clear speech segments recognized after adaptive VAD filtering.",
+                    "audio_quality": quality,
+                    "preprocess_info": prep_info,
                 }
 
             mean_conf = round(sum(confs) / len(confs), 4) if confs else 0.0
@@ -336,12 +393,16 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "model": spec.model_id,
                 "transcript": transcript,
                 "confidence": mean_conf,
+                "confidence_source": "whisper_avg_logprob_no_speech_proxy",
                 "detected_language": detected_lang,
                 "language_probability": round(lang_prob, 4),
-                "duration_sec": round(duration_sec, 3),
+                "duration_sec": duration_sec,
                 "inference_ms": elapsed_ms,
+                "stt_ms": stt_ms,
                 "device": self._active_device,
                 "compute_type": self._active_compute_type,
+                "audio_quality": quality,
+                "preprocess_info": prep_info,
                 "error": None,
             }
         except FileNotFoundError as exc:
@@ -355,13 +416,15 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "error": str(exc),
             }
         except ValueError as exc:
+            q_err = assess_audio_quality(None, sample_rate, language=req_lang or language, decode_error=str(exc))
             return {
                 "transcribed": False,
                 "provider": self.name,
                 "model": spec.model_id,
                 "transcript": None,
-                "error_code": "INVALID_AUDIO",
+                "error_code": "AUDIO_TOO_LONG" if q_err["primary_issue"] == "TOO_LONG" else "INVALID_AUDIO",
                 "error": str(exc),
+                "audio_quality": q_err,
             }
         except Exception as exc:
             self._last_error = str(exc)

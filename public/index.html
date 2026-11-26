@@ -737,7 +737,7 @@
             <div class="btn-row">
               <button id="btnStartVoiceSession" class="btn btn-primary" type="button">Start Check-In</button>
               <button id="btnListenMic" class="btn btn-secondary" type="button">Speak / Retry Mic</button>
-              <button id="btnStopVoice" class="btn btn-danger-outline" type="button" disabled>Stop Speech</button>
+              <button id="btnStopVoice" class="btn btn-danger-outline" type="button" disabled>Stop / Interrupt</button>
               <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled>Repeat Response</button>
             </div>
           </div>
@@ -745,15 +745,20 @@
           <div class="voice-stage">
             <div id="sessionContextBanner" class="notice" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
               <span>Current Medication Context: Start Check-In to load active schedule.</span>
-              <span id="confirmStateBadge" class="badge">Not yet checked in</span>
+              <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <span id="smartIndicatorBadge" class="badge badge--sage">Ready to listen</span>
+                <span id="confirmStateBadge" class="badge">Not yet checked in</span>
+              </span>
             </div>
+
+            <div id="audioQualityNotice" class="notice notice--caution" style="display:none;" role="status" aria-live="polite"></div>
 
             <div class="meter-wrap" aria-label="Microphone audio level">
               <span class="field-label" style="min-width:95px;">Mic Level</span>
               <div class="meter-track">
                 <div id="micLevelFill" class="meter-fill"></div>
               </div>
-              <span id="speechSupportTag" class="badge">Mic idle</span>
+              <span id="speechSupportTag" class="badge">Ready to listen</span>
             </div>
 
             <div id="conversationLog" class="transcript-log" aria-live="polite">
@@ -827,6 +832,18 @@
 
       <!-- TAB 2: MEDICATIONS, REMINDERS & REFILLS -->
       <section id="tab-medication" class="tab-panel" role="tabpanel" aria-labelledby="sideTabMedication">
+        <div class="card" id="caregiverFollowupCard">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Caregiver Follow-Up Intelligence</h2>
+              <p id="followupSummaryMeta" class="card-desc">Explicit 6-state adherence tracking from verified voice/app check-ins (non-diagnostic).</p>
+            </div>
+            <span id="followupLastSuccessBadge" class="badge">No verified check-in yet</span>
+          </div>
+          <div id="followupCountsGrid" class="metric-grid" style="margin-bottom:12px;"></div>
+          <div id="followupDetailsBox" class="item-list"></div>
+        </div>
+
         <div class="card">
           <div class="card-header">
             <div>
@@ -1029,6 +1046,10 @@
         isSpeaking: false,
         isSubmittingTurn: false,
         speechSeq: 0,
+        turnSeq: 0,
+        turnAbortController: null,
+        speechDetectedInTurn: false,
+        lastSpeechRmsAt: 0,
         activeAudio: null,
         activeAudioUrl: null,
         ttsAbortController: null,
@@ -1212,6 +1233,17 @@
         }
       }
 
+      function setSmartIndicator(label, tone) {
+        const pill = el('smartIndicatorBadge');
+        if (pill) {
+          pill.className = tone === 'emergency' ? 'badge badge--emergency' : (tone === 'caution' ? 'badge badge--caution' : (tone === 'sage' ? 'badge badge--sage' : 'badge'));
+          pill.textContent = label;
+        }
+        if (el('speechSupportTag')) {
+          el('speechSupportTag').textContent = label;
+        }
+      }
+
       function formatAdherenceBadge(adherenceState) {
         switch (adherenceState) {
           case 'CONFIRMED_TAKEN':
@@ -1222,6 +1254,8 @@
             return { cls: 'badge badge--caution', label: 'Uncertain · Follow-up needed' };
           case 'PENDING_CONFIRMATION':
             return { cls: 'badge badge--caution', label: 'Pending confirmation' };
+          case 'UNABLE_TO_COMPLETE':
+            return { cls: 'badge badge--emergency', label: 'Unable to complete check-in' };
           default:
             return { cls: 'badge', label: 'Not yet checked in' };
         }
@@ -1249,6 +1283,74 @@
         const total = summary ? summary.total_medications : state.medications.length;
         el('medBadgeCount').textContent = verified + '/' + total;
         el('adherenceSummaryText').textContent = verified + ' of ' + total + ' daily medications verified confirmed today (unconfirmed answers never count as taken).';
+
+        const cf = state.overview && state.overview.caregiver_followup;
+        const cfGrid = el('followupCountsGrid');
+        const cfBox = el('followupDetailsBox');
+        const cfLastBadge = el('followupLastSuccessBadge');
+        if (cf && cfGrid && cfBox) {
+          const counts = cf.counts || {};
+          const tiles = [
+            ['Confirmed taken', counts.CONFIRMED_TAKEN || 0],
+            ['Reported not taken', counts.REPORTED_NOT_TAKEN || 0],
+            ['Uncertain', counts.UNCERTAIN || 0],
+            ['Pending confirmation', counts.PENDING_CONFIRMATION || 0],
+            ['Unable to complete', counts.UNABLE_TO_COMPLETE || 0],
+            ['Not yet checked in', counts.NOT_YET_CHECKED_IN || 0],
+          ];
+          cfGrid.innerHTML = '';
+          tiles.forEach(([lbl, val]) => {
+            const tile = document.createElement('div');
+            tile.className = 'metric-tile';
+            const ml = document.createElement('div');
+            ml.className = 'metric-label';
+            ml.textContent = lbl;
+            const mv = document.createElement('div');
+            mv.className = 'metric-value';
+            mv.textContent = String(val);
+            tile.appendChild(ml);
+            tile.appendChild(mv);
+            cfGrid.appendChild(tile);
+          });
+          if (cfLastBadge) {
+            cfLastBadge.textContent = cf.last_successful_interaction_at
+              ? ('Last successful: ' + cf.last_successful_interaction_at)
+              : 'No verified check-in yet';
+          }
+          const latest = cf.latest_checkin || {};
+          el('followupSummaryMeta').textContent = latest.session_id
+            ? ('Latest session: ' + (latest.status || 'NONE') + ' · Step: ' + (latest.current_step || '-') + (latest.quality_issue ? ' · Quality: ' + latest.quality_issue : ''))
+            : 'Explicit 6-state adherence tracking from verified voice/app check-ins (non-diagnostic).';
+
+          cfBox.innerHTML = '';
+          const reasons = cf.followup_reasons || [];
+          const incomplete = cf.incomplete_or_failed_checkins || [];
+          if (!reasons.length && !incomplete.length) {
+            const okNotice = document.createElement('div');
+            okNotice.className = 'notice notice--sage';
+            okNotice.textContent = 'No unresolved clarifications or incomplete check-ins right now.';
+            cfBox.appendChild(okNotice);
+          } else {
+            reasons.forEach((r) => {
+              const item = document.createElement('div');
+              item.className = 'notice notice--caution';
+              item.textContent = r;
+              cfBox.appendChild(item);
+            });
+            incomplete.slice(0, 3).forEach((inc) => {
+              const item = document.createElement('div');
+              item.className = 'notice notice--emergency';
+              item.textContent = 'Incomplete check-in #' + inc.session_id + ': ' + (inc.reason || inc.status);
+              cfBox.appendChild(item);
+            });
+          }
+          if (cf.non_diagnostic_disclaimer) {
+            const disc = document.createElement('div');
+            disc.className = 'item-sub';
+            disc.textContent = cf.non_diagnostic_disclaimer;
+            cfBox.appendChild(disc);
+          }
+        }
 
         medList.innerHTML = '';
         if (!state.medications.length) {
@@ -1571,6 +1673,7 @@
 
       function stopActiveSpeech() {
         state.isSpeaking = false;
+        state.speechSeq += 1;
         if (state.ttsAbortController) {
           try { state.ttsAbortController.abort(); } catch (_) { }
           state.ttsAbortController = null;
@@ -1589,8 +1692,9 @@
         if ('speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch (_) { }
         }
-        if (!state.isListening) {
+        if (!state.isListening && !state.isSubmittingTurn) {
           el('btnStopVoice').disabled = true;
+          setSmartIndicator('Ready to listen', 'sage');
         }
         el('btnListenMic').disabled = state.isSubmittingTurn;
         if (!state.isListening && !state.isSubmittingTurn) {
@@ -1598,16 +1702,42 @@
         }
       }
 
+      async function cancelActiveVoiceTurn(notifyBackend) {
+        state.turnSeq += 1;
+        if (state.turnAbortController) {
+          try { state.turnAbortController.abort(); } catch (_) { }
+          state.turnAbortController = null;
+        }
+        state.isSubmittingTurn = false;
+        stopActiveSpeech();
+        stopAllAudioCaptureAndZeroBuffer(true);
+        setSmartIndicator('Ready to listen', 'sage');
+        el('btnListenMic').disabled = false;
+        el('btnStopVoice').disabled = true;
+        if (notifyBackend && state.sessionId) {
+          try {
+            await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/turn', {
+              method: 'POST',
+              body: JSON.stringify({
+                cancelled: true,
+                request_id: 'cancel_' + Date.now() + '_' + state.turnSeq,
+                language: el('langSelect').value || 'kn'
+              })
+            });
+          } catch (_) { }
+        }
+      }
+
       function handleSpeechEnded(seqId) {
         if (seqId !== state.speechSeq) return;
         state.isSpeaking = false;
         state.lastPromptEndedAt = Date.now();
-        el('btnStopVoice').disabled = !state.isListening;
+        el('btnStopVoice').disabled = !state.isListening && !state.isSubmittingTurn;
         el('btnListenMic').disabled = state.isSubmittingTurn;
         if (!state.isListening && !state.isSubmittingTurn) {
           el('btnListenMic').textContent = 'Speak / Retry Mic';
         }
-        el('speechSupportTag').textContent = 'Ready for elder speech';
+        setSmartIndicator('Ready to listen', 'sage');
         if (state.activeAudioUrl) {
           try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
           state.activeAudioUrl = null;
@@ -1742,8 +1872,9 @@
         }
       }
 
-      function stopAllAudioCaptureAndZeroBuffer() {
+      function stopAllAudioCaptureAndZeroBuffer(zeroRecorded) {
         state.isListening = false;
+        state.speechDetectedInTurn = false;
         if (state.maxRecordTimer) {
           clearTimeout(state.maxRecordTimer);
           state.maxRecordTimer = null;
@@ -1752,12 +1883,16 @@
           cancelAnimationFrame(state.vuRafId);
           state.vuRafId = null;
         }
-        el('btnStopVoice').disabled = !state.isSpeaking;
+        if (zeroRecorded && Array.isArray(state.recordedChunks)) {
+          state.recordedChunks.forEach((c) => { try { c.fill(0); } catch (_) { } });
+          state.recordedChunks.length = 0;
+        }
+        el('btnStopVoice').disabled = !state.isSpeaking && !state.isSubmittingTurn;
         el('btnListenMic').disabled = state.isSubmittingTurn || state.isSpeaking;
         el('btnListenMic').textContent = 'Speak / Retry Mic';
         el('micLevelFill').style.width = '0%';
         if (!state.isSpeaking && !state.isSubmittingTurn) {
-          el('speechSupportTag').textContent = 'Mic idle';
+          setSmartIndicator('Ready to listen', 'sage');
         }
 
         if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
@@ -1872,20 +2007,30 @@
           showToast('Voice consent is disabled for this profile.', true);
           return;
         }
-        if (state.isSubmittingTurn) return;
+        // Barge-in cancellation: abort any superseded in-flight turn safely
+        if (state.isSubmittingTurn && state.turnAbortController) {
+          try { state.turnAbortController.abort(); } catch (_) { }
+        }
+        const myTurnSeq = ++state.turnSeq;
+        const reqId = 'web_' + Date.now() + '_' + myTurnSeq;
+        const ac = new AbortController();
+        state.turnAbortController = ac;
         state.isSubmittingTurn = true;
         el('btnListenMic').disabled = true;
-        el('speechSupportTag').textContent = audioBase64 || (audioSamples && audioSamples.length)
-          ? 'Transcribing & Thinking…'
-          : 'Thinking…';
+        el('btnStopVoice').disabled = false;
+        setSmartIndicator('Processing', 'caution');
         el('voiceStateText').textContent = audioBase64 || (audioSamples && audioSamples.length)
           ? 'Recognizing speech locally via Faster-Whisper…'
           : 'Evaluating response…';
+        if (el('audioQualityNotice')) {
+          el('audioQualityNotice').style.display = 'none';
+          el('audioQualityNotice').textContent = '';
+        }
 
         try {
           if (!state.sessionId) {
             await startCheckInSession(false);
-            if (!state.sessionId) return;
+            if (!state.sessionId || myTurnSeq !== state.turnSeq) return;
           }
           const latencyMs = state.lastPromptEndedAt ? Math.min(25000, Math.max(150, Date.now() - state.lastPromptEndedAt)) : null;
 
@@ -1905,12 +2050,16 @@
             sample_rate: state.sampleRate || 16000,
             response_latency_ms: latencyMs,
             language: el('langSelect').value || 'kn',
-            asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null
+            asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null,
+            request_id: reqId
           };
           const res = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/turn', {
             method: 'POST',
+            signal: ac.signal,
             body: JSON.stringify(body)
           });
+
+          if (myTurnSeq !== state.turnSeq) return;
 
           if (!transcript && !dtmfDigit) {
             const sttTx = res.stt_provider && res.stt_provider.transcript;
@@ -1928,6 +2077,14 @@
             }
           }
 
+          const aq = res.audio_quality;
+          const qBanner = el('audioQualityNotice');
+          if (aq && aq.primary_issue && aq.primary_issue !== 'OK' && qBanner) {
+            qBanner.style.display = 'block';
+            qBanner.className = aq.acceptable_for_stt ? 'notice notice--caution' : 'notice notice--emergency';
+            qBanner.textContent = (aq.localized_message || aq.retry_reason || aq.primary_issue) + ' (Tap 1 · Taken or 2 · Not Yet anytime)';
+          }
+
           const intentTag = res.nlu ? res.nlu.intent : 'PROCESSED';
           state.conversation.push({
             speaker: 'assistant',
@@ -1938,16 +2095,28 @@
           if (res.session_expired) {
             state.sessionId = null;
             updateSessionContextBanner('', '', 'NOT_YET_CHECKED_IN');
+            setSmartIndicator('Manual confirmation available', 'caution');
             el('voiceStateText').textContent = 'Session expired. Press Start Check-In for a new conversation.';
           } else {
             const sctx = res.session && res.session.context ? res.session.context : {};
             const medIdKey = sctx.active_medication_id != null ? String(sctx.active_medication_id) : null;
             const stMap = sctx.confirmed_adherence_state || {};
-            const nextState = (res.session && res.session.current_step === 'PENDING_CONFIRMATION')
+            const curStep = (res.session && res.session.current_step) || intentTag;
+            const nextState = curStep === 'PENDING_CONFIRMATION'
               ? 'PENDING_CONFIRMATION'
-              : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN');
+              : (curStep === 'UNABLE_TO_COMPLETE' ? 'UNABLE_TO_COMPLETE' : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN'));
             updateSessionContextBanner(sctx.active_medication_name || '', sctx.active_slot || '', nextState);
-            el('voiceStateText').textContent = 'Active session #' + state.sessionId + ' · Step: ' + ((res.session && res.session.current_step) || intentTag);
+            el('voiceStateText').textContent = 'Active session #' + state.sessionId + ' · Step: ' + curStep;
+
+            if (aq && aq.primary_issue === 'EXCESSIVE_BACKGROUND_NOISE') {
+              setSmartIndicator('Background noise detected', 'caution');
+            } else if (curStep === 'MANUAL_FALLBACK_OFFERED' || curStep === 'UNABLE_TO_COMPLETE') {
+              setSmartIndicator('Manual confirmation available', 'caution');
+            } else if (curStep === 'PENDING_CONFIRMATION' || curStep === 'CLARIFICATION' || (res.nlu && res.nlu.needs_clarification)) {
+              setSmartIndicator('Clarification required', 'caution');
+            } else {
+              setSmartIndicator('Speaking', 'sage');
+            }
           }
           speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
 
@@ -1955,17 +2124,25 @@
             renderAcoustics(res.acoustic_summary, res.hesitation_assessment);
           }
           if (res.escalation) {
-            showToast('Emergency phrase recognized: simulated escalation logged.', true);
+            showToast('Emergency alert logged. SvaraPrana cannot dispatch ambulances — please dial 108.', true);
           } else if (Array.isArray(res.adherence_logged) && res.adherence_logged.length > 0) {
             showToast('Adherence status saved (' + res.adherence_logged[0].status + ').');
           }
           await loadOverview();
         } catch (err) {
-          el('speechSupportTag').textContent = 'Error — Tap Speak Now to retry';
-          showToast('Voice turn failed: ' + err.message, true);
+          if (err && err.name === 'AbortError') {
+            setSmartIndicator('Ready to listen', 'sage');
+          } else {
+            setSmartIndicator('Manual confirmation available', 'caution');
+            showToast('Voice turn failed: ' + err.message, true);
+          }
         } finally {
-          state.isSubmittingTurn = false;
-          el('btnListenMic').disabled = false;
+          if (myTurnSeq === state.turnSeq) {
+            state.isSubmittingTurn = false;
+            state.turnAbortController = null;
+            el('btnListenMic').disabled = false;
+            el('btnStopVoice').disabled = !state.isSpeaking && !state.isListening;
+          }
         }
       }
 
@@ -2035,18 +2212,20 @@
         stopActiveSpeech();
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          el('speechSupportTag').textContent = 'Mic API unavailable';
-          showToast('Microphone capture unavailable in this browser; please type or use keypad fallback.', true);
+          setSmartIndicator('Microphone unavailable', 'caution');
+          showToast('Microphone capture unavailable in this browser; Manual confirmation available via keypad buttons.', true);
           return;
         }
 
         state.isListening = true;
+        state.speechDetectedInTurn = false;
+        state.lastSpeechRmsAt = Date.now();
         state.recordedChunks = [];
         state.mediaChunks = [];
         el('btnStopVoice').disabled = false;
         el('btnListenMic').textContent = 'Finish & Send';
-        el('speechSupportTag').textContent = 'Recording (' + (LANG_BCP47[el('langSelect').value] || 'kn-IN') + ')';
-        el('voiceStateText').textContent = 'Listening cleanly… Speak now, then click Finish & Send.';
+        setSmartIndicator('Listening', 'sage');
+        el('voiceStateText').textContent = 'Listening patiently for elder speech… Tap Finish & Send when done.';
 
         try {
           state.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -2069,6 +2248,14 @@
               for (let i = 0; i < vuBuf.length; i += 1) sumSq += vuBuf[i] * vuBuf[i];
               const rms = Math.sqrt(sumSq / vuBuf.length);
               el('micLevelFill').style.width = Math.min(100, Math.round(rms * 420)) + '%';
+              const nowMs = Date.now();
+              if (rms >= 0.025) {
+                state.speechDetectedInTurn = true;
+                state.lastSpeechRmsAt = nowMs;
+                setSmartIndicator('Speech detected', 'sage');
+              } else if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 950) {
+                setSmartIndicator('Waiting for elder to finish', 'caution');
+              }
               state.vuRafId = requestAnimationFrame(tickVu);
             };
             state.vuRafId = requestAnimationFrame(tickVu);
@@ -2101,11 +2288,11 @@
 
           state.maxRecordTimer = setTimeout(() => {
             if (state.isListening) finishAndSubmitRecording();
-          }, 12000);
+          }, 20000);
         } catch (micErr) {
-          stopAllAudioCaptureAndZeroBuffer();
-          el('speechSupportTag').textContent = 'Mic blocked (' + micErr.name + ')';
-          showToast('Microphone permission denied or unavailable; use typed or keypad input.', true);
+          stopAllAudioCaptureAndZeroBuffer(true);
+          setSmartIndicator('Microphone unavailable', 'caution');
+          showToast('Microphone unavailable (' + micErr.name + '); manual confirmation available via typed or keypad input.', true);
         }
       }
 
@@ -2245,10 +2432,8 @@
         el('btnListenMic').addEventListener('click', startMicrophoneCapture);
 
         el('btnStopVoice').addEventListener('click', async () => {
-          stopActiveSpeech();
-          if (state.isListening) {
-            await finishAndSubmitRecording();
-          }
+          await cancelActiveVoiceTurn(true);
+          showToast('Stopped voice turn cleanly.');
         });
         if (el('btnRetrySpeech')) {
           el('btnRetrySpeech').addEventListener('click', () => {

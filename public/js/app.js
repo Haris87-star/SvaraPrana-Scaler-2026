@@ -144,12 +144,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const tier = data.safety_tier;
 
     // Update UI numbers
-    setVal('dspValF0', `${bio.f0_hz} Hz`);
-    setVal('dspValJitter', `${bio.jitter_pct}%`);
-    setVal('dspValShimmer', `${bio.shimmer_pct}%`);
-    setVal('dspValHnr', `${bio.hnr_db} dB`);
-    setVal('dspValLatency', `${bio.latency_ms} ms`);
-    setVal('dspValVitality', `${bio.vitality_composite} / 100`);
+    setVal('dspValF0', `${bio.f0_hz ?? 'N/A'} Hz`);
+    setVal('dspValJitter', `Non-clinical`);
+    setVal('dspValShimmer', `${bio.rms_db ?? 'N/A'} dBFS`);
+    setVal('dspValHnr', `${bio.snr_db ?? bio.hnr_db ?? 'N/A'} dB`);
+    setVal('dspValLatency', `${bio.latency_ms ?? 0} ms`);
+    setVal('dspValVitality', `${bio.vocal_clarity_score ?? 'N/A'} (Signal)`);
 
     // Bayesian Latency Status
     const bayesianStatusEl = document.getElementById('bayesianStatusText');
@@ -180,12 +180,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 6. Connect DSP Local Metrics Listener
   dsp.onMetricsUpdate((current, scenario) => {
-    setVal('dspValF0', `${current.f0} Hz`);
-    setVal('dspValJitter', `${current.jitter}%`);
-    setVal('dspValShimmer', `${current.shimmer}%`);
-    setVal('dspValHnr', `${current.hnr} dB`);
-    setVal('dspValLatency', `${current.latency} ms`);
-    setVal('dspValVitality', `${current.vitality} / 100`);
+    // Update UI signal metrics cleanly
+    setVal('dspValF0', `${current.f0 ?? 'N/A'} Hz`);
+    setVal('dspValJitter', `Timing only`);
+    setVal('dspValShimmer', `Quality check`);
+    setVal('dspValHnr', `${current.snr ?? current.hnr ?? 'N/A'} dB`);
+    setVal('dspValLatency', `${current.latency ?? 0} ms`);
+    setVal('dspValVitality', `${current.signalQuality ?? 'CALIBRATION'}`);
 
     // Safety tier cards
     document.querySelectorAll('.tier-card').forEach(c => c.classList.remove('active'));

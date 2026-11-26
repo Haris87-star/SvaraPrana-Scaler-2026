@@ -90,6 +90,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   String _caregiverLang = 'en';
   String _ttsEngineLabel = 'Voice: Offline Engine (checking status...)';
   int _speechSeq = 0;
+  int _voiceTurnSeq = 0;
   bool _autoListenAfterSpeech = false;
 
   List<Map<String, dynamic>> _medications = [];
@@ -98,16 +99,19 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   List<Map<String, dynamic>> _careCircle = [];
   List<Map<String, dynamic>> _escalations = [];
   List<Map<String, dynamic>> _adherenceLogs = [];
+  Map<String, dynamic>? _caregiverFollowup;
 
   // Voice-First Session State
   String? _activeSessionId;
   bool _isListening = false;
   bool _isSpeaking = false;
+  String _smartIndicatorState = 'Ready to listen';
   String _voiceStatusNote = 'Ready for voice check-in.';
   DateTime? _promptFinishedAt;
   final List<VoiceTurnItem> _conversation = [];
   Map<String, dynamic>? _latestAcoustics;
   Map<String, dynamic>? _latestHesitation;
+  Map<String, dynamic>? _latestAudioQuality;
 
   // Honest Location State (never fabricated)
   bool _hasDeviceGps = false;
@@ -165,19 +169,28 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         });
         break;
       case 'onSpeechBegin':
-        setState(() => _voiceStatusNote = 'Speech detected...');
+        setState(() {
+          _smartIndicatorState = 'Speech detected';
+          _voiceStatusNote = 'Speech detected...';
+        });
         break;
       case 'onSpeechPartial':
         final partial = (args['transcript'] ?? '').toString();
         if (partial.isNotEmpty) {
-          setState(() => _voiceStatusNote = 'Hearing: "$partial"');
+          setState(() {
+            _smartIndicatorState = 'Speech detected';
+            _voiceStatusNote = 'Hearing: "$partial"';
+          });
         }
         break;
       case 'onSpeechResult':
         final transcript = (args['transcript'] ?? '').toString();
         final confRaw = args['confidence'];
         final double? confidence = confRaw is num ? confRaw.toDouble() : null;
-        setState(() => _isListening = false);
+        setState(() {
+          _isListening = false;
+          _smartIndicatorState = 'Processing';
+        });
         _submitVoiceTurnWithOptionalSample(
           transcript: transcript,
           asrConfidence: confidence,
@@ -187,6 +200,12 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         final reason = (args['reason'] ?? 'UNKNOWN').toString();
         setState(() {
           _isListening = false;
+          _smartIndicatorState =
+              reason == 'PERMISSION_DENIED'
+                  ? 'Microphone unavailable'
+                  : (reason == 'SILENCE_TIMEOUT'
+                      ? 'Waiting for elder to finish'
+                      : 'Manual confirmation available');
           _voiceStatusNote = _friendlySpeechError(reason);
         });
         if (reason == 'SILENCE_TIMEOUT') {
@@ -308,6 +327,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             ) ??
             [],
       );
+      _caregiverFollowup =
+          ov['caregiver_followup'] is Map
+              ? Map<String, dynamic>.from(ov['caregiver_followup'] as Map)
+              : null;
     });
   }
 
@@ -354,8 +377,14 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     }
   }
 
-  Future<void> _stopAllVoiceAudio({bool stopRecognition = true}) async {
+  Future<void> _stopAllVoiceAudio({
+    bool stopRecognition = true,
+    bool cancelTurn = false,
+  }) async {
     _speechSeq++;
+    if (cancelTurn) {
+      _voiceTurnSeq++;
+    }
     await NativeBridge.stopTts();
     if (stopRecognition) {
       await NativeBridge.stopSpeechRecognition();
@@ -364,7 +393,22 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       setState(() {
         _isSpeaking = false;
         if (stopRecognition) _isListening = false;
+        if (cancelTurn) {
+          _isLoading = false;
+          _smartIndicatorState = 'Ready to listen';
+          _voiceStatusNote = 'Voice turn interrupted cleanly. Ready when you are.';
+        }
       });
+    }
+    if (cancelTurn && _backendConnected && _activeSessionId != null) {
+      try {
+        await _api.sendVoiceTurn(
+          _activeSessionId!,
+          cancelled: true,
+          language: _selectedLang,
+          requestId: 'fl_cancel_${DateTime.now().millisecondsSinceEpoch}',
+        );
+      } catch (_) {}
     }
   }
 
@@ -372,6 +416,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     if (!mounted || seq != _speechSeq) return;
     setState(() {
       _isSpeaking = false;
+      _smartIndicatorState = 'Ready to listen';
       _promptFinishedAt = DateTime.now();
       _voiceStatusNote = statusMsg;
     });
@@ -450,6 +495,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     setState(() {
       _isSpeaking = true;
       _isListening = false;
+      _smartIndicatorState = 'Speaking';
       _voiceStatusNote =
           'Synthesizing natural ${_languages[lang] ?? lang} voice...';
     });
@@ -678,28 +724,33 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
 
     if (!NativeBridge.isAndroid) {
       setState(() {
+        _smartIndicatorState = 'Microphone unavailable';
         _voiceStatusNote =
-            'Live microphone SpeechRecognizer runs on Android handsets or the Web app. Enter or speak via Web, or tap Key 1 / Key 2 below.';
+            'Live microphone SpeechRecognizer runs on Android handsets or the Web app. Manual confirmation available via Key 1 / Key 2 below.';
       });
       return;
     }
 
     final granted = await NativeBridge.requestMicPermission();
     if (!granted) {
-      setState(
-        () =>
-            _voiceStatusNote =
-                'Microphone permission denied. Please grant permission or use text/keypad fallback.',
-      );
+      setState(() {
+        _smartIndicatorState = 'Microphone unavailable';
+        _voiceStatusNote =
+            'Microphone permission denied. Please grant permission or use text/keypad fallback.';
+      });
       return;
     }
 
     final err = await NativeBridge.startSpeechRecognition(lang: _selectedLang);
     if (err != null) {
-      setState(() => _voiceStatusNote = 'Speech recognizer error: $err');
+      setState(() {
+        _smartIndicatorState = 'Manual confirmation available';
+        _voiceStatusNote = 'Speech recognizer error: $err';
+      });
     } else {
       setState(() {
         _isListening = true;
+        _smartIndicatorState = 'Listening';
         _voiceStatusNote =
             'Listening in ${_languages[_selectedLang] ?? _selectedLang}...';
       });
@@ -756,6 +807,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       if (_activeSessionId == null) return;
     }
     await _stopAllVoiceAudio(stopRecognition: false);
+    final int myTurnSeq = ++_voiceTurnSeq;
+    final String reqId =
+        'fl_${myTurnSeq}_${DateTime.now().millisecondsSinceEpoch}';
     final latencyMs =
         _promptFinishedAt != null
             ? DateTime.now()
@@ -765,7 +819,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 .clamp(0.0, 30000.0)
             : null;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _smartIndicatorState = 'Processing';
+    });
     try {
       final res = await _api.sendVoiceTurn(
         _activeSessionId!,
@@ -776,14 +833,37 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         responseLatencyMs: latencyMs,
         language: _selectedLang,
         asrConfidence: asrConfidence,
+        requestId: reqId,
       );
+      if (!mounted || myTurnSeq != _voiceTurnSeq) return;
       final nlu = Map<String, dynamic>.from((res['nlu'] as Map?) ?? {});
       final reply = (res['assistant_reply'] ?? '').toString();
       final replyLang = (res['reply_language'] ?? _selectedLang).toString();
+      final aq =
+          res['audio_quality'] is Map
+              ? Map<String, dynamic>.from(res['audio_quality'] as Map)
+              : null;
+      final sess =
+          res['session'] is Map
+              ? Map<String, dynamic>.from(res['session'] as Map)
+              : null;
+      final curStep = (sess?['current_step'] ?? '').toString();
       final userDisplay =
           (transcript != null && transcript.isNotEmpty)
               ? transcript
               : (dtmfDigit != null ? 'Keypad $dtmfDigit' : '(Silence)');
+
+      String nextSmart = 'Ready to listen';
+      if (aq != null && aq['primary_issue'] == 'EXCESSIVE_BACKGROUND_NOISE') {
+        nextSmart = 'Background noise detected';
+      } else if (curStep == 'MANUAL_FALLBACK_OFFERED' ||
+          curStep == 'UNABLE_TO_COMPLETE') {
+        nextSmart = 'Manual confirmation available';
+      } else if (curStep == 'PENDING_CONFIRMATION' ||
+          curStep == 'CLARIFICATION' ||
+          nlu['needs_clarification'] == true) {
+        nextSmart = 'Clarification required';
+      }
 
       setState(() {
         _conversation.add(
@@ -806,15 +886,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             res['hesitation_assessment'] is Map
                 ? Map<String, dynamic>.from(res['hesitation_assessment'] as Map)
                 : null;
+        _latestAudioQuality = aq;
+        _smartIndicatorState = nextSmart;
         _voiceStatusNote = 'Intent: ${nlu['intent'] ?? 'PROCESSED'}';
         _utteranceController.clear();
         _isLoading = false;
       });
       await _loadOverview();
+      if (!mounted || myTurnSeq != _voiceTurnSeq) return;
       await _speakAssistantReply(reply, replyLang);
     } catch (e) {
+      if (!mounted || myTurnSeq != _voiceTurnSeq) return;
       setState(() {
         _isLoading = false;
+        _smartIndicatorState = 'Manual confirmation available';
         _voiceStatusNote = 'Turn failed: $e';
       });
       _showSnack('Failed to process voice turn: $e', isError: true);
@@ -1197,9 +1282,31 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Voice Check-In Companion',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Voice Check-In Companion',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Chip(
+                      backgroundColor: SvaraPranaTheme.sageSoft,
+                      side: BorderSide.none,
+                      label: Text(
+                        _smartIndicatorState,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: SvaraPranaTheme.sageDark,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -1209,6 +1316,29 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     color: SvaraPranaTheme.inkSecondary,
                   ),
                 ),
+                if (_latestAudioQuality != null &&
+                    _latestAudioQuality!['primary_issue'] != null &&
+                    _latestAudioQuality!['primary_issue'] != 'OK') ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: SvaraPranaTheme.cautionSoft,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      (_latestAudioQuality!['localized_message'] ??
+                              _latestAudioQuality!['retry_reason'] ??
+                              _latestAudioQuality!['primary_issue'])
+                          .toString(),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: SvaraPranaTheme.caution,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 10,
@@ -1231,11 +1361,15 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       icon: Icon(_isListening ? Icons.hearing : Icons.mic),
                       label: Text(_isListening ? 'Listening...' : 'Speak Now'),
                     ),
-                    if (_isSpeaking)
+                    if (_isSpeaking || _isListening || _isLoading)
                       OutlinedButton.icon(
-                        onPressed: _stopAllVoiceAudio,
+                        onPressed:
+                            () => _stopAllVoiceAudio(
+                              stopRecognition: true,
+                              cancelTurn: true,
+                            ),
                         icon: const Icon(Icons.stop_circle_outlined),
-                        label: const Text('Interrupt Speech'),
+                        label: const Text('Stop / Interrupt'),
                       ),
                     OutlinedButton.icon(
                       onPressed:
@@ -1535,9 +1669,84 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   // TAB 2: MEDICATIONS, REMINDERS & JAN AUSHADHI REFILL APPROVAL
   // ---------------------------------------------------------------------------
   Widget _buildMedicationsTab() {
+    final cfCounts =
+        _caregiverFollowup?['counts'] is Map
+            ? Map<String, dynamic>.from(_caregiverFollowup!['counts'] as Map)
+            : <String, dynamic>{};
+    final cfReasons =
+        (_caregiverFollowup?['followup_reasons'] as List?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const <String>[];
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (_caregiverFollowup != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Caregiver Follow-Up Intelligence',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _metricChip(
+                        'Confirmed taken',
+                        '${cfCounts['CONFIRMED_TAKEN'] ?? 0}',
+                      ),
+                      _metricChip(
+                        'Reported not taken',
+                        '${cfCounts['REPORTED_NOT_TAKEN'] ?? 0}',
+                      ),
+                      _metricChip(
+                        'Uncertain',
+                        '${cfCounts['UNCERTAIN'] ?? 0}',
+                      ),
+                      _metricChip(
+                        'Pending confirmation',
+                        '${cfCounts['PENDING_CONFIRMATION'] ?? 0}',
+                      ),
+                      _metricChip(
+                        'Unable to complete',
+                        '${cfCounts['UNABLE_TO_COMPLETE'] ?? 0}',
+                      ),
+                      _metricChip(
+                        'Not yet checked in',
+                        '${cfCounts['NOT_YET_CHECKED_IN'] ?? 0}',
+                      ),
+                    ],
+                  ),
+                  if (cfReasons.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    ...cfReasons
+                        .take(4)
+                        .map(
+                          (r) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '• $r',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: SvaraPranaTheme.caution,
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [

@@ -213,7 +213,21 @@ def run_frontend_assets_verification():
     assert 'id="sideTabVitality"' in root_html
     assert 'id="btnTriggerSOSDrill"' in root_html
     assert 'id="btnPrivacyShield"' in root_html
+    assert 'id="smartIndicatorBadge"' in root_html
+    assert 'id="caregiverFollowupCard"' in root_html
     assert "Scaler × Wispr Flow Hackathon 2026" in root_html
+
+    # Phase 4 signal quality & non-diagnostic safety matrix sanity
+    from dsp.acoustic_features import assess_audio_quality
+    from dsp.bayesian_latency import evaluate_cognitive_hesitation
+    from dsp.escalation_matrix import evaluate_safety_tier
+
+    q_sil = assess_audio_quality(None, 16000, language="kn")
+    assert q_sil["primary_issue"] == "EMPTY_AUDIO"
+    hes_chk = evaluate_cognitive_hesitation(observed_latency_ms=400.0, vocal_jitter_pct=5.0)
+    assert hes_chk["vocal_jitter_pct"] is None
+    t_chk = evaluate_safety_tier(vitality_composite=35.0, latency_ms=5000.0, hnr_db=4.0, explicit_emergency_flag=False)
+    assert t_chk["tier_level"] <= 1 and t_chk["requires_immediate_dispatch"] is False
     print(f"  ✓ All {len(required_files)} frontend, Docker, and PWA files verified and synced")
 
 

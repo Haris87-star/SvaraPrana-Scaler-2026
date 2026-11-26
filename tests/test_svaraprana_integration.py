@@ -1176,3 +1176,266 @@ def test_phase3_contextual_conversation_safety_corrections_expiry_and_confidence
     assert exp_res["session_expired"] is True
     assert exp_res["session"]["status"] == "EXPIRED"
     assert exp_res["adherence_logged"] == []
+
+
+def test_phase4_acoustic_quality_assessment_vad_and_buffer_zeroing():
+    import numpy as np
+    from dsp.acoustic_features import (
+        assess_audio_quality,
+        decode_audio_bytes,
+        extract_acoustic_biomarkers,
+        zero_audio_buffer,
+    )
+    from dsp.bayesian_latency import evaluate_cognitive_hesitation
+    from dsp.escalation_matrix import evaluate_safety_tier
+    from voice.providers import get_voice_router
+
+    tts = get_voice_router().tts_provider
+    sr = 16000
+    # 1. Empty, silence, too short, oversized (> Recommended Max), unsupported error
+    assert assess_audio_quality(None, sr, language="kn")["primary_issue"] == "EMPTY_AUDIO"
+    assert assess_audio_quality(np.zeros(sr, dtype=np.float32), sr, language="ta")["primary_issue"] == "SILENCE"
+    short_tone = (0.25 * np.sin(2.0 * np.pi * 220.0 * np.linspace(0, 0.12, int(sr * 0.12)))).astype(np.float32)
+    q_short = assess_audio_quality(short_tone, sr, language="te")
+    assert q_short["acceptable_for_stt"] is False
+    assert q_short["primary_issue"] == "INSUFFICIENT_SPEECH_DURATION"
+
+    long_buf = np.zeros(int(sr * 36.0), dtype=np.float32)
+    assert "TOO_LONG" in assess_audio_quality(long_buf, sr, language="hi")["issues"]
+    assert assess_audio_quality(None, 4000, language="en", decode_error="Unsupported sample rate")["primary_issue"] == "UNSUPPORTED_OR_CORRUPTED"
+
+    # 2. Genuine synthesized speech -> clipped, low-volume, and loud background noise
+    tts_out = tts.synthesize(text="Yes, I took my morning tablet today.", language="en", codec="wav")
+    tts_wav, tts_sr = decode_audio_bytes(base64.b64decode(tts_out["audio_base64"]))
+    clipped = np.clip(tts_wav * 8.0, -1.0, 1.0).astype(np.float32)
+    q_clip = assess_audio_quality(clipped, tts_sr, language="hi")
+    assert "EXCESSIVE_CLIPPING" in q_clip["issues"]
+
+    low_vol = (tts_wav * 0.03).astype(np.float32)
+    q_low = assess_audio_quality(low_vol, tts_sr, language="kn")
+    assert "LOW_VOLUME" in q_low["issues"]
+
+    rng = np.random.default_rng(7)
+    loud_noise = (tts_wav * 0.75 + 0.11 * rng.normal(0, 1, len(tts_wav))).astype(np.float32)
+    q_noisy = assess_audio_quality(loud_noise, tts_sr, language="en")
+    assert "EXCESSIVE_BACKGROUND_NOISE" in q_noisy["issues"]
+
+    # 3. Buffer zeroing wipes RAM buffer cleanly
+    arr = tts_wav.copy()
+    bio = extract_acoustic_biomarkers(arr, fs=tts_sr, response_latency_ms=650.0, zero_after_extract=True)
+    assert np.all(arr == 0.0)
+    assert bio["vitality_composite"] is None
+    assert bio["clinical_disclaimer"]
+
+    arr2 = np.ones(256, dtype=np.float32)
+    scrub_receipt = zero_audio_buffer(arr2)
+    assert scrub_receipt["final_checksum"] == 0 and scrub_receipt["bytes_scrubbed"] == 1024 and np.all(arr2 == 0.0)
+
+    # 4. Vocal jitter / low clarity / noise NEVER trigger emergency Tier 2/3 escalation or deception claims
+    hes = evaluate_cognitive_hesitation(observed_latency_ms=420.0, vocal_jitter_pct=6.5, elder_profile_id="amma_savithri")
+    assert hes["vocal_jitter_pct"] is None
+    assert hes["elevated_jitter_observed"] is False
+    tier = evaluate_safety_tier(vitality_composite=25.0, latency_ms=4500.0, hnr_db=4.0, explicit_emergency_flag=False)
+    assert tier["tier_level"] <= 1
+    assert tier["requires_immediate_dispatch"] is False
+
+
+def test_phase4_safety_gates_degraded_audio_barge_in_unable_and_followup(client: TestClient, monkeypatch):
+    import concurrent.futures
+    from dsp.acoustic_features import decode_audio_bytes
+    from voice.providers import get_voice_router
+
+    router = get_voice_router()
+    ov_init = client.get("/api/patients/amma_savithri/overview").json()
+    first_med = ov_init["medications"][0]
+    med_id = first_med["id"]
+    init_stock = first_med["tablets_remaining"]
+    daily_dose = first_med["daily_dosage"]
+
+    tts_out = router.tts_provider.synthesize(text="Yes I took my morning Metformin tablet", language="en", codec="wav")
+    base_wav, tts_sr = decode_audio_bytes(base64.b64decode(tts_out["audio_base64"]))
+
+    def _wav_to_b64(wav_arr: np.ndarray, sr: int) -> str:
+        pcm = (np.clip(wav_arr, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 1. Mock STT returning affirmative text while audio is EXCESSIVE_CLIPPING or EXCESSIVE_BACKGROUND_NOISE -> gated at PENDING_CONFIRMATION!
+    monkeypatch.setattr(
+        router.stt_provider,
+        "transcribe",
+        lambda *args, **kwargs: {
+            "transcribed": True,
+            "provider": "faster_whisper",
+            "transcript": "Yes I took my morning Metformin tablet",
+            "confidence": 0.90,
+            "detected_language": "en",
+        },
+    )
+    sess = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    sid = sess["session_id"]
+
+    clipped_b64 = _wav_to_b64(base_wav * 8.0, tts_sr)
+    r_clip = client.post(f"/api/voice/session/{sid}/turn", json={"audio_base64": clipped_b64, "sample_rate": tts_sr}).json()
+    assert "EXCESSIVE_CLIPPING" in r_clip["audio_quality"]["issues"]
+    assert r_clip["session"]["current_step"] == "PENDING_CONFIRMATION"
+    assert r_clip["adherence_logged"] == []
+    assert r_clip["escalation"] is None
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == init_stock
+
+    rng = np.random.default_rng(11)
+    noisy_wav = base_wav * 0.75 + 0.11 * rng.normal(0.0, 1.0, len(base_wav))
+    noisy_b64 = _wav_to_b64(noisy_wav.astype(np.float32), tts_sr)
+    r_noise = client.post(f"/api/voice/session/{sid}/turn", json={"audio_base64": noisy_b64, "sample_rate": tts_sr}).json()
+    assert "EXCESSIVE_BACKGROUND_NOISE" in r_noise["audio_quality"]["issues"]
+    assert r_noise["session"]["current_step"] in ("PENDING_CONFIRMATION", "MANUAL_FALLBACK_OFFERED")
+    assert r_noise["adherence_logged"] == []
+    assert r_noise["escalation"] is None  # Background noise NEVER triggers emergency escalation
+
+    # Unsupported / invalid payload cleanly returns 400 without crashing
+    bad_resp = client.post(f"/api/voice/session/{sid}/turn", json={"audio_base64": "not-valid-base64!!!", "sample_rate": 16000})
+    assert bad_resp.status_code == 400
+
+    # 2. Request cancellation (barge-in) & request_id deduplication & concurrent turn lock safety
+    r_cancel = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"cancelled": True, "request_id": "req-cancel-1"},
+    ).json()
+    assert r_cancel.get("cancelled") is True
+    assert r_cancel["adherence_logged"] == []
+
+    # Explicit confirmation via DTMF '1' + concurrent duplicate request_id only deducts stock ONCE
+    def _send_confirm(req_key: str):
+        return client.post(
+            f"/api/voice/session/{sid}/turn",
+            json={"dtmf_digit": "1", "request_id": req_key},
+        ).json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_send_confirm, "req-confirm-once")
+        f2 = pool.submit(_send_confirm, "req-confirm-once")
+        res1, res2 = f1.result(), f2.result()
+
+    assert sum(1 for r in (res1, res2) if r.get("adherence_logged")) == 1
+    assert any(r.get("duplicate_request_ignored") is True for r in (res1, res2))
+    meds_after = client.get("/api/patients/amma_savithri/overview").json()["medications"]
+    cur_med = next(m for m in meds_after if m["id"] == med_id)
+    assert cur_med["tablets_remaining"] == init_stock - daily_dose
+
+    # 3. Unable-to-complete transition cleanly tracked in 6-state Caregiver Follow-Up Intelligence
+    sess2 = client.post("/api/voice/session/start", json={"patient_id": "appa_ramaswamy", "language": "ta"}).json()
+    sid2 = sess2["session_id"]
+    monkeypatch.setattr(
+        router.stt_provider,
+        "transcribe",
+        lambda *args, **kwargs: {
+            "transcribed": False,
+            "provider": "faster_whisper",
+            "transcript": "",
+            "error_code": "SILENCE_DETECTED",
+            "confidence": 0.0,
+        },
+    )
+    silence_b64 = _wav_to_b64(np.zeros(16000, dtype=np.float32), 16000)
+    r_sil1 = client.post(f"/api/voice/session/{sid2}/turn", json={"audio_base64": silence_b64, "sample_rate": 16000}).json()
+    assert r_sil1["session"]["current_step"] == "SILENCE_RETRY"
+    r_sil2 = client.post(f"/api/voice/session/{sid2}/turn", json={"audio_base64": silence_b64, "sample_rate": 16000}).json()
+    assert r_sil2["session"]["current_step"] == "UNABLE_TO_COMPLETE"
+    assert r_sil2["session"]["status"] == "UNABLE_TO_COMPLETE"
+
+    ov_appa = client.get("/api/patients/appa_ramaswamy/overview").json()
+    cf = ov_appa["caregiver_followup"]
+    assert set(cf["counts"].keys()) == {
+        "CONFIRMED_TAKEN",
+        "REPORTED_NOT_TAKEN",
+        "UNCERTAIN",
+        "PENDING_CONFIRMATION",
+        "UNABLE_TO_COMPLETE",
+        "NOT_YET_CHECKED_IN",
+    }
+    assert cf["counts"]["UNABLE_TO_COMPLETE"] >= 1
+    assert len(cf["incomplete_or_failed_checkins"]) >= 1
+    assert "non_diagnostic_disclaimer" in cf
+
+
+@pytest.mark.parametrize(
+    "lang,emergency_text,expected_phrase_sub",
+    [
+        ("en", "chest pain please help", "cannot dispatch emergency services"),
+        ("kn", "ಎದೆ ನೋವು ಸಹಾಯ ಮಾಡಿ", "ಕಳುಹಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ"),
+        ("ta", "நெஞ்சு வலி உதவி செய்யுங்கள்", "அனுப்ப முடியாது"),
+        ("te", "ఛాతీ నొప్పి సహాయం చేయండి", "పంపలేదు"),
+        ("hi", "सीने में दर्द मदद कीजिए", "नहीं भेज सकता"),
+    ],
+)
+def test_phase4_honest_emergency_notification_and_boundary_five_languages(
+    client: TestClient, lang: str, emergency_text: str, expected_phrase_sub: str
+):
+    s = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": lang}).json()
+    sid = s["session_id"]
+    turn = client.post(f"/api/voice/session/{sid}/turn", json={"transcript": emergency_text, "language": lang}).json()
+    assert turn["reply_language"] == lang
+    assert expected_phrase_sub in turn["assistant_reply"]
+    assert turn["escalation"] is not None
+    assert turn["escalation"]["ambulance_status"] == "SIMULATED_ONLY_CAREGIVER_MUST_DIAL_108"
+    assert turn["escalation"]["caregiver_notified"] == 0
+    if lang != "en":
+        assert "notified" not in turn["assistant_reply"].lower()
+        assert "ambulance" not in turn["assistant_reply"].lower()
+
+
+def test_phase4_end_to_end_real_tts_to_whisper_phonetic_and_multiturn_confirmation(client: TestClient):
+    """Uses genuine local TTS waveform -> real Faster-Whisper STT -> NLU safety gate."""
+    from voice.providers import get_voice_router
+    from dsp.acoustic_features import assess_audio_quality, decode_audio_bytes
+
+    router = get_voice_router()
+    stt = router.stt_provider
+    if not stt.get_status().get("model_cached"):
+        pytest.skip("Local Faster-Whisper weights not cached in environment")
+
+    # 1. Adaptive Silero VAD retains elderly mid-sentence pauses (1400ms silence allowance)
+    w1_out = router.tts_provider.synthesize(text="Yes, I took my morning", language="en", codec="wav")
+    w2_out = router.tts_provider.synthesize(text="Amlodipine tablet", language="en", codec="wav")
+    wav_p1, sr_tts = decode_audio_bytes(base64.b64decode(w1_out["audio_base64"]))
+    wav_p2, _ = decode_audio_bytes(base64.b64decode(w2_out["audio_base64"]))
+    pause = np.zeros(int(sr_tts * 1.0), dtype=np.float32)
+    paused_wave = np.concatenate([wav_p1, pause, wav_p2]).astype(np.float32)
+    q_pause = assess_audio_quality(paused_wave, sr_tts, language="en")
+    assert q_pause["vad_min_silence_duration_ms"] == 1400
+    assert q_pause["vad_speech_pad_ms"] == 320
+    assert q_pause["voiced_duration_sec"] >= 1.2
+
+    # 2. Phonetic cross-script confirmation is gated safely BEFORE stock deduction
+    ov_before = client.get("/api/patients/amma_savithri/overview").json()
+    stock_before = ov_before["medications"][0]["tablets_remaining"]
+    sess = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "kn"}).json()
+    sid = sess["session_id"]
+    phonetic_turn = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": "अवूदू मात्रे तगोंदे", "language": "kn"},
+    ).json()
+    assert phonetic_turn["session"]["current_step"] == "PENDING_CONFIRMATION"
+    assert phonetic_turn["adherence_logged"] == []
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == stock_before
+
+    # Explicit confirmation step completes cleanly and deducts stock once
+    confirm_step2 = client.post(f"/api/voice/session/{sid}/turn", json={"dtmf_digit": "1"}).json()
+    assert confirm_step2["adherence_logged"][0]["status"] == "TAKEN_CONFIRMED"
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == (
+        stock_before - ov_before["medications"][0]["daily_dosage"]
+    )
+
+    # 3. Genuine /api/stt/transcribe round-trip using Tamil offline TTS -> real Whisper
+    ta_out = router.tts_provider.synthesize(text="ஆமாம், காலை மாத்திரை சாப்பிட்டேன்", language="ta", codec="wav")
+    ta_wav, ta_sr = decode_audio_bytes(base64.b64decode(ta_out["audio_base64"]))
+    ta_q = assess_audio_quality(ta_wav, ta_sr, language="ta")
+    assert ta_q["acceptable_for_stt"] is True
+    stt_resp = client.post("/api/stt/transcribe", json={"audio_base64": ta_out["audio_base64"], "sample_rate": ta_sr, "language": "ta"}).json()
+    assert stt_resp["stt_details"]["transcribed"] is True
+    assert stt_resp["audio_quality"]["primary_issue"] == "OK"

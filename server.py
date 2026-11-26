@@ -30,6 +30,7 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 from dsp.acoustic_features import (
     SAMPLE_RATE_GSM,
+    assess_audio_quality,
     decode_audio_payload,
     extract_acoustic_biomarkers,
     zero_audio_buffer,
@@ -323,6 +324,8 @@ class VoiceTurnRequest(BaseModel):
     response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
     language: Optional[str] = Field(default=None, max_length=10)
     asr_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    request_id: Optional[str] = Field(default=None, max_length=64)
+    cancelled: bool = False
 
 
 class SessionLanguageRequest(BaseModel):
@@ -599,6 +602,25 @@ def get_patient_overview(patient_id: str):
     taken_today = sum(1 for m in meds if m.get("taken_today"))
     total_meds = len(meds)
     adherence_today_pct = round((taken_today / total_meds) * 100.0, 1) if total_meds > 0 else 0.0
+    caregiver_followup = db.build_caregiver_followup_summary(patient_id)
+    # Sync per-med state/label consistently with caregiver follow-up intelligence
+    state_by_mid: Dict[int, Dict[str, Any]] = {}
+    for bucket_name in (
+        "confirmed_items",
+        "reported_not_taken_items",
+        "uncertain_items",
+        "unresolved_confirmations",
+        "unable_to_complete_items",
+        "not_yet_checked_in_items",
+    ):
+        for item in caregiver_followup.get(bucket_name, []):
+            state_by_mid[int(item["medication_id"])] = item
+    for m in meds:
+        synced = state_by_mid.get(int(m["id"]))
+        if synced:
+            m["adherence_state"] = synced["state"]
+            m["adherence_state_label"] = synced["state_label"]
+            m["followup_reason"] = synced.get("reason", "")
 
     return {
         "patient": patient,
@@ -608,6 +630,7 @@ def get_patient_overview(patient_id: str):
             "total_medications": total_meds,
             "adherence_pct": adherence_today_pct,
         },
+        "caregiver_followup": caregiver_followup,
         "adherence_logs": logs,
         "reminders": reminders,
         "refill_requests": refills,
@@ -794,7 +817,7 @@ def analyze_acoustic_signal(req: DSPAnalyzeRequest):
     )
 
     safety_tier = evaluate_safety_tier(
-        vitality_composite=biomarkers["vocal_clarity_score"],
+        vitality_composite=None,
         latency_ms=req.response_latency_ms,
         hnr_db=biomarkers["hnr_db"],
         hesitation_flagged=hesitation_result.get("needs_clarification", False),
@@ -964,47 +987,56 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
 
     transcript = clean_text(req.transcript, 1000) if req.transcript else None
     acoustic_summary: Optional[Dict[str, Any]] = None
+    audio_quality: Optional[Dict[str, Any]] = None
     hesitation_assessment: Optional[Dict[str, Any]] = None
     stt_info: Optional[Dict[str, Any]] = None
     audio_sha256: Optional[str] = None
 
-    if req.audio_samples is not None or req.audio_base64 is not None:
-        try:
-            import hashlib as _hashlib
+    if not req.cancelled and (req.audio_samples is not None or req.audio_base64 is not None):
+        import hashlib as _hashlib
 
+        audio: Optional[np.ndarray] = None
+        try:
             audio, fs = decode_audio_payload(
                 audio_samples=req.audio_samples,
                 audio_base64=req.audio_base64,
                 sample_rate=req.sample_rate,
             )
-            raw_bytes = b""
             if req.audio_base64:
-                import base64 as _b64
                 b64_clean = req.audio_base64.strip()
                 if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
                     b64_clean = b64_clean.split(";base64,", 1)[1]
-                raw_bytes = _b64.b64decode(b64_clean)
+                audio_sha256 = _hashlib.sha256(b64_clean.encode("ascii", errors="ignore")).hexdigest()
             elif len(audio) > 0:
-                raw_bytes = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-            if raw_bytes:
-                audio_sha256 = _hashlib.sha256(raw_bytes).hexdigest()
-                if not transcript:
-                    stt_info = transcribe_audio_if_configured(raw_bytes, language=effective_lang, sample_rate=fs)
-                    if stt_info.get("transcribed") and stt_info.get("transcript"):
-                        transcript = stt_info["transcript"]
+                audio_sha256 = _hashlib.sha256(np.clip(audio[: min(len(audio), 480000)], -1.0, 1.0).tobytes()).hexdigest()
+
+            audio_quality = assess_audio_quality(audio, fs=fs, language=effective_lang)
+            if not transcript:
+                stt_info = get_voice_router().stt_provider.transcribe(
+                    b"",
+                    language=effective_lang,
+                    sample_rate=fs,
+                    audio_array=audio,
+                    quality_report=audio_quality,
+                )
+                if stt_info.get("transcribed") and stt_info.get("transcript"):
+                    transcript = stt_info["transcript"]
             acoustic_summary = extract_acoustic_biomarkers(
                 audio,
                 fs=fs,
                 response_latency_ms=req.response_latency_ms,
-                zero_after_extract=True,
+                zero_after_extract=False,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            if audio is not None:
+                zero_audio_buffer(audio)
 
     if req.response_latency_ms is not None or acoustic_summary is not None:
         hesitation_assessment = evaluate_cognitive_hesitation(
             observed_latency_ms=req.response_latency_ms,
-            vocal_jitter_pct=acoustic_summary.get("jitter_pct") if acoustic_summary else None,
+            vocal_jitter_pct=None,
             elder_profile_id=session["patient_id"],
             pause_duration_ms=acoustic_summary.get("pause_duration_ms", 0.0) if acoustic_summary else 0.0,
         )
@@ -1021,6 +1053,9 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
             override_language=effective_lang,
             stt_info=stt_info,
             audio_sha256=audio_sha256,
+            audio_quality=audio_quality,
+            request_id=req.request_id,
+            cancelled=req.cancelled,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
@@ -1033,6 +1068,7 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
         elif stt_info and stt_info.get("confidence") is not None:
             result["nlu"]["asr_confidence"] = round(float(stt_info["confidence"]), 3)
     result["acoustic_summary"] = acoustic_summary
+    result["audio_quality"] = audio_quality
     result["hesitation_assessment"] = hesitation_assessment
     if stt_info:
         result["stt_provider"] = stt_info
@@ -1056,30 +1092,39 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
     transcript = clean_text(req.transcript, 1000) if req.transcript else ""
     stt_provider = "client_speech_api"
     stt_res: Optional[Dict[str, Any]] = None
+    audio_quality: Optional[Dict[str, Any]] = None
 
     if not transcript and req.audio_base64:
-        import base64 as _b64
+        audio: Optional[np.ndarray] = None
         try:
-            b64_clean = req.audio_base64.strip()
-            if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
-                b64_clean = b64_clean.split(";base64,", 1)[1]
-            raw = _b64.b64decode(b64_clean, validate=True)
-        except Exception:
-            raise HTTPException(status_code=400, detail="Invalid base64 audio")
-        stt_res = transcribe_audio_if_configured(raw, language=req.language, sample_rate=req.sample_rate)
-        stt_provider = stt_res["provider"]
-        if stt_res.get("transcribed") and stt_res.get("transcript"):
-            transcript = stt_res["transcript"]
-        elif not req.dtmf_digit:
-            return {
-                "status": "CLARIFICATION_NEEDED",
-                "stt_provider": stt_provider,
-                "stt_details": stt_res,
-                "reason": stt_res.get("note") or stt_res.get("error") or "Unable to transcribe audio",
-                "transcript": "",
-                "intent": "SILENCE_OR_EMPTY",
-                "needs_clarification": True,
-            }
+            audio, fs = decode_audio_payload(audio_base64=req.audio_base64, sample_rate=req.sample_rate)
+            audio_quality = assess_audio_quality(audio, fs=fs, language=req.language)
+            stt_res = get_voice_router().stt_provider.transcribe(
+                b"",
+                language=req.language,
+                sample_rate=fs,
+                audio_array=audio,
+                quality_report=audio_quality,
+            )
+            stt_provider = stt_res["provider"]
+            if stt_res.get("transcribed") and stt_res.get("transcript"):
+                transcript = stt_res["transcript"]
+            elif not req.dtmf_digit:
+                return {
+                    "status": "CLARIFICATION_NEEDED",
+                    "stt_provider": stt_provider,
+                    "stt_details": stt_res,
+                    "audio_quality": audio_quality,
+                    "reason": (audio_quality or {}).get("localized_message") or stt_res.get("note") or stt_res.get("error") or "Unable to transcribe audio",
+                    "transcript": "",
+                    "intent": "SILENCE_OR_EMPTY",
+                    "needs_clarification": True,
+                }
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            if audio is not None:
+                zero_audio_buffer(audio)
 
     nlu = classify_multilingual_intent(
         transcript=transcript,
@@ -1093,6 +1138,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
         "status": "CLARIFICATION_NEEDED" if nlu["needs_clarification"] else "PROCESSED",
         "stt_provider": stt_provider,
         "stt_details": stt_res,
+        "audio_quality": audio_quality,
         "language": req.language,
         "transcript": transcript,
         "nlu": nlu,

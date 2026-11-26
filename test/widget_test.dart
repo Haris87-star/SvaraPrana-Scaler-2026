@@ -58,4 +58,10 @@ void main() {
     expect(ex.detailMap?['allow_native_fallback'], isTrue);
     expect(ex.detailMap?['silent_english_fallback'], isFalse);
   });
+
+  testWidgets('Smart Listening Indicator & Interrupt control render cleanly', (WidgetTester tester) async {
+    await tester.pumpWidget(const SvaraPranaApp(autoConnectBackend: false));
+    expect(find.text('Ready to listen'), findsOneWidget);
+    expect(find.text('Speak Now'), findsOneWidget);
+  });
 }

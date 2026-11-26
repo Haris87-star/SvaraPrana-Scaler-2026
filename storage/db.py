@@ -51,6 +51,16 @@ def clean_text(value: Optional[str], max_len: int = 240, default: str = "") -> s
     return text[:max_len] if len(text) > max_len else text
 
 
+ADHERENCE_STATE_LABELS = {
+    "CONFIRMED_TAKEN": "Confirmed taken",
+    "REPORTED_NOT_TAKEN": "Reported not taken",
+    "UNCERTAIN": "Uncertain",
+    "PENDING_CONFIRMATION": "Pending confirmation",
+    "UNABLE_TO_COMPLETE": "Unable to complete check-in",
+    "NOT_YET_CHECKED_IN": "Not yet checked in",
+}
+
+
 def map_adherence_state(status: Optional[str], has_pending_confirmation: bool = False) -> str:
     """Maps internal adherence log status to explicit caregiver dashboard states."""
     if status == "TAKEN_CONFIRMED":
@@ -59,7 +69,9 @@ def map_adherence_state(status: Optional[str], has_pending_confirmation: bool = 
         return "REPORTED_NOT_TAKEN"
     if status == "UNCERTAIN_NEEDS_FOLLOWUP":
         return "UNCERTAIN"
-    if status in ("CLARIFICATION_NEEDED", "TAKEN_NEEDS_FOLLOWUP", "NO_RESPONSE_FOLLOWUP") or has_pending_confirmation:
+    if status in ("UNABLE_TO_COMPLETE", "NO_RESPONSE_FOLLOWUP"):
+        return "UNABLE_TO_COMPLETE"
+    if status in ("CLARIFICATION_NEEDED", "TAKEN_NEEDS_FOLLOWUP") or has_pending_confirmation:
         return "PENDING_CONFIRMATION"
     return "NOT_YET_CHECKED_IN"
 
@@ -71,6 +83,7 @@ VALID_ADHERENCE_STATUSES = frozenset({
     "CLARIFICATION_NEEDED",
     "SKIPPED_OR_PENDING",
     "NO_RESPONSE_FOLLOWUP",
+    "UNABLE_TO_COMPLETE",
 })
 
 
@@ -627,9 +640,12 @@ class DatabaseManager:
         acoustic_metrics: Optional[Dict[str, Any]] = None,
         idempotency_key: Optional[str] = None,
         allow_daily_update: bool = True,
+        notes: Optional[str] = None,
     ) -> Dict[str, Any]:
         if status not in VALID_ADHERENCE_STATUSES:
             raise ValueError(f"Invalid adherence status '{status}'. Allowed: {sorted(VALID_ADHERENCE_STATUSES)}")
+        if notes:
+            acoustic_metrics = {**(acoustic_metrics or {}), "followup_reason": clean_text(notes, 200)}
         patient = self.get_patient(patient_id)
         if not patient:
             raise ValueError(f"Unknown patient_id: {patient_id}")
@@ -1095,8 +1111,163 @@ class DatabaseManager:
         self.log_audit(patient_id, "DPDP_DATA_DELETED", f"Erased user telemetry records: {deleted}")
         return deleted
 
+    def get_session_lock(self, session_id: str) -> threading.RLock:
+        with _SESSION_LOCKS_GUARD:
+            lock = _SESSION_LOCKS.get(session_id)
+            if lock is None:
+                lock = threading.RLock()
+                _SESSION_LOCKS[session_id] = lock
+            return lock
+
+    def get_recent_voice_sessions(self, patient_id: str, limit: int = 10) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM voice_sessions WHERE patient_id = ? ORDER BY started_at DESC LIMIT ?",
+                (patient_id, limit),
+            ).fetchall()
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["context"] = json.loads(d.pop("context_json") or "{}")
+            d["turns"] = json.loads(d.pop("turns_json") or "[]")
+            out.append(d)
+        return out
+
+    def build_caregiver_followup_summary(self, patient_id: str) -> Dict[str, Any]:
+        """Builds an explainable 6-state caregiver follow-up intelligence summary."""
+        meds = self.list_medications(patient_id)
+        sessions = self.get_recent_voice_sessions(patient_id, limit=10)
+        logs = self.list_adherence_logs(patient_id, limit=30)
+        today = local_date_str()
+
+        today_logs_by_med: Dict[int, Dict[str, Any]] = {}
+        for lg in logs:
+            if lg.get("log_date") == today and lg.get("medication_id") is not None:
+                mid = int(lg["medication_id"])
+                if mid not in today_logs_by_med:
+                    today_logs_by_med[mid] = lg
+
+        latest_session = sessions[0] if sessions else None
+        latest_ctx = (latest_session or {}).get("context") or {}
+        pending_conf = latest_ctx.get("pending_confirmation") or {}
+        pending_med_id = pending_conf.get("medication_id")
+
+        incomplete_statuses = {"UNABLE_TO_COMPLETE", "SILENCE_TIMEOUT", "CANCELLED", "INCOMPLETE", "EXPIRED"}
+        incomplete_sessions: List[Dict[str, Any]] = []
+        last_success_at: Optional[str] = None
+        for sess in sessions:
+            sess_status = str(sess.get("status") or "")
+            sess_step = str(sess.get("current_step") or "")
+            sess_ctx = sess.get("context") or {}
+            turns = sess.get("turns") or []
+            if sess_status in incomplete_statuses or sess_step == "UNABLE_TO_COMPLETE":
+                incomplete_sessions.append({
+                    "session_id": sess["id"],
+                    "status": sess_status,
+                    "step": sess_step,
+                    "started_at": sess.get("started_at"),
+                    "ended_at": sess.get("ended_at"),
+                    "reason": sess_ctx.get("failure_reason") or sess_ctx.get("last_quality_issue") or sess_step,
+                })
+            if last_success_at is None:
+                for t in reversed(turns):
+                    if t.get("intent") in ("CONFIRM_TAKEN", "DENY_OR_SKIPPED", "UNCERTAIN_RESPONSE", "CORRECT_PREVIOUS"):
+                        last_success_at = t.get("timestamp") or sess.get("ended_at") or sess.get("started_at")
+                        break
+        for lg in logs:
+            if last_success_at is None and lg.get("status") in ("TAKEN_CONFIRMED", "SKIPPED_OR_PENDING"):
+                last_success_at = lg.get("timestamp")
+
+        counts = {k: 0 for k in ADHERENCE_STATE_LABELS}
+        buckets: Dict[str, List[Dict[str, Any]]] = {k: [] for k in ADHERENCE_STATE_LABELS}
+        followup_reasons: List[str] = []
+
+        for med in meds:
+            mid = int(med["id"])
+            lg = today_logs_by_med.get(mid)
+            has_pending = bool(
+                (pending_med_id is not None and int(pending_med_id) == mid)
+                or (latest_session and latest_session.get("status") == "ACTIVE" and latest_ctx.get("med_states", {}).get(str(mid)) == "PENDING_CONFIRMATION")
+            )
+            state_code = map_adherence_state((lg or {}).get("status"), has_pending_confirmation=has_pending)
+            # Surface failed/unable-to-complete session when medication is still not checked in
+            if state_code == "NOT_YET_CHECKED_IN" and latest_session:
+                l_status = str(latest_session.get("status") or "")
+                l_step = str(latest_session.get("current_step") or "")
+                target_mid = latest_ctx.get("unable_med_id") or latest_ctx.get("med_id")
+                if (l_status in ("UNABLE_TO_COMPLETE", "SILENCE_TIMEOUT") or l_step == "UNABLE_TO_COMPLETE") and (
+                    target_mid is None or int(target_mid) == mid
+                ):
+                    state_code = "UNABLE_TO_COMPLETE"
+
+            reason = ""
+            if lg:
+                if lg.get("notes"):
+                    reason = str(lg["notes"])
+                elif lg.get("acoustic_metrics_json"):
+                    try:
+                        am = json.loads(lg["acoustic_metrics_json"] or "{}")
+                        if isinstance(am, dict) and am.get("followup_reason"):
+                            reason = str(am["followup_reason"])
+                    except Exception:
+                        pass
+            if not reason and has_pending and pending_conf.get("reason"):
+                reason = str(pending_conf["reason"])
+            elif not reason and state_code == "UNABLE_TO_COMPLETE" and incomplete_sessions:
+                reason = str(incomplete_sessions[0].get("reason") or "Check-in could not be completed")
+
+            item = {
+                "medication_id": mid,
+                "name": f"{med['name']} {med.get('dosage', '')}".strip(),
+                "slot": med.get("slot"),
+                "scheduled_time": med.get("scheduled_time"),
+                "state": state_code,
+                "state_label": ADHERENCE_STATE_LABELS[state_code],
+                "reason": reason,
+                "tablets_remaining": med.get("tablets_remaining"),
+                "low_stock": bool(med.get("low_stock")),
+            }
+            counts[state_code] += 1
+            buckets[state_code].append(item)
+            if reason and state_code in ("PENDING_CONFIRMATION", "UNCERTAIN", "UNABLE_TO_COMPLETE", "REPORTED_NOT_TAKEN"):
+                tag = f"{item['name']} ({ADHERENCE_STATE_LABELS[state_code]}): {reason}"
+                if tag not in followup_reasons:
+                    followup_reasons.append(tag)
+
+        return {
+            "patient_id": patient_id,
+            "date": today,
+            "state_labels": ADHERENCE_STATE_LABELS,
+            "counts": counts,
+            "latest_checkin": {
+                "session_id": latest_session["id"] if latest_session else None,
+                "status": latest_session.get("status") if latest_session else "NONE",
+                "current_step": latest_session.get("current_step") if latest_session else None,
+                "language": latest_session.get("language") if latest_session else None,
+                "started_at": latest_session.get("started_at") if latest_session else None,
+                "ended_at": latest_session.get("ended_at") if latest_session else None,
+                "failure_reason": latest_ctx.get("failure_reason"),
+                "quality_issue": latest_ctx.get("last_quality_issue"),
+            },
+            "confirmed_items": buckets["CONFIRMED_TAKEN"],
+            "reported_not_taken_items": buckets["REPORTED_NOT_TAKEN"],
+            "uncertain_items": buckets["UNCERTAIN"],
+            "unresolved_confirmations": buckets["PENDING_CONFIRMATION"],
+            "unable_to_complete_items": buckets["UNABLE_TO_COMPLETE"],
+            "not_yet_checked_in_items": buckets["NOT_YET_CHECKED_IN"],
+            "followup_reasons": followup_reasons,
+            "last_successful_interaction_at": last_success_at,
+            "incomplete_or_failed_checkins": incomplete_sessions,
+            "non_diagnostic_disclaimer": (
+                "Caregiver follow-up statuses summarize logged voice/app check-ins and acoustic "
+                "quality signals only; they never estimate clinical risk or replace medical evaluation."
+            ),
+        }
+
 
 _default_db: Optional[DatabaseManager] = None
+_SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_LOCKS: Dict[str, threading.RLock] = {}
 
 
 def get_db(db_path: Optional[str] = None) -> DatabaseManager:

@@ -26,29 +26,30 @@ def evaluate_safety_tier(
     hesitation_flagged: bool = False,
 ) -> Dict[str, Any]:
     """
-    Evaluates care follow-up tier:
+    Evaluates care follow-up tier strictly from check-in behavior & explicit emergency transcripts:
     - Tier 0: Routine Confirmed
     - Tier 1: Gentle Clarification / Scheduled Follow-Up
-    - Tier 2: Caregiver Attention Suggested (missed check-ins or repeated unclear check-ins)
-    - Tier 3: Immediate Caregiver Escalation (explicit emergency request)
+    - Tier 2: Caregiver Attention Suggested (repeated missed or unresolved check-ins)
+    - Tier 3: Immediate Caregiver Escalation (explicit emergency request only)
+    Vocal characteristics (HNR / vitality / jitter / latency alone) NEVER trigger emergencies.
     """
     is_emergency = bool(explicit_emergency_flag or acute_trauma_flag)
     if is_emergency:
         tier_level = 3
         tier_name = "TIER 3: Immediate Caregiver Escalation"
         color_code = "#B91C1C"
-        system_response = "Immediate caregiver alert initiated with explicit emergency transcript/trigger."
+        system_response = "Immediate caregiver alert logged from explicit emergency transcript or button."
         family_escalation = (
-            "Notify primary caregiver and nearby care circle immediately. "
-            "Provide one-tap option to dial 108 directly (ambulance dispatch is NOT auto-confirmed)."
+            "Display caregiver escalation draft and 108 manual dial guidance. "
+            "SvaraPrana cannot directly dispatch emergency services."
         )
         requires_immediate_dispatch = True
-    elif missed_calls_count >= 2 or (vitality_composite is not None and vitality_composite < 55.0 and hnr_db is not None and hnr_db < 12.0):
+    elif missed_calls_count >= 2:
         tier_level = 2
         tier_name = "TIER 2: Caregiver Check-In Recommended"
         color_code = "#B45309"
-        system_response = "Multiple missed check-ins or poor audio clarity during check-in."
-        family_escalation = "Send caregiver check-in prompt via Care Circle / WhatsApp summary."
+        system_response = "Multiple missed or incomplete check-ins observed."
+        family_escalation = "Recommend caregiver follow-up in Care Circle summary."
         requires_immediate_dispatch = False
     elif hesitation_flagged or missed_calls_count == 1 or (latency_ms is not None and latency_ms > 1500.0):
         tier_level = 1
@@ -69,7 +70,7 @@ def evaluate_safety_tier(
         "tier_level": tier_level,
         "tier_name": tier_name,
         "color_code": color_code,
-        "vitality_score": vitality_composite,
+        "vitality_score": None,
         "system_response": system_response,
         "family_escalation": family_escalation,
         "requires_immediate_dispatch": requires_immediate_dispatch,
@@ -159,13 +160,15 @@ def dispatch_emergency_protocols(
             "channel": "CAREGIVER_ESCALATION_LOG",
             "recipient": caregiver_phone,
             "target": f"Primary Caregiver ({contact_details.get('primary_child_name', 'Caregiver')})",
-            "status": "LOGGED_FOR_IMMEDIATE_CONTACT" if is_simulation else "DISPATCH_REQUESTED",
+            "delivered_externally": False,
+            "status": "LOGGED_AWAITING_MANUAL_CONTACT",
         },
         {
             "channel": "NEIGHBOR_ALERT_DRAFT",
             "recipient": contact_details.get("neighbor_phone") or "Not configured",
             "target": f"Care Circle ({neighbor_name})",
             "message": f"SvaraPrana Urgent Check-In Request for {elder_name} at {address}.",
+            "delivered_externally": False,
             "status": "READY_TO_SEND_MANUALLY",
         },
         {
@@ -179,8 +182,8 @@ def dispatch_emergency_protocols(
             "ambulance_confirmed": False,
             "status": "SIMULATED_AMBULANCE_DISPATCH_ONLY",
             "disclaimer": (
-                "SIMULATED ONLY: No automated 108 ambulance API dispatch was placed. "
-                "Caregiver or caller must dial 108 directly for real medical emergencies."
+                "SIMULATED ONLY: SvaraPrana cannot directly dispatch emergency assistance. "
+                "Caregiver or caller must dial 108 or local emergency services directly."
             ),
         },
     ]
@@ -188,7 +191,8 @@ def dispatch_emergency_protocols(
     return {
         "incident_id": f"SVP-SOS-{int(time.time())}",
         "elder_name": elder_name,
-        "mode": "SIMULATED_EMERGENCY" if is_simulation else "CAREGIVER_ALERTED",
+        "mode": "SIMULATED_EMERGENCY" if is_simulation else "CAREGIVER_ALERT_LOGGED",
+        "caregiver_externally_contacted": False,
         "ambulance_confirmed": False,
         "ambulance_dispatch_mode": "SIMULATED_ONLY",
         "coordinates_available": has_real_gps,

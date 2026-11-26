@@ -157,7 +157,8 @@ NEGATION_PATTERNS = [
     r"\billai\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bedukkavillai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
     r"எடுக்கவில்லை", r"சாப்பிடவில்லை", r"போடவில்லை", r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
     r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bteesukoledu\b", r"\bmarchipoyanu\b",
-    r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను", r"लेदु", r"कादु",
+    r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను",
+    r"लेदु", r"लेद", r"लेएद", r"लेएदु", r"लेएदू", r"कादु", r"वेस्को\s*लेएदू?", r"वेसुकोलेदु", r"तीसुकोलेदु", r"इलला", r"तगूंदिल्ला",
 ]
 
 UNCERTAIN_PATTERNS = [
@@ -174,13 +175,13 @@ AFFIRMATIVE_PATTERNS = [
     r"\byes\b", r"\byeah\b", r"\byep\b", r"\btaken\b", r"\btook\b", r"\bhad\s+it\b",
     r"\bdone\b", r"\bconfirmed\b", r"\bpress\s*1\b", r"\bdtmf\s*1\b",
     r"\bhaan\b", r"\bha\b", r"\bji\b", r"\ble\s*li\b", r"\bkha\s*li\b", r"\bli\s*hai\b", r"\bli\s*thi\b",
-    r"हाँ", r"हां", r"ले\s*ली", r"खा\s*ली", r"हो\s*गया",
+    r"हाँ", r"हां", r"ले\s*ली", r"लेली", r"खा\s*ली", r"हो\s*गया",
     r"\bhaudu\b", r"\bhoudu\b", r"\btagonde\b", r"\btegedukonde\b", r"\btegondidini\b", r"\baytu\b",
-    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"तगोंडे", r"तगोंदे", r"आय्तु", r"आइत्तु",
+    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"आउदू", r"अवूदू", r"तगोंडे", r"तगोंदे", r"तगे", r"आय्तु", r"आइत्तु",
     r"\baam\b", r"\baama\b", r"\beduthuten\b", r"\bsaapten\b", r"\bsaapittachu\b", r"\bpotten\b",
     r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"சாப்பிட்டாச்சு", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
     r"\bavunu\b", r"\bveskunna\b", r"\bvesukunnanu\b", r"\bteesukunna\b", r"\bayindi\b",
-    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"वेस्कुन्ना",
+    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"अवनु", r"वेस्कुन्ना", r"वेस्कुननु", r"वेस्कून",
 ]
 
 ALL_MEDS_KEYWORDS = [
@@ -608,9 +609,12 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "session_expired": "{salutation}, this check-in timed out to keep your schedule accurate. Please start a fresh check-in.",
         "goodbye": "Thank you for checking in today, {salutation}. Take care.",
         "refill_noted": "Got it {salutation}. I have asked {caregiver} to approve a refill for your {med}.",
-        "emergency": "{salutation}, it sounds like you may need urgent help. Please dial 108 if this is an emergency. I have notified {caregiver}.",
+        "emergency": "{salutation}, if this is an emergency, please dial 108 directly. SvaraPrana cannot dispatch emergency services, and I have logged an urgent alert for {caregiver}.",
         "silence_retry": "{salutation}, I did not hear anything yet. Please let me know whenever you are ready if you took your {med}.",
-        "silence_followup": "I could not hear a reply right now, {salutation}. I will let {caregiver} know to check in with you.",
+        "silence_followup": "I could not hear a reply right now, {salutation}. I have marked this check-in as incomplete so {caregiver} can follow up gently later.",
+        "unable_to_complete": "{salutation}, I was unable to complete your voice check-in clearly right now. No tablet count was changed, and you can tap button 1 or 2 anytime or let {caregiver} help later.",
+        "cancelled": "Paused cleanly, {salutation}. Speak or tap anytime when you are ready.",
+        "audio_quality_retry": "{quality_msg} Please confirm if you took your {med}, or press 1 for taken or 2 for not yet.",
         "medical_guardrail": "I can only remind and record your scheduled doses, {salutation}. Please speak with your doctor, pharmacist, or {caregiver} before changing or making up a dose.",
     },
     "kn": {
@@ -627,9 +631,12 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "session_expired": "ಸಮಯ ಮೀರಿದ ಕಾರಣ ಈ ಚೆಕ್-ಇನ್ ಮುಗಿದಿದೆ {salutation}. ದಯವಿಟ್ಟು ಹೊಸ ಚೆಕ್-ಇನ್ ಪ್ರಾರಂಭಿಸಿ.",
         "goodbye": "ಮಾತನಾಡಿದಕ್ಕೆ ಧನ್ಯವಾದಗಳು {salutation}. ಆರೋಗ್ಯದಿಂದಿರಿ.",
         "refill_noted": "ಸರಿ {salutation}. ನಿಮ್ಮ {med} ತರಿಸಲು {caregiver} ಅವರ ಅನುಮೋದನೆಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ.",
-        "emergency": "{salutation}, ನಿಮಗೆ ತುರ್ತು ಸಹಾಯ ಬೇಕೆಂದು ಕೇಳಿಸಿತು. ತುರ್ತು ಇದ್ದರೆ ದಯವಿಟ್ಟು ನೂರಾ ಎಂಟಕ್ಕೆ ಕರೆ ಮಾಡಿ. {caregiver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
+        "emergency": "{salutation}, ಇದು ತುರ್ತು ಪರಿಸ್ಥಿತಿಯಾಗಿದ್ದರೆ ದಯವಿಟ್ಟು ನೇರವಾಗಿ ನೂರಾ ಎಂಟಕ್ಕೆ ಕರೆ ಮಾಡಿ. ಸ್ವರಪ್ರಾಣ ಆಂಬ್ಯುಲೆನ್ಸ್ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ; {caregiver} ಅವರಿಗೆ ತುರ್ತು ಎಚ್ಚರಿಕೆ ದಾಖಲಿಸಿದ್ದೇನೆ.",
         "silence_retry": "{salutation}, ಕೇಳಿಸುತ್ತಿದೆಯೇ? ಸಿದ್ಧವಾದಾಗ ನಿಮ್ಮ {med} ತಗೊಂಡ್ರಾ ಎಂದು ಹೇಳಿ.",
-        "silence_followup": "ಈಗ ಉತ್ತರ ಕೇಳಿಸಲಿಲ್ಲ {salutation}. {caregiver} ಅವರಿಗೆ ವಿಚಾರಿಸಲು ತಿಳಿಸುತ್ತೇನೆ.",
+        "silence_followup": "ಈಗ ಉತ್ತರ ಕೇಳಿಸಲಿಲ್ಲ {salutation}. ಈ ಚೆಕ್-ಇನ್ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ; {caregiver} ನಂತರ ವಿಚಾರಿಸುತ್ತಾರೆ.",
+        "unable_to_complete": "ಕ್ಷಮಿಸಿ {salutation}, ಈಗ ಧ್ವನಿ ಚೆಕ್-ಇನ್ ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮಾತ್ರೆ ಲೆಕ್ಕ ಬದಲಿಸಿಲ್ಲ; 1 ಅಥವಾ 2 ಒತ್ತಿ ಅಥವಾ ನಂತರ {caregiver} ಸಹಾಯ ಪಡೆಯಿರಿ.",
+        "cancelled": "ಸರಿ {salutation}, ಈಗ ನಿಲ್ಲಿಸಿದ್ದೇನೆ. ನೀವು ಸಿದ್ಧವಾದಾಗ ಮತ್ತೆ ಮಾತನಾಡಿ.",
+        "audio_quality_retry": "{quality_msg} ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ ಎಂದು ಖಚಿತಪಡಿಸಿ, ಅಥವಾ 1 ಅಥವಾ 2 ಒತ್ತಿ.",
         "medical_guardrail": "ನಾನು ಕೇವಲ ನಿಮ್ಮ ನಿಗದಿತ {med} ನೆನಪಿಸಲು ಮತ್ತು ದಾಖಲಿಸಲು ಮಾತ್ರ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ {salutation}. ಡೋಸ್ ಬದಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ವೈದ್ಯರು ಅಥವಾ {caregiver} ಅವರನ್ನು ಕೇಳಿ.",
     },
     "ta": {
@@ -646,9 +653,12 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "session_expired": "நேரம் முடிந்ததால் இந்தச் சரிபார்ப்பு நிறைவடைந்தது {salutation}. தயவுசெய்து புதிய சரிபார்ப்பைத் தொடங்கவும்.",
         "goodbye": "பேசினதற்கு நன்றி {salutation}. நலமுடன் இருங்கள்.",
         "refill_noted": "சரி {salutation}. உங்கள் {med} மீண்டும் வாங்க {caregiver} ஒப்புதலுக்கு அனுப்பியுள்ளேன்.",
-        "emergency": "{salutation}, உங்களுக்கு அவசர உதவி தேவைப்படலாம். அவசரமெனில் நூற்றி எட்டு அழைக்கவும். {caregiver} அவர்களுக்குத் தெரிவித்துள்ளேன்.",
+        "emergency": "{salutation}, இது அவசரநிலை என்றால் உடனே நூற்றி எட்டு அழைக்கவும். ஸ்வரபிராணா அவசர சேவையை அனுப்ப முடியாது; {caregiver} அவர்களுக்கு அவசர தகவல் பதிவு செய்யப்பட்டுள்ளது.",
         "silence_retry": "{salutation}, கேட்கிறதா? தயாராகும்போது உங்கள் {med} எடுத்துக்கொண்டீர்களா என்று சொல்லுங்கள்.",
-        "silence_followup": "இப்போது பதில் கேட்கவில்லை {salutation}. {caregiver} பிறகு மெதுவாக விசாரிப்பார்.",
+        "silence_followup": "இப்போது பதில் கேட்கவில்லை {salutation}. இந்தச் சரிபார்ப்பு முடிவடையவில்லை எனப் பதிவானது; {caregiver} பிறகு விசாரிப்பார்.",
+        "unable_to_complete": "மன்னிக்கவும் {salutation}, இப்போது குரல் சரிபார்ப்பை முடிக்க முடியவில்லை. மாத்திரை எண்ணிக்கை மாற்றப்படவில்லை; 1 அல்லது 2 அழுத்தலாம்.",
+        "cancelled": "சரி {salutation}, இப்போது நிறுத்திவிட்டேன். நீங்கள் தயாரானதும் மீண்டும் பேசலாம்.",
+        "audio_quality_retry": "{quality_msg} உங்கள் {med} எடுத்துக்கொண்டீர்களா என உறுதிப்படுத்தவும் அல்லது 1 அல்லது 2 அழுத்தவும்.",
         "medical_guardrail": "பரிந்துரைக்கப்பட்ட {med} நினைவூட்ட மட்டுமே என்னால் உதவ முடியும் {salutation}. அளவை மாற்றும் முன் மருத்துவர் அல்லது {caregiver} அவர்களிடம் கேளுங்கள்.",
     },
     "te": {
@@ -665,9 +675,12 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "session_expired": "సమయం ముగియడంతో ఈ చెక్-ఇన్ ముగిసింది {salutation}. దయచేసి కొత్త చెక్-ఇన్ ప్రారంభించండి.",
         "goodbye": "మాట్లాడినందుకు ధన్యవాదాలు {salutation}. జాగ్రత్తగా ఉండండి.",
         "refill_noted": "సరే {salutation}. మీ {med} మళ్ళీ తెప్పించడానికి {caregiver} అనుమతికి పంపాను.",
-        "emergency": "{salutation}, మీకు అత్యవసర సహాయం అవసరమనిపించింది. అత్యవసరమైతే నూట ఎనిమిది కి కాల్ చేయండి. {caregiver} గారికి తెలియజేశాను.",
+        "emergency": "{salutation}, ఇది అత్యవసర పరిస్థితి అయితే దయచేసి నేరుగా నూట ఎనిమిదికి కాల్ చేయండి. స్వరప్రాణ అత్యవసర వాహనాన్ని పంపలేదు; {caregiver} గారికి అత్యవసర హెచ్చరిక నమోదు చేశాము.",
         "silence_retry": "{salutation}, వినిపిస్తోందా? సిద్ధమైనప్పుడు మీ {med} వేసుకున్నారా చెప్పండి.",
-        "silence_followup": "ప్రస్తుతం సమాధానం రాలేదు {salutation}. {caregiver} తర్వాత మాట్లాడతారు.",
+        "silence_followup": "ప్రస్తుతం సమాధానం రాలేదు {salutation}. ఈ చెక్-ఇన్ పూర్తికాలేదని నమోదు చేశాము; {caregiver} తర్వాత మాట్లాడతారు.",
+        "unable_to_complete": "క్షమించండి {salutation}, ఇప్పుడు వాయిస్ చెక్-ఇన్ పూర్తి చేయలేకపోయాము. మాత్రల సంఖ్య మార్చలేదు; 1 లేదా 2 నొక్కవచ్చు.",
+        "cancelled": "సరే {salutation}, ఇప్పుడు ఆపివేశాను. మీరు సిద్ధంగా ఉన్నప్పుడు మళ్ళీ మాట్లాడండి.",
+        "audio_quality_retry": "{quality_msg} మీ {med} వేసుకున్నారా అని నిర్ధారించండి లేదా 1 లేదా 2 నొక్కండి.",
         "medical_guardrail": "సూచించిన {med} గుర్తుచేయడానికి మాత్రమే నేను సహాయపడగలను {salutation}. మోతాదు మార్చే ముందు దయచేసి వైద్యుడిని లేదా {caregiver} గారిని అడగండి.",
     },
     "hi": {
@@ -684,9 +697,12 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "session_expired": "समय समाप्त होने के कारण यह सत्र बंद हो गया है {salutation}। कृपया नया चेक-इन शुरू करें।",
         "goodbye": "बात करने के लिए धन्यवाद {salutation}। अपना ध्यान रखिए।",
         "refill_noted": "ठीक है {salutation}। मैंने {med} मँगवाने के लिए {caregiver} की मंज़ूरी का अनुरोध भेजा है।",
-        "emergency": "{salutation}, आपको तुरंत मदद की ज़रूरत हो सकती है। आपातकाल में कृपया एक सौ आठ पर कॉल करें। मैंने {caregiver} को बता दिया है।",
+        "emergency": "{salutation}, यदि यह आपात स्थिति है तो कृपया सीधे एक सौ आठ पर कॉल करें। स्वरप्राण एम्बुलेंस नहीं भेज सकता; मैंने {caregiver} के लिए तुरंत अलर्ट दर्ज कर दिया है।",
         "silence_retry": "{salutation}, क्या आप सुन पा रहे हैं? जब तैयार हों, बताएं कि आपने {med} ली है या नहीं।",
-        "silence_followup": "अभी जवाब नहीं मिला {salutation}। मैं {caregiver} को बाद में बात करने के लिए कह दूँगा।",
+        "silence_followup": "अभी जवाब नहीं मिला {salutation}। यह चेक-इन पूरा नहीं हो सका; मैं {caregiver} को बाद में बात करने के लिए कह दूँगा।",
+        "unable_to_complete": "माफ़ कीजिए {salutation}, अभी यह चेक-इन साफ़ पूरा नहीं हो सका। दवाई की गिनती नहीं बदली गई है; आप 1 या 2 दबा सकते हैं।",
+        "cancelled": "ठीक है {salutation}, अभी रोक दिया है। जब आप तैयार हों तब फिर से बोलें।",
+        "audio_quality_retry": "{quality_msg} कृपया पक्का बताएं कि आपने {med} ली है, या 1 या 2 दबाएं।",
         "medical_guardrail": "मैं केवल आपकी तय {med} की याद दिला सकता हूँ {salutation}। खुराक बदलने या छूटी गोली लेने से पहले कृपया डॉक्टर या {caregiver} से सलाह लें।",
     },
 }
@@ -934,6 +950,7 @@ class VoiceConversationEngine:
         slot: str = "daily",
         scheduled_time: str = "08:00 AM",
         variant_idx: int = 0,
+        quality_msg: str = "",
         **_: Any,
     ) -> str:
         lang_key = lang if lang in PROMPTS else "en"
@@ -955,6 +972,7 @@ class VoiceConversationEngine:
             anchor=spoken_anchor,
             slot=localized_slot,
             time=scheduled_time or "08:00 AM",
+            quality_msg=quality_msg or "",
         )
 
     def start_session(
@@ -1070,6 +1088,40 @@ class VoiceConversationEngine:
         override_language: Optional[str] = None,
         stt_info: Optional[Dict[str, Any]] = None,
         audio_sha256: Optional[str] = None,
+        audio_quality: Optional[Dict[str, Any]] = None,
+        request_id: Optional[str] = None,
+        cancelled: bool = False,
+    ) -> Dict[str, Any]:
+        with self.db.get_session_lock(session_id):
+            return self._process_turn_locked(
+                session_id=session_id,
+                transcript=transcript,
+                dtmf_digit=dtmf_digit,
+                response_latency_ms=response_latency_ms,
+                acoustic_summary=acoustic_summary,
+                hesitation_assessment=hesitation_assessment,
+                override_language=override_language,
+                stt_info=stt_info,
+                audio_sha256=audio_sha256,
+                audio_quality=audio_quality,
+                request_id=request_id,
+                cancelled=cancelled,
+            )
+
+    def _process_turn_locked(
+        self,
+        session_id: str,
+        transcript: Optional[str] = None,
+        dtmf_digit: Optional[str] = None,
+        response_latency_ms: Optional[float] = None,
+        acoustic_summary: Optional[Dict[str, Any]] = None,
+        hesitation_assessment: Optional[Dict[str, Any]] = None,
+        override_language: Optional[str] = None,
+        stt_info: Optional[Dict[str, Any]] = None,
+        audio_sha256: Optional[str] = None,
+        audio_quality: Optional[Dict[str, Any]] = None,
+        request_id: Optional[str] = None,
+        cancelled: bool = False,
     ) -> Dict[str, Any]:
         session = self.db.get_voice_session(session_id)
         if not session:
@@ -1098,6 +1150,46 @@ class VoiceConversationEngine:
         slot_label = ctx.get("active_slot") or (active_med["slot"] if active_med else "daily")
         sched_time = ctx.get("active_scheduled_time") or (active_med.get("scheduled_time", "08:00 AM") if active_med else "08:00 AM")
         anchor = ctx.get("routine_anchor") or (active_med.get("routine_anchor", "") if active_med else "")
+
+        # 0. Request-id deduplication + cancellation / barge-in handling
+        processed_ids: List[str] = list(ctx.get("processed_request_ids", []))
+        if request_id and request_id in processed_ids:
+            return {
+                "session": session,
+                "duplicate_request_ignored": True,
+                "nlu": {"intent": "DUPLICATE_IGNORED", "confidence": 1.0, "detected_language": reply_lang, "needs_clarification": False},
+                "assistant_reply": ctx.get("previous_assistant_reply") or self._render(reply_lang, "med_check", patient=patient, med=med_label, slot=slot_label),
+                "reply_language": reply_lang,
+                "bcp47": SUPPORTED_LANGUAGES.get(reply_lang, SUPPORTED_LANGUAGES["en"])["bcp47"],
+                "adherence_logged": [],
+                "escalation": None,
+                "refill_request": None,
+                "followup_action": "NONE",
+            }
+        if request_id:
+            processed_ids.append(request_id)
+            ctx["processed_request_ids"] = processed_ids[-20:]
+
+        if cancelled:
+            cancel_reply = self._render(reply_lang, "cancelled", patient=patient, med=med_label)
+            updated = self.db.update_voice_session(
+                session_id,
+                current_step="BARGE_IN_READY",
+                context=ctx,
+                language=reply_lang,
+            )
+            return {
+                "session": updated,
+                "cancelled": True,
+                "nlu": {"intent": "CANCELLED_BY_USER", "confidence": 1.0, "detected_language": reply_lang, "needs_clarification": False},
+                "assistant_reply": cancel_reply,
+                "reply_language": reply_lang,
+                "bcp47": SUPPORTED_LANGUAGES.get(reply_lang, SUPPORTED_LANGUAGES["en"])["bcp47"],
+                "adherence_logged": [],
+                "escalation": None,
+                "refill_request": None,
+                "followup_action": "NONE",
+            }
 
         # 1. Conversation expiration check invalidating stale pending confirmations (Task 7 & Task 12)
         now_epoch = time.time()
@@ -1156,16 +1248,59 @@ class VoiceConversationEngine:
         latency_sec = round(response_latency_ms / 1000.0, 2) if response_latency_ms is not None else None
         turn_idx = len(session.get("turns", []))
 
-        # 3. ASR confidence + phonetic cross-script safety gate (Task 11)
+        quality_issue = str((audio_quality or {}).get("primary_issue") or "OK")
+        quality_msg = str((audio_quality or {}).get("localized_message") or (audio_quality or {}).get("retry_reason") or "")
+        if quality_issue != "OK":
+            ctx["last_quality_issue"] = quality_issue
+        degraded_quality_codes = {
+            "LOW_VOLUME",
+            "EXCESSIVE_CLIPPING",
+            "EXCESSIVE_BACKGROUND_NOISE",
+            "TRUNCATED_SPEECH",
+            "TOO_LONG",
+        }
+        blocking_missing_speech = quality_issue in ("INSUFFICIENT_SPEECH_DURATION", "SILENCE", "EMPTY_AUDIO", "UNSUPPORTED_OR_CORRUPTED")
+        trusted_stt_med_override = bool(
+            stt_info
+            and stt_info.get("transcribed")
+            and float(stt_info.get("confidence", 0.0) or 0.0) >= 0.85
+            and nlu.get("matched_medications")
+            and quality_issue == "INSUFFICIENT_SPEECH_DURATION"
+        )
+        audio_unacceptable = bool(audio_quality and not audio_quality.get("acceptable_for_stt", True) and not trusted_stt_med_override)
+        audio_degraded = bool(audio_quality and (quality_issue in degraded_quality_codes or (blocking_missing_speech and not trusted_stt_med_override)))
+
+        # 3. ASR confidence + phonetic cross-script + audio-quality safety gate
         stt_low_confidence = False
+        quality_gated = False
+        phonetic_gated = False
+        confirm_step_ready = session["current_step"] in ("GENTLE_CLARIFICATION", "PENDING_CONFIRMATION")
         if stt_info and stt_info.get("transcribed") and not dtmf_digit:
             asr_conf = float(stt_info.get("confidence", 1.0) or 0.0)
             nlu["asr_confidence"] = round(asr_conf, 3)
-            if intent == "CONFIRM_TAKEN":
-                if asr_conf < 0.45 or (nlu.get("cross_script_phonetic") and asr_conf < 0.58):
+            if intent in ("CONFIRM_TAKEN", "MIXED_ADHERENCE"):
+                if asr_conf < 0.52 or (nlu.get("cross_script_phonetic") and asr_conf < 0.68):
                     stt_low_confidence = True
-                    nlu["needs_clarification"] = True
-                    nlu["confidence_gated"] = True
+                elif (transcript or "").strip() and len((transcript or "").split()) <= 1 and not nlu.get("matched_medications") and not confirm_step_ready:
+                    stt_low_confidence = True
+        if not dtmf_digit and intent in ("CONFIRM_TAKEN", "MIXED_ADHERENCE"):
+            if audio_unacceptable or audio_degraded:
+                quality_gated = True
+            if nlu.get("cross_script_phonetic") and not confirm_step_ready:
+                phonetic_gated = True
+
+        if stt_low_confidence or quality_gated or phonetic_gated:
+            nlu["needs_clarification"] = True
+            nlu["confidence_gated"] = True
+            nlu["safety_gate_reasons"] = [
+                r
+                for r, flag in (
+                    ("LOW_ASR_CONFIDENCE", stt_low_confidence),
+                    (f"AUDIO_{quality_issue}", quality_gated),
+                    ("CROSS_SCRIPT_PHONETIC_UNCONFIRMED", phonetic_gated),
+                )
+                if flag
+            ]
 
         user_turn = {
             "role": "user",
@@ -1175,6 +1310,7 @@ class VoiceConversationEngine:
             "detected_language": nlu["detected_language"],
             "reply_language": reply_lang,
             "response_latency_ms": response_latency_ms,
+            "quality_issue": quality_issue if quality_issue != "OK" else None,
         }
 
         next_step = session["current_step"]
@@ -1183,12 +1319,14 @@ class VoiceConversationEngine:
         escalation_record: Optional[Dict[str, Any]] = None
         refill_record: Optional[Dict[str, Any]] = None
         state_map = dict(ctx.get("confirmed_adherence_state") or {})
+        followup_action = "NONE"
 
         if intent == "EMERGENCY_SOS":
             assistant_reply = self._render(reply_lang, "emergency", patient=patient, caregiver=caregiver_name)
             next_step = "EMERGENCY_ESCALATED"
             next_status = "ESCALATED"
             ctx["pending_confirmation"] = None
+            followup_action = "URGENT_CAREGIVER_ALERT_LOGGED"
             escalation_record = self.db.record_escalation(
                 patient_id=patient["id"],
                 tier=3,
@@ -1198,8 +1336,8 @@ class VoiceConversationEngine:
                 location_source="REGISTERED_ADDRESS_ONLY" if patient.get("address") else "UNAVAILABLE",
                 latitude=None,
                 longitude=None,
-                caregiver_notified=True,
-                notes="Immediate caregiver escalation initiated from voice session.",
+                caregiver_notified=False,
+                notes="Urgent alert logged locally (no live SMS/call sent in offline mode); caregiver or elder must dial 108 directly.",
             )
 
         elif intent == "MEDICAL_ADVICE_REQUESTED":
@@ -1271,12 +1409,21 @@ class VoiceConversationEngine:
             retries = int(ctx.get("silence_retries", 0))
             if retries < 1:
                 ctx["silence_retries"] = retries + 1
-                assistant_reply = self._render(reply_lang, "silence_retry", patient=patient, med=med_label)
+                assistant_reply = (
+                    f"{quality_msg} " + self._render(reply_lang, "silence_retry", patient=patient, med=med_label)
+                    if quality_msg and quality_issue not in ("OK", "SILENCE")
+                    else self._render(reply_lang, "silence_retry", patient=patient, med=med_label)
+                )
                 next_step = "SILENCE_RETRY"
             else:
-                assistant_reply = self._render(reply_lang, "silence_followup", patient=patient, caregiver=caregiver_name)
-                next_step = "FOLLOWUP_SCHEDULED"
-                next_status = "ENDED"
+                ctx["silence_retries"] = retries + 1
+                ctx["pending_confirmation"] = None
+                ctx["failure_reason"] = quality_issue if quality_issue != "OK" else "No speech detected after retry"
+                ctx["unable_med_id"] = active_med["id"] if active_med else None
+                assistant_reply = self._render(reply_lang, "unable_to_complete", patient=patient, med=med_label, caregiver=caregiver_name)
+                next_step = "UNABLE_TO_COMPLETE"
+                next_status = "UNABLE_TO_COMPLETE"
+                followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
                 if active_med:
                     logged_records.append(
                         self.db.record_adherence(
@@ -1284,7 +1431,7 @@ class VoiceConversationEngine:
                             medication_id=active_med["id"],
                             slot_name=active_med["slot"],
                             medication_name=med_label,
-                            status="NO_RESPONSE_FOLLOWUP",
+                            status="UNABLE_TO_COMPLETE",
                             confirmation_method=session["mode"],
                             transcript="",
                             detected_language=nlu["detected_language"],
@@ -1292,9 +1439,10 @@ class VoiceConversationEngine:
                             latency_sec=latency_sec,
                             hesitation_flagged=False,
                             acoustic_metrics=acoustic_summary,
+                            notes=f"Unable to complete voice check-in ({ctx['failure_reason']}).",
                         )
                     )
-                    state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
+                    state_map[str(active_med["id"])] = "UNABLE_TO_COMPLETE"
 
         elif intent == "REPEAT_OR_CLARIFY":
             retries = int(ctx.get("clarify_retries", 0))
@@ -1307,33 +1455,79 @@ class VoiceConversationEngine:
                 assistant_reply = prev_q or self._render(reply_lang, "med_check", patient=patient, med=med_label, slot=slot_label)
                 next_step = "CLARIFICATION"
 
-        elif stt_low_confidence or intent == "UNCLEAR":
+        elif stt_low_confidence or quality_gated or phonetic_gated or intent == "UNCLEAR":
             attempts = int(ctx.get("clarification_attempts", 0)) + 1
             ctx["clarification_attempts"] = attempts
-            if attempts >= 2:
+            gate_reason = (
+                quality_issue if quality_gated
+                else ("Cross-script phonetic transcript needs confirmation" if phonetic_gated else "Low speech confidence / unclear reply")
+            )
+            followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
+            if attempts >= 3:
+                ctx["pending_confirmation"] = None
+                ctx["failure_reason"] = gate_reason
+                ctx["unable_med_id"] = active_med["id"] if active_med else None
+                assistant_reply = self._render(reply_lang, "unable_to_complete", patient=patient, med=med_label, caregiver=caregiver_name)
+                next_step = "UNABLE_TO_COMPLETE"
+                next_status = "UNABLE_TO_COMPLETE"
+                if active_med:
+                    logged_records.append(
+                        self.db.record_adherence(
+                            patient_id=patient["id"],
+                            medication_id=active_med["id"],
+                            slot_name=active_med["slot"],
+                            medication_name=med_label,
+                            status="UNABLE_TO_COMPLETE",
+                            confirmation_method=session["mode"],
+                            transcript="",
+                            detected_language=nlu["detected_language"],
+                            intent=intent,
+                            latency_sec=latency_sec,
+                            hesitation_flagged=False,
+                            acoustic_metrics=acoustic_summary,
+                            notes=f"Unable to complete after retries ({gate_reason}).",
+                        )
+                    )
+                    state_map[str(active_med["id"])] = "UNABLE_TO_COMPLETE"
+            elif attempts == 2:
                 assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
                 next_step = "MANUAL_FALLBACK_OFFERED"
-            elif stt_low_confidence:
-                assistant_reply = self._render(reply_lang, "low_conf_clarify", patient=patient, med=med_label)
+                if active_med:
+                    ctx["pending_confirmation"] = {
+                        "medication_id": active_med["id"],
+                        "medication_name": med_label,
+                        "slot": slot_label,
+                        "reason": gate_reason,
+                    }
+            elif stt_low_confidence or quality_gated or phonetic_gated:
+                if quality_gated and quality_msg:
+                    assistant_reply = self._render(reply_lang, "audio_quality_retry", patient=patient, med=med_label, quality_msg=quality_msg)
+                else:
+                    assistant_reply = self._render(reply_lang, "low_conf_clarify", patient=patient, med=med_label)
                 ctx["pending_confirmation"] = {
                     "medication_id": active_med["id"] if active_med else None,
                     "medication_name": med_label,
                     "slot": slot_label,
+                    "reason": gate_reason,
                 }
+                if active_med:
+                    state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
                 next_step = "PENDING_CONFIRMATION"
             else:
                 assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
                 next_step = "CLARIFICATION"
 
-        elif intent == "UNCERTAIN_RESPONSE" or (intent == "CONFIRM_TAKEN" and hesitant_acoustic and session["current_step"] not in ("GENTLE_CLARIFICATION", "PENDING_CONFIRMATION")):
+        elif intent == "UNCERTAIN_RESPONSE" or (intent == "CONFIRM_TAKEN" and hesitant_acoustic and not confirm_step_ready):
             assistant_reply = self._render(reply_lang, "clarify_hesitation", patient=patient, med=med_label, anchor=anchor)
             next_step = "PENDING_CONFIRMATION"
             ctx["pending_question"] = "CONFIRM_AMBIGUOUS_INTAKE"
+            followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
             if active_med:
                 ctx["pending_confirmation"] = {
                     "medication_id": active_med["id"],
                     "medication_name": med_label,
                     "slot": active_med["slot"],
+                    "reason": "Elder expressed uncertainty or hesitant response pause.",
                 }
                 logged_records.append(
                     self.db.record_adherence(
@@ -1349,6 +1543,7 @@ class VoiceConversationEngine:
                         latency_sec=latency_sec,
                         hesitation_flagged=True,
                         acoustic_metrics=acoustic_summary,
+                        notes="Uncertain or hesitant response; awaiting confirmation without stock deduction.",
                     )
                 )
                 state_map[str(active_med["id"])] = "UNCERTAIN"
@@ -1357,7 +1552,7 @@ class VoiceConversationEngine:
             targets = nlu["matched_medications"] or ([active_med] if active_med else [])
             for m in targets:
                 m_name = f"{m['name']} {m['dosage']}".strip()
-                status_val = "TAKEN_NEEDS_FOLLOWUP" if (hesitant_acoustic and session["current_step"] not in ("GENTLE_CLARIFICATION", "PENDING_CONFIRMATION")) else "TAKEN_CONFIRMED"
+                status_val = "TAKEN_NEEDS_FOLLOWUP" if (hesitant_acoustic and not confirm_step_ready) else "TAKEN_CONFIRMED"
                 logged_records.append(
                     self.db.record_adherence(
                         patient_id=patient["id"],
@@ -1478,6 +1673,7 @@ class VoiceConversationEngine:
             assistant_reply = self._render(reply_lang, "skipped", patient=patient, med=med_label, caregiver=caregiver_name, variant_idx=turn_idx)
             next_step = "REMINDER_SCHEDULED"
             next_status = "COMPLETED"
+            followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
 
         elif intent == "REFILL_REQUEST":
             targets = nlu["matched_medications"] or meds[:1]
@@ -1501,6 +1697,7 @@ class VoiceConversationEngine:
             assistant_reply = self._render(reply_lang, "refill_noted", patient=patient, med=med_label, caregiver=caregiver_name)
             next_step = "REFILL_PENDING_APPROVAL"
             next_status = "COMPLETED"
+            followup_action = "CAREGIVER_APPROVAL_NEEDED"
 
         else:
             assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
@@ -1530,4 +1727,5 @@ class VoiceConversationEngine:
             "adherence_logged": logged_records,
             "escalation": escalation_record,
             "refill_request": refill_record,
+            "followup_action": followup_action,
         }

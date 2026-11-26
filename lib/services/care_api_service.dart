@@ -123,6 +123,8 @@ class CareApiService {
     double? responseLatencyMs,
     String? language,
     double? asrConfidence,
+    String? requestId,
+    bool cancelled = false,
   }) =>
       _request('POST', '/api/voice/session/$sessionId/turn', body: {
         if (transcript != null) 'transcript': transcript,
@@ -132,6 +134,8 @@ class CareApiService {
         if (responseLatencyMs != null) 'response_latency_ms': responseLatencyMs,
         if (language != null) 'language': language,
         if (asrConfidence != null) 'asr_confidence': asrConfidence,
+        if (requestId != null) 'request_id': requestId,
+        if (cancelled) 'cancelled': true,
       });
 
   Future<Map<String, dynamic>> initiateTelephonyCall(String patientId, {String? phone, String? language}) =>
