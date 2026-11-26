@@ -711,7 +711,7 @@
           </div>
 
           <div class="btn-row" style="margin-top:10px;justify-content:space-between;">
-            <span id="ttsEngineBadge" class="badge">Checking Sarvam TTS…</span>
+            <span id="ttsEngineBadge" class="badge">Checking Offline Voice Engine…</span>
             <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;color:var(--ink-secondary);cursor:pointer;">
               <input id="autoListenToggle" type="checkbox" style="width:16px;height:16px;accent-color:var(--sage);">
               Auto-activate mic after bot finishes speaking
@@ -738,6 +738,7 @@
               <button id="btnStartVoiceSession" class="btn btn-primary" type="button">Start Check-In</button>
               <button id="btnListenMic" class="btn btn-secondary" type="button">Speak Now</button>
               <button id="btnStopVoice" class="btn btn-danger-outline" type="button" disabled>Stop / Barge-In</button>
+              <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled>Replay Prompt</button>
             </div>
           </div>
 
@@ -1021,6 +1022,7 @@
         recognition: null,
         isListening: false,
         isSpeaking: false,
+        isSubmittingTurn: false,
         speechSeq: 0,
         activeAudio: null,
         activeAudioUrl: null,
@@ -1028,11 +1030,18 @@
         voicesLoaded: false,
         audioContext: null,
         mediaStream: null,
+        mediaRecorder: null,
+        mediaChunks: [],
+        analyserNode: null,
+        vuRafId: null,
+        maxRecordTimer: null,
         scriptNode: null,
         gainNode: null,
         recordedChunks: [],
         sampleRate: 16000,
         lastPromptEndedAt: null,
+        lastSpokenText: '',
+        lastSpokenLang: 'kn',
         gps: { available: false, lat: null, lng: null, accuracy: null }
       };
 
@@ -1458,9 +1467,19 @@
           const lang = el('langSelect').value || 'kn';
           const spk = tts.supported_languages && tts.supported_languages[lang] ? tts.supported_languages[lang].speaker : tts.model;
           b.textContent = 'TTS: Sarvam ' + tts.model + ' (' + spk + ')';
+        } else if (tts && tts.ready) {
+          b.className = 'badge badge--sage';
+          b.textContent = 'Offline Voice: ' + (tts.model || 'VITS Rasa 13 + Kokoro-82M') + ' (5 Languages Ready)';
+        } else if (tts && tts.partial_ready) {
+          b.className = 'badge badge--caution';
+          const lang = el('langSelect').value || 'kn';
+          const ok = tts.languages_ready && tts.languages_ready[lang];
+          b.textContent = ok
+            ? 'Offline Voice Ready for ' + (LANG_BCP47[lang] || lang) + ' (Partial Cache)'
+            : 'Offline Voice Partial Cache (Run setup_models.py)';
         } else {
           b.className = 'badge badge--caution';
-          b.textContent = 'Voice Engine: Phase 1 Offline Interfaces Ready · Matching Native Voices Only (Paid APIs Disabled)';
+          b.textContent = 'Offline Voice Models Not Cached · Matching Native Voices Only';
         }
       }
 
@@ -1574,6 +1593,9 @@
       async function speakText(text, langCode) {
         if (!text) return;
         const lang = (langCode || el('langSelect').value || 'kn').toLowerCase();
+        state.lastSpokenText = text;
+        state.lastSpokenLang = lang;
+        if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
         const mySeq = ++state.speechSeq;
 
         // Prevent overlap & stop active microphone before emitting audio so mic cannot hear bot
@@ -1612,15 +1634,17 @@
             for (let i = 0; i < binStr.length; i += 1) {
               bytes[i] = binStr.charCodeAt(i);
             }
-            const blob = new Blob([bytes], { type: data.mime_type || 'audio/mpeg' });
+            const mime = data.mime_type || (data.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
+            const blob = new Blob([bytes], { type: mime });
             const url = URL.createObjectURL(blob);
             const audio = new Audio(url);
             state.activeAudio = audio;
             state.activeAudioUrl = url;
             state.isSpeaking = true;
+            const engineTag = data.provider === 'sarvam_bulbul' ? ('Sarvam ' + data.model) : data.model;
             el('ttsEngineBadge').className = 'badge badge--sage';
-            el('ttsEngineBadge').textContent = 'TTS: Sarvam ' + data.model + ' (' + data.speaker + ')';
-            el('speechSupportTag').textContent = 'Speaking (' + data.language_code + ' · ' + data.speaker + ')';
+            el('ttsEngineBadge').textContent = 'TTS: ' + engineTag + (data.speaker ? ' (' + data.speaker + ')' : '');
+            el('speechSupportTag').textContent = 'Speaking (' + data.language_code + ' · ' + (data.speaker || engineTag) + ')';
 
             audio.onended = () => handleSpeechEnded(mySeq);
             audio.onerror = () => {
@@ -1631,13 +1655,13 @@
             return;
           }
 
-          // Sarvam failed or unconfigured -> allow matching native regional voice ONLY (never English fallback)
+          // Offline model missing or unavailable -> allow matching native regional voice ONLY (never English fallback)
           const spokeNative = data.allow_native_fallback !== false && await speakNativeMatchingLocale(text, lang, mySeq);
           if (!spokeNative && mySeq === state.speechSeq) {
             state.isSpeaking = false;
             el('btnStopVoice').disabled = !state.isListening;
             el('speechSupportTag').textContent = 'Audio unavailable (' + (data.error_code || ('HTTP_' + res.status)) + ')';
-            const notice = data.localized_notice || data.detail || 'Offline voice synthesis activates in Phase 2; matching native voice unavailable.';
+            const notice = data.localized_notice || data.detail || 'Offline voice synthesis model unavailable; matching native voice unavailable.';
             showToast(notice, true);
           }
         } catch (err) {
@@ -1655,12 +1679,31 @@
 
       function stopAllAudioCaptureAndZeroBuffer() {
         state.isListening = false;
+        if (state.maxRecordTimer) {
+          clearTimeout(state.maxRecordTimer);
+          state.maxRecordTimer = null;
+        }
+        if (state.vuRafId) {
+          cancelAnimationFrame(state.vuRafId);
+          state.vuRafId = null;
+        }
         el('btnStopVoice').disabled = !state.isSpeaking;
-        el('btnListenMic').disabled = false;
+        el('btnListenMic').disabled = state.isSubmittingTurn;
+        el('btnListenMic').textContent = 'Speak Now';
         el('micLevelFill').style.width = '0%';
-        if (!state.isSpeaking) {
+        if (!state.isSpeaking && !state.isSubmittingTurn) {
           el('speechSupportTag').textContent = 'Mic idle';
         }
+
+        if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
+          try {
+            state.mediaRecorder.onstop = null;
+            state.mediaRecorder.stop();
+          } catch (_) { }
+        }
+        state.mediaRecorder = null;
+        state.mediaChunks = [];
+        state.analyserNode = null;
 
         if (state.recognition) {
           try { state.recognition.abort(); } catch (_) { }
@@ -1688,12 +1731,12 @@
         if (!state.recordedChunks.length) return [];
         let total = 0;
         state.recordedChunks.forEach((c) => { total += c.length; });
-        const capped = Math.min(total, 48000);
-        const merged = new Float32Array(capped);
+        const maxKeep = Math.min(total, (state.sampleRate || 16000) * 12);
+        const merged = new Float32Array(maxKeep);
         let offset = 0;
-        for (let i = 0; i < state.recordedChunks.length && offset < capped; i += 1) {
+        for (let i = 0; i < state.recordedChunks.length && offset < maxKeep; i += 1) {
           const chunk = state.recordedChunks[i];
-          const copyLen = Math.min(chunk.length, capped - offset);
+          const copyLen = Math.min(chunk.length, maxKeep - offset);
           merged.set(chunk.subarray(0, copyLen), offset);
           chunk.fill(0);
           offset += copyLen;
@@ -1702,6 +1745,19 @@
         const arr = Array.from(merged, (v) => Number(v.toFixed(5)));
         merged.fill(0);
         return arr;
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const res = typeof reader.result === 'string' ? reader.result : '';
+            const idx = res.indexOf(',');
+            resolve(idx >= 0 ? res.slice(idx + 1) : res);
+          };
+          reader.onerror = () => reject(reader.error || new Error('Failed to encode recorded audio'));
+          reader.readAsDataURL(blob);
+        });
       }
 
       async function startCheckInSession(viaTelephonyDemo) {
@@ -1739,31 +1795,42 @@
         }
       }
 
-      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples, asrConfidence }) {
+      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples, audioBase64, asrConfidence }) {
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast('Voice consent is disabled for this profile.', true);
           return;
         }
-        if (!state.sessionId) {
-          await startCheckInSession(false);
-          if (!state.sessionId) return;
-        }
-        const latencyMs = state.lastPromptEndedAt ? Math.min(25000, Math.max(150, Date.now() - state.lastPromptEndedAt)) : null;
-
-        if (transcript) {
-          state.conversation.push({ speaker: 'elder', text: transcript, meta: 'Spoken / Entered' });
-          renderConversation();
-        } else if (dtmfDigit) {
-          state.conversation.push({ speaker: 'elder', text: 'Keypad digit ' + dtmfDigit, meta: 'DTMF Fallback' });
-          renderConversation();
-        }
+        if (state.isSubmittingTurn) return;
+        state.isSubmittingTurn = true;
+        el('btnListenMic').disabled = true;
+        el('speechSupportTag').textContent = audioBase64 || (audioSamples && audioSamples.length)
+          ? 'Transcribing & Thinking…'
+          : 'Thinking…';
+        el('voiceStateText').textContent = audioBase64 || (audioSamples && audioSamples.length)
+          ? 'Recognizing speech locally via Faster-Whisper…'
+          : 'Evaluating response…';
 
         try {
+          if (!state.sessionId) {
+            await startCheckInSession(false);
+            if (!state.sessionId) return;
+          }
+          const latencyMs = state.lastPromptEndedAt ? Math.min(25000, Math.max(150, Date.now() - state.lastPromptEndedAt)) : null;
+
+          if (transcript) {
+            state.conversation.push({ speaker: 'elder', text: transcript, meta: 'Spoken / Entered' });
+            renderConversation();
+          } else if (dtmfDigit) {
+            state.conversation.push({ speaker: 'elder', text: 'Keypad digit ' + dtmfDigit, meta: 'DTMF Fallback' });
+            renderConversation();
+          }
+
           const body = {
             transcript: transcript || null,
             dtmf_digit: dtmfDigit || null,
             audio_samples: audioSamples && audioSamples.length ? audioSamples : null,
+            audio_base64: audioBase64 || null,
             sample_rate: state.sampleRate || 16000,
             response_latency_ms: latencyMs,
             language: el('langSelect').value || 'kn',
@@ -1774,6 +1841,22 @@
             body: JSON.stringify(body)
           });
 
+          if (!transcript && !dtmfDigit) {
+            const sttTx = res.stt_provider && res.stt_provider.transcript;
+            if (sttTx) {
+              const confPct = typeof res.stt_provider.confidence === 'number'
+                ? ' (' + Math.round(res.stt_provider.confidence * 100) + '% conf)'
+                : '';
+              state.conversation.push({
+                speaker: 'elder',
+                text: sttTx,
+                meta: 'Faster-Whisper STT' + confPct
+              });
+            } else if (res.stt_provider && res.stt_provider.error_code) {
+              showToast(res.stt_provider.error || 'Could not recognize speech cleanly. Please tap Speak Now to retry.', true);
+            }
+          }
+
           const intentTag = res.nlu ? res.nlu.intent : 'PROCESSED';
           state.conversation.push({
             speaker: 'assistant',
@@ -1781,6 +1864,7 @@
             meta: 'Intent: ' + intentTag
           });
           renderConversation();
+          el('voiceStateText').textContent = 'Active session #' + state.sessionId + ' · Intent: ' + intentTag;
           speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
 
           if (res.acoustic_summary) {
@@ -1793,112 +1877,147 @@
           }
           await loadOverview();
         } catch (err) {
+          el('speechSupportTag').textContent = 'Error — Tap Speak Now to retry';
           showToast('Voice turn failed: ' + err.message, true);
+        } finally {
+          state.isSubmittingTurn = false;
+          el('btnListenMic').disabled = false;
+        }
+      }
+
+      async function finishAndSubmitRecording() {
+        if (!state.isListening) return;
+        const recorder = state.mediaRecorder;
+        const recordedMime = recorder && recorder.mimeType ? recorder.mimeType : 'audio/webm';
+        const blobs = state.mediaChunks.slice();
+        const fallbackSamples = collectAndZeroAudioSamples();
+        const sr = state.sampleRate || 16000;
+
+        if (recorder && recorder.state !== 'inactive') {
+          await new Promise((resolve) => {
+            recorder.onstop = () => resolve();
+            recorder.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) blobs.push(ev.data);
+            };
+            try { recorder.stop(); } catch (_) { resolve(); }
+          });
+        }
+        stopAllAudioCaptureAndZeroBuffer();
+
+        if (blobs.length > 0) {
+          try {
+            const combined = new Blob(blobs, { type: recordedMime });
+            blobs.length = 0;
+            if (combined.size > 128) {
+              const b64 = await blobToBase64(combined);
+              await submitVoiceTurn({ audioBase64: b64, sampleRate: sr });
+              return;
+            }
+          } catch (encErr) {
+            showToast('Audio encode error: ' + encErr.message, true);
+          }
+        }
+        if (fallbackSamples.length > 0) {
+          await submitVoiceTurn({ audioSamples: fallbackSamples });
+        } else {
+          el('speechSupportTag').textContent = 'No audio captured — Retry';
+          showToast('No speech captured. Tap Speak Now and speak clearly.', true);
         }
       }
 
       async function startMicrophoneCapture() {
+        if (state.isSubmittingTurn) return;
+        if (state.isListening) {
+          await finishAndSubmitRecording();
+          return;
+        }
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast('Enable Voice Processing Consent before activating microphone.', true);
           return;
         }
 
-        // Barge-in & self-echo prevention: cancel any ongoing Sarvam or native TTS first
+        // Barge-in & echo guard: stop assistant speech before capturing microphone audio
         stopActiveSpeech();
         stopAllAudioCaptureAndZeroBuffer();
 
         if (!state.sessionId) {
           await startCheckInSession(false);
         }
-        // If startCheckInSession started speaking greeting, stop playback since user pressed Speak Now
         stopActiveSpeech();
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          el('speechSupportTag').textContent = 'Mic API unavailable';
+          showToast('Microphone capture unavailable in this browser; please type or use keypad fallback.', true);
+          return;
+        }
 
         state.isListening = true;
         state.recordedChunks = [];
+        state.mediaChunks = [];
         el('btnStopVoice').disabled = false;
-        el('btnListenMic').disabled = true;
+        el('btnListenMic').textContent = 'Finish & Send';
+        el('speechSupportTag').textContent = 'Recording (' + (LANG_BCP47[el('langSelect').value] || 'kn-IN') + ')';
+        el('voiceStateText').textContent = 'Listening cleanly… Speak now, then click Finish & Send.';
 
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          try {
-            state.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            if (Ctx) {
-              state.audioContext = new Ctx();
-              state.sampleRate = state.audioContext.sampleRate || 16000;
-              const src = state.audioContext.createMediaStreamSource(state.mediaStream);
+        try {
+          state.mediaStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          });
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) {
+            state.audioContext = new Ctx();
+            state.sampleRate = state.audioContext.sampleRate || 16000;
+            const src = state.audioContext.createMediaStreamSource(state.mediaStream);
+            const analyser = state.audioContext.createAnalyser();
+            analyser.fftSize = 512;
+            src.connect(analyser);
+            state.analyserNode = analyser;
+            const vuBuf = new Float32Array(analyser.fftSize);
+            const tickVu = () => {
+              if (!state.isListening || !state.analyserNode) return;
+              state.analyserNode.getFloatTimeDomainData(vuBuf);
+              let sumSq = 0;
+              for (let i = 0; i < vuBuf.length; i += 1) sumSq += vuBuf[i] * vuBuf[i];
+              const rms = Math.sqrt(sumSq / vuBuf.length);
+              el('micLevelFill').style.width = Math.min(100, Math.round(rms * 420)) + '%';
+              state.vuRafId = requestAnimationFrame(tickVu);
+            };
+            state.vuRafId = requestAnimationFrame(tickVu);
+
+            if (typeof MediaRecorder === 'undefined') {
               state.scriptNode = state.audioContext.createScriptProcessor(4096, 1, 1);
               state.gainNode = state.audioContext.createGain();
-              state.gainNode.gain.value = 0; // Mute mic monitor output to avoid speaker feedback loop
+              state.gainNode.gain.value = 0;
               state.scriptNode.onaudioprocess = (ev) => {
                 if (!state.isListening) return;
-                const input = ev.inputBuffer.getChannelData(0);
-                let sumSq = 0;
-                for (let i = 0; i < input.length; i += 1) sumSq += input[i] * input[i];
-                const rms = Math.sqrt(sumSq / input.length);
-                el('micLevelFill').style.width = Math.min(100, Math.round(rms * 420)) + '%';
-                state.recordedChunks.push(new Float32Array(input));
-                if (state.recordedChunks.length > 16) state.recordedChunks.shift().fill(0);
+                state.recordedChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+                if (state.recordedChunks.length > 64) state.recordedChunks.shift().fill(0);
               };
               src.connect(state.scriptNode);
               state.scriptNode.connect(state.gainNode);
               state.gainNode.connect(state.audioContext.destination);
             }
-          } catch (micErr) {
-            el('speechSupportTag').textContent = 'Mic blocked (' + micErr.name + ')';
-            showToast('Microphone permission denied or unavailable; use typed or keypad input.', true);
           }
-        }
 
-        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!SpeechRec) {
-          el('speechSupportTag').textContent = 'Recording PCM (no WebSpeech API)';
-          el('voiceStateText').textContent = 'Recording audio buffer for server STT/DSP. Press Stop when finished speaking, or type response below.';
-          return;
-        }
-
-        const lang = el('langSelect').value || 'kn';
-        const rec = new SpeechRec();
-        state.recognition = rec;
-        rec.lang = LANG_BCP47[lang] || 'en-IN';
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        el('speechSupportTag').textContent = 'Listening (' + rec.lang + ')';
-
-        rec.onresult = async (ev) => {
-          const item = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0] : null;
-          const transcript = item ? item.transcript : '';
-          const asrConf = item && typeof item.confidence === 'number' ? item.confidence : null;
-          const samples = collectAndZeroAudioSamples();
-          stopAllAudioCaptureAndZeroBuffer();
-          await submitVoiceTurn({ transcript: transcript, audioSamples: samples, asrConfidence: asrConf });
-        };
-
-        rec.onerror = async (ev) => {
-          const samples = collectAndZeroAudioSamples();
-          stopAllAudioCaptureAndZeroBuffer();
-          if (ev.error === 'no-speech') {
-            await submitVoiceTurn({ transcript: '', audioSamples: samples });
-          } else {
-            showToast('Speech recognition error (' + ev.error + '). You can speak again or use typed/keypad fallback.', true);
+          if (typeof MediaRecorder !== 'undefined') {
+            const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+            const mime = preferredTypes.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+            const mr = mime ? new MediaRecorder(state.mediaStream, { mimeType: mime }) : new MediaRecorder(state.mediaStream);
+            state.mediaRecorder = mr;
+            mr.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
+            };
+            mr.start(250);
           }
-        };
 
-        rec.onend = () => {
-          if (state.isListening) {
-            const samples = collectAndZeroAudioSamples();
-            stopAllAudioCaptureAndZeroBuffer();
-            if (samples.length > 0) {
-              submitVoiceTurn({ transcript: '', audioSamples: samples });
-            }
-          }
-        };
-
-        try {
-          rec.start();
-        } catch (err) {
+          state.maxRecordTimer = setTimeout(() => {
+            if (state.isListening) finishAndSubmitRecording();
+          }, 12000);
+        } catch (micErr) {
           stopAllAudioCaptureAndZeroBuffer();
-          showToast('Could not start speech recognizer: ' + err.message, true);
+          el('speechSupportTag').textContent = 'Mic blocked (' + micErr.name + ')';
+          showToast('Microphone permission denied or unavailable; use typed or keypad input.', true);
         }
       }
 
@@ -2039,13 +2158,17 @@
 
         el('btnStopVoice').addEventListener('click', async () => {
           stopActiveSpeech();
-          const samples = collectAndZeroAudioSamples();
-          const hadNoSpeechApi = !window.SpeechRecognition && !window.webkitSpeechRecognition;
-          stopAllAudioCaptureAndZeroBuffer();
-          if (hadNoSpeechApi && samples.length > 0) {
-            await submitVoiceTurn({ transcript: null, audioSamples: samples });
+          if (state.isListening) {
+            await finishAndSubmitRecording();
           }
         });
+        if (el('btnRetrySpeech')) {
+          el('btnRetrySpeech').addEventListener('click', () => {
+            if (state.lastSpokenText) {
+              speakText(state.lastSpokenText, state.lastSpokenLang || el('langSelect').value);
+            }
+          });
+        }
 
         el('voiceTurnForm').addEventListener('submit', async (e) => {
           e.preventDefault();

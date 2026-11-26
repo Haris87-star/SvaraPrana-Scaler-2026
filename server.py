@@ -50,6 +50,7 @@ from voice.intent_nlu import (
     get_localized_system_message,
     transcribe_audio_if_configured,
 )
+from voice.offline_tts import OfflineTTSError
 from voice.providers import get_voice_router
 from voice.sarvam_tts import TTSSynthesisError, get_tts_service
 
@@ -386,22 +387,23 @@ def get_system_health():
     gateway = get_telephony_gateway()
     caps = gateway.get_capabilities()
     router = get_voice_router()
-    tts_status = get_tts_service().get_status() if router.is_sarvam_explicitly_enabled() else router.get_tts_status()
+    sarvam_on = router.is_sarvam_explicitly_enabled()
+    tts_status = get_tts_service().get_status() if sarvam_on else router.get_tts_status()
     stt_status = router.get_stt_status()
-    stt_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    stt_configured = bool(stt_status.get("ready"))
     public_deploy = os.environ.get("SVARAPRANA_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes")
     auth_configured = bool(os.environ.get("SVARAPRANA_API_AUTH_TOKEN", "").strip())
     return {
         "status": "OPERATIONAL",
         "service": "SvaraPrana Voice-First Eldercare Backend",
         "event": "Scaler × Wispr Flow Hackathon 2026",
-        "version": "3.1.0-round2-phase1",
+        "version": "3.2.0-round2-phase2",
         "telephony": caps,
         "tts": tts_status,
         "stt": stt_status,
         "server_stt_configured": stt_configured,
         "secret_free_startup": True,
-        "paid_apis_enabled": False,
+        "paid_apis_enabled": bool(sarvam_on),
         "edge_tts_excluded": True,
         "supported_languages": list(SUPPORTED_LANGUAGES.keys()),
         "security_posture": {
@@ -447,23 +449,34 @@ def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
             )
 
     router = get_voice_router()
-    if not router.is_sarvam_explicitly_enabled():
-        return JSONResponse(
-            status_code=503,
-            content={
-                "status": "ERROR",
-                "error_code": "OFFLINE_TTS_PHASE_2_PENDING",
-                "detail": "Paid Sarvam AI is disabled in Round 2. Offline TTS (VITS Rasa 13 / Kokoro-82M) activates in Phase 2.",
-                "message": "Offline TTS activates in Phase 2. Using matching native voice only if available.",
-                "localized_notice": get_localized_system_message(req.language, "tts_unavailable"),
-                "allow_native_fallback": True,
-                "silent_english_fallback": False,
-                "sarvam_enabled": False,
-                "edge_tts_excluded": True,
-            },
-        )
-
     personalized = req.is_personalized if req.is_personalized is not None else bool(resolved_patient_id or req.session_id)
+
+    if not router.is_sarvam_explicitly_enabled():
+        try:
+            return router.tts_provider.synthesize(
+                text=req.text,
+                language=req.language,
+                pace=req.pace,
+                codec=req.codec,
+                is_personalized=personalized,
+            )
+        except OfflineTTSError as exc:
+            payload = exc.to_payload()
+            return JSONResponse(
+                status_code=exc.http_status,
+                content={
+                    "status": "ERROR",
+                    "error_code": payload["error_code"],
+                    "detail": payload["message"],
+                    "message": payload["message"],
+                    "localized_notice": payload["localized_notice"],
+                    "allow_native_fallback": payload["allow_native_fallback"],
+                    "silent_english_fallback": False,
+                    "sarvam_enabled": False,
+                    "edge_tts_excluded": True,
+                },
+            )
+
     try:
         return get_tts_service().synthesize(
             text=req.text,
@@ -951,7 +964,10 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                 raw_bytes = b""
                 if req.audio_base64:
                     import base64 as _b64
-                    raw_bytes = _b64.b64decode(req.audio_base64)
+                    b64_clean = req.audio_base64.strip()
+                    if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
+                        b64_clean = b64_clean.split(";base64,", 1)[1]
+                    raw_bytes = _b64.b64decode(b64_clean)
                 elif len(audio) > 0:
                     raw_bytes = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
                 if raw_bytes:
@@ -991,8 +1007,11 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    if req.asr_confidence is not None and isinstance(result.get("nlu"), dict):
-        result["nlu"]["asr_confidence"] = round(float(req.asr_confidence), 3)
+    if isinstance(result.get("nlu"), dict):
+        if req.asr_confidence is not None:
+            result["nlu"]["asr_confidence"] = round(float(req.asr_confidence), 3)
+        elif stt_info and stt_info.get("confidence") is not None:
+            result["nlu"]["asr_confidence"] = round(float(stt_info["confidence"]), 3)
     result["acoustic_summary"] = acoustic_summary
     result["hesitation_assessment"] = hesitation_assessment
     if stt_info:
@@ -1016,11 +1035,15 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
 
     transcript = clean_text(req.transcript, 1000) if req.transcript else ""
     stt_provider = "client_speech_api"
+    stt_res: Optional[Dict[str, Any]] = None
 
     if not transcript and req.audio_base64:
         import base64 as _b64
         try:
-            raw = _b64.b64decode(req.audio_base64, validate=True)
+            b64_clean = req.audio_base64.strip()
+            if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
+                b64_clean = b64_clean.split(";base64,", 1)[1]
+            raw = _b64.b64decode(b64_clean, validate=True)
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid base64 audio")
         stt_res = transcribe_audio_if_configured(raw, language=req.language, sample_rate=req.sample_rate)
@@ -1031,6 +1054,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
             return {
                 "status": "CLARIFICATION_NEEDED",
                 "stt_provider": stt_provider,
+                "stt_details": stt_res,
                 "reason": stt_res.get("note") or stt_res.get("error") or "Unable to transcribe audio",
                 "transcript": "",
                 "intent": "SILENCE_OR_EMPTY",
@@ -1043,9 +1067,12 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
         medications=meds,
         dtmf_digit=req.dtmf_digit,
     )
+    if stt_res and stt_res.get("confidence") is not None:
+        nlu["asr_confidence"] = round(float(stt_res["confidence"]), 3)
     return {
         "status": "CLARIFICATION_NEEDED" if nlu["needs_clarification"] else "PROCESSED",
         "stt_provider": stt_provider,
+        "stt_details": stt_res,
         "language": req.language,
         "transcript": transcript,
         "nlu": nlu,

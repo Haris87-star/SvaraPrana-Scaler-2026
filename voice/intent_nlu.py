@@ -98,15 +98,15 @@ NEGATION_PATTERNS = [
     # Hindi / Hinglish
     r"\bnahi\b", r"\bnahin\b", r"\bna\b", r"\bmat\b", r"\bbhool\b", r"\bbaad\s*mein\b",
     r"नहीं", r"नही", r"भूल", r"बाकी\s*है",
-    # Kannada
+    # Kannada (native + Roman + Whisper Devanagari phonetics)
     r"\billa\b", r"\bbeda\b", r"\btegollilla\b", r"\bmaretubitte\b", r"\bmaretu\b",
-    r"ಇಲ್ಲ", r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ",
-    # Tamil
+    r"ಇಲ್ಲ", r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ", r"इल्ल", r"तगोंडिल्ल", r"बेडा",
+    # Tamil (native + Roman + Whisper Devanagari phonetics)
     r"\billai\b", r"\billa\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
-    r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து",
-    # Telugu
+    r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
+    # Telugu (native + Roman + Whisper Devanagari phonetics)
     r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bmarchipoyanu\b",
-    r"లేదు", r"వేసుకోలేదు", r"మర్చిపోయాను",
+    r"లేదు", r"వేసుకోలేదు", r"మర్చిపోయాను", r"लेदु", r"कादु",
 ]
 
 UNCERTAIN_PATTERNS = [
@@ -124,15 +124,15 @@ AFFIRMATIVE_PATTERNS = [
     # Hindi / Hinglish
     r"\bhaan\b", r"\bha\b", r"\bji\b", r"\ble\s*li\b", r"\bkha\s*li\b", r"\bli\s*hai\b", r"\bli\s*thi\b",
     r"हाँ", r"हां", r"ले\s*ली", r"खा\s*ली", r"हो\s*गया",
-    # Kannada
+    # Kannada (native + Roman + Whisper Devanagari phonetics)
     r"\bhaudu\b", r"\bhoudu\b", r"\btagonde\b", r"\btegedukonde\b", r"\btegondidini\b", r"\baytu\b",
-    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು",
-    # Tamil
+    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"तगोंडे", r"तगोंदे", r"आय्तु", r"आइत्तु",
+    # Tamil (native + Roman + Whisper Devanagari phonetics)
     r"\baam\b", r"\baama\b", r"\beduthuten\b", r"\bsaapten\b", r"\bsaapittachu\b", r"\bpotten\b",
-    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"போட்டேன்",
-    # Telugu
+    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
+    # Telugu (native + Roman + Whisper Devanagari phonetics)
     r"\bavunu\b", r"\bveskunna\b", r"\bvesukunnanu\b", r"\bteesukunna\b", r"\bayindi\b",
-    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది",
+    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"वेस्कुन्ना",
 ]
 
 ALL_MEDS_KEYWORDS = [
@@ -451,58 +451,13 @@ def transcribe_audio_if_configured(
     sample_rate: int = 16000,
 ) -> Dict[str, Any]:
     """
-    Attempts genuine server-side speech transcription ONLY if OPENAI_API_KEY is configured.
-    Never fabricates a transcript when no STT provider is configured.
+    Runs local offline Faster-Whisper speech recognition cleanly without paid APIs.
+    Never fabricates transcripts or confidence scores on silence or uncached models.
     """
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if not api_key:
-        return {
-            "transcribed": False,
-            "provider": "phase1_offline_placeholder",
-            "transcript": None,
-            "note": "Offline STT (Faster-Whisper Small) activates in Phase 2. Phase 1 never simulates transcripts.",
-        }
+    from voice.providers import get_voice_router
 
-    # Wrap raw PCM into WAV in-memory if not already RIFF WAV
-    wav_bytes = audio_bytes
-    if not audio_bytes[:4] == b"RIFF":
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2)
-            wf.setframerate(sample_rate)
-            wf.writeframes(audio_bytes)
-        wav_bytes = buf.getvalue()
-
-    lang_hint = language if language in SUPPORTED_LANGUAGES else "en"
-    try:
-        with httpx.Client(timeout=15.0) as client:
-            resp = client.post(
-                "https://api.openai.com/v1/audio/transcriptions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                data={"model": "whisper-1", "language": lang_hint},
-                files={"file": ("speech.wav", wav_bytes, "audio/wav")},
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                return {
-                    "transcribed": True,
-                    "provider": "openai_whisper_1",
-                    "transcript": (data.get("text") or "").strip(),
-                }
-            return {
-                "transcribed": False,
-                "provider": "openai_whisper_1",
-                "transcript": None,
-                "error": f"STT HTTP {resp.status_code}",
-            }
-    except Exception as exc:
-        return {
-            "transcribed": False,
-            "provider": "openai_whisper_1",
-            "transcript": None,
-            "error": str(exc),
-        }
+    router = get_voice_router()
+    return router.stt_provider.transcribe(audio_bytes, language=language, sample_rate=sample_rate)
 
 
 # Multilingual natural spoken prompts & clarifications (pure regional phrasing, elder-friendly pace)

@@ -333,7 +333,7 @@ def test_consent_gating_validation_and_dpdp_deletion(client: TestClient):
     assert logs_after == []
 
 
-def test_sarvam_tts_all_languages_cache_policy_and_failures(client: TestClient, monkeypatch):
+def test_sarvam_tts_all_languages_cache_policy_and_failures(client: TestClient, monkeypatch, tmp_path):
     import types
     import voice.sarvam_tts as tts_mod
     from voice.sarvam_tts import ApiError
@@ -341,20 +341,23 @@ def test_sarvam_tts_all_languages_cache_policy_and_failures(client: TestClient, 
     monkeypatch.setattr(tts_mod, "load_dotenv", lambda *args, **kwargs: False)
     tts_mod._default_tts_service = None
 
-    # 0. By default in Round 2 Phase 1, Sarvam is disabled & Edge TTS excluded
+    # 0. By default in Round 2 Phase 2, Sarvam is disabled & Edge TTS excluded
     default_status = client.get("/api/tts/status")
     assert default_status.status_code == 200
     assert default_status.json()["sarvam_enabled"] is False
     assert default_status.json()["edge_tts_excluded"] is True
     assert default_status.json()["paid_apis_enabled"] is False
 
+    # Empty uncached model directory must fail gracefully with 503 & matching native fallback only (no downloads)
+    monkeypatch.setenv("SVARAPRANA_MODEL_CACHE_DIR", str(tmp_path / "empty_cache"))
     default_synth = client.post(
         "/api/tts/synthesize",
         json={"text": "ನಮಸ್ಕಾರ ಅಮ್ಮ", "language": "kn", "patient_id": "amma_savithri"},
     )
     assert default_synth.status_code == 503
-    assert default_synth.json()["error_code"] == "OFFLINE_TTS_PHASE_2_PENDING"
+    assert default_synth.json()["error_code"] == "OFFLINE_TTS_MODEL_NOT_CACHED"
     assert default_synth.json()["silent_english_fallback"] is False
+    assert default_synth.json()["allow_native_fallback"] is True
 
     # Enable optional Sarvam path explicitly for regression verification only
     monkeypatch.setenv("SVARAPRANA_SARVAM_ENABLED", "true")
@@ -796,3 +799,185 @@ def test_phase1_voice_interfaces_guardrails_security_and_docker_config(client: T
         di = f.read()
     for excluded in ("*.apk", "download", "flutter", "build", ".venv", ".git"):
         assert excluded in di
+
+
+def test_phase2_local_tts_all_five_languages_privacy_and_validation(client: TestClient, monkeypatch, tmp_path):
+    from voice.model_registry import inspect_all_models
+
+    # Start clean uncached state verification (must never auto-download)
+    empty_cache = tmp_path / "no_models"
+    monkeypatch.setenv("SVARAPRANA_MODEL_CACHE_DIR", str(empty_cache))
+    health_uncached = client.get("/api/system/health").json()
+    assert health_uncached["tts"]["ready"] is False
+    assert health_uncached["stt"]["ready"] is False
+    assert health_uncached["secret_free_startup"] is True
+
+    # Switch back to real workspace model_cache for genuine 5-language verification
+    monkeypatch.delenv("SVARAPRANA_MODEL_CACHE_DIR", raising=False)
+    inv = inspect_all_models()
+    if not inv["tts"]["all_languages_ready"]:
+        pytest.skip("model_cache weights not present on this host")
+
+    samples = {
+        "kn": ("ai4bharat/vits_rasa_13", "kn-IN", "ನಮಸ್ಕಾರ ಅಮ್ಮ, ನೀವು 500 mg ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?"),
+        "ta": ("ai4bharat/vits_rasa_13", "ta-IN", "வணக்கம் அம்மா, இன்று காலை 500 mg மாத்திரை சாப்பிட்டீர்களா?"),
+        "te": ("ai4bharat/vits_rasa_13", "te-IN", "నమస్కారం అమ్మ, మీరు 500 mg మాత్ర వేసుకున్నారా?"),
+        "hi": ("hexgrad/Kokoro-82M", "hi-IN", "नमस्ते अम्मा, क्या आपने आज सुबह की 500 mg दवाई ली है?"),
+        "en": ("hexgrad/Kokoro-82M", "en-IN", "Good morning Amma, did you take your 500 mg tablet at 08:00 AM?"),
+    }
+    for lang, (expected_model, expected_bcp47, text) in samples.items():
+        r = client.post(
+            "/api/tts/synthesize",
+            json={"text": text, "language": lang, "patient_id": "amma_savithri", "codec": "mp3", "is_personalized": True},
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["provider"] == "local_offline_tts"
+        assert body["model"] == expected_model
+        assert body["language"] == lang
+        assert body["language_code"] == expected_bcp47
+        assert body["silent_english_fallback"] is False
+        assert body["cached"] is False
+        assert body["audio_bytes"] >= 1024
+        audio_bytes = base64.b64decode(body["audio_base64"])
+        assert len(audio_bytes) == body["audio_bytes"]
+
+    # Personalized repeat stays uncached in RAM
+    r_pers2 = client.post(
+        "/api/tts/synthesize",
+        json={"text": samples["en"][2], "language": "en", "patient_id": "amma_savithri", "is_personalized": True},
+    )
+    assert r_pers2.status_code == 200
+    assert r_pers2.json()["cached"] is False
+
+    # Non-personalized generic phrase caches in volatile RAM on 2nd call
+    r_gen1 = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.", "language": "kn", "is_personalized": False},
+    )
+    r_gen2 = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.", "language": "kn", "is_personalized": False},
+    )
+    assert r_gen1.status_code == 200 and r_gen2.status_code == 200
+    assert r_gen1.json()["cached"] is False
+    assert r_gen2.json()["cached"] is True
+
+    # Empty text rejected cleanly
+    empty_res = client.post(
+        "/api/tts/synthesize",
+        json={"text": "   ", "language": "hi", "patient_id": "amma_savithri"},
+    )
+    assert empty_res.status_code == 400
+
+
+def test_phase2_audio_decoding_silence_guard_and_end_to_end_stt_nlu(client: TestClient, monkeypatch, tmp_path):
+    import io
+    import av
+    from voice.model_registry import inspect_all_models
+    from dsp.acoustic_features import decode_audio_bytes
+
+    # 1. Over-30s audio payload rejected cleanly with 400
+    long_wav_buf = io.BytesIO()
+    with wave.open(long_wav_buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(8000)
+        wf.writeframes(b"\x00\x00" * (8000 * 32))
+    start = client.post("/api/voice/session/start", json={"patient_id": "appa_ramaswamy", "language": "en"})
+    assert start.status_code == 200
+    sess_id = start.json()["session_id"]
+
+    over_limit = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"audio_base64": base64.b64encode(long_wav_buf.getvalue()).decode("ascii"), "sample_rate": 8000},
+    )
+    assert over_limit.status_code == 400
+
+    # 2. Pure digital silence MUST return SILENCE_DETECTED and NEVER log medication taken
+    silence_buf = io.BytesIO()
+    with wave.open(silence_buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 16000)
+    silence_res = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"audio_base64": base64.b64encode(silence_buf.getvalue()).decode("ascii"), "sample_rate": 16000},
+    )
+    assert silence_res.status_code == 200
+    s_body = silence_res.json()
+    assert s_body["nlu"]["intent"] == "SILENCE_OR_EMPTY"
+    assert s_body["adherence_logged"] == []
+    assert s_body["stt_provider"]["transcribed"] is False
+    assert s_body["stt_provider"]["error_code"] == "SILENCE_DETECTED"
+
+    # 3. Uncached STT fails gracefully without fabricating transcript
+    monkeypatch.setenv("SVARAPRANA_MODEL_CACHE_DIR", str(tmp_path / "empty_stt"))
+    wav_b64 = _make_wav_base64(freq_hz=175.0, duration_sec=0.8, sample_rate=16000)
+    uncached_stt = client.post(
+        "/api/stt/transcribe",
+        json={"patient_id": "appa_ramaswamy", "audio_base64": wav_b64, "language": "en"},
+    )
+    assert uncached_stt.status_code == 200
+    assert uncached_stt.json()["intent"] == "SILENCE_OR_EMPTY"
+    assert uncached_stt.json()["stt_details"]["error_code"] == "STT_MODEL_NOT_CACHED"
+    monkeypatch.delenv("SVARAPRANA_MODEL_CACHE_DIR", raising=False)
+
+    inv = inspect_all_models()
+    if not (inv["stt"]["cached"] and inv["tts"]["all_languages_ready"]):
+        pytest.skip("Offline STT/TTS models not cached on host")
+
+    # 4. Real end-to-end TTS -> compressed Ogg/Opus -> PyAV decode -> Faster-Whisper STT -> NLU -> SQLite adherence
+    before_ov = client.get("/api/patients/appa_ramaswamy/overview").json()
+    before_stock = next(m for m in before_ov["medications"] if "amlodipine" in m["name"].lower())["tablets_remaining"]
+
+    tts_aff = client.post(
+        "/api/tts/synthesize",
+        json={
+            "text": "Yes, I took my morning Amlodipine tablet today.",
+            "language": "en",
+            "patient_id": "appa_ramaswamy",
+            "codec": "wav",
+            "is_personalized": True,
+        },
+    )
+    assert tts_aff.status_code == 200
+    wav_raw = base64.b64decode(tts_aff.json()["audio_base64"])
+    pcm_f32, sr = decode_audio_bytes(wav_raw)
+    ogg_buf = io.BytesIO()
+    with av.open(ogg_buf, mode="w", format="ogg") as container:
+        stream = container.add_stream("libopus", rate=48000)
+        stream.layout = "mono"
+        resamp = av.AudioResampler(format="s16", layout="mono", rate=48000)
+        pcm_i16 = (np.clip(pcm_f32, -1.0, 1.0) * 32767.0).astype(np.int16).reshape(1, -1)
+        frame = av.AudioFrame.from_ndarray(pcm_i16, format="s16", layout="mono")
+        frame.sample_rate = sr
+        for rf in resamp.resample(frame):
+            for pkt in stream.encode(rf):
+                container.mux(pkt)
+        for rf in resamp.resample(None):
+            for pkt in stream.encode(rf):
+                container.mux(pkt)
+        for pkt in stream.encode(None):
+            container.mux(pkt)
+
+    ogg_b64 = base64.b64encode(ogg_buf.getvalue()).decode("ascii")
+    turn_res = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"audio_base64": ogg_b64, "sample_rate": 48000, "response_latency_ms": 520.0},
+    )
+    assert turn_res.status_code == 200
+    t_body = turn_res.json()
+    assert t_body["stt_provider"]["transcribed"] is True
+    assert t_body["stt_provider"]["provider"] == "faster_whisper"
+    assert t_body["stt_provider"]["confidence"] > 0.2
+    assert "amlodipine" in t_body["stt_provider"]["transcript"].lower() or "took" in t_body["stt_provider"]["transcript"].lower()
+    assert t_body["nlu"]["intent"] == "CONFIRM_TAKEN"
+    assert t_body["adherence_logged"]
+    assert all(row["status"] == "TAKEN_CONFIRMED" for row in t_body["adherence_logged"])
+
+    after_ov = client.get("/api/patients/appa_ramaswamy/overview").json()
+    after_med = next(m for m in after_ov["medications"] if "amlodipine" in m["name"].lower())
+    assert after_med["taken_today"] is True
+    assert after_med["tablets_remaining"] == max(0, before_stock - 1)

@@ -88,7 +88,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   String _activePatientId = 'amma_savithri';
   String _selectedLang = 'kn';
   String _caregiverLang = 'en';
-  String _ttsEngineLabel = 'Voice: Sarvam Bulbul (checking status...)';
+  String _ttsEngineLabel = 'Voice: Offline Engine (checking status...)';
   int _speechSeq = 0;
   bool _autoListenAfterSpeech = false;
 
@@ -332,7 +332,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     if (sarvamActive) {
       return 'Voice: Sarvam Bulbul ($model)';
     }
-    return 'Voice: Offline Phase 1 Ready · Matching Native Only';
+    if (tts['ready'] == true) {
+      return 'Voice: Offline $model (5 Languages Ready)';
+    }
+    return 'Voice: Local Offline Engine · Matching Native Only';
   }
 
   String _caregiverHintText(String caregiverLang, String elderLang) {
@@ -476,14 +479,16 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
 
       final codec = (res['codec'] ?? 'mp3').toString();
       final mimeType = (res['mime_type'] ?? 'audio/mpeg').toString();
-      final model = (res['model'] ?? 'bulbul:v4-flash').toString();
+      final provider = (res['provider'] ?? 'local_offline_tts').toString();
+      final model = (res['model'] ?? 'VITS Rasa 13 + Kokoro-82M').toString();
       final speaker = (res['speaker'] ?? '').toString();
+      final engineTag = provider == 'sarvam_bulbul' ? 'Sarvam $model' : model;
 
       setState(() {
         _ttsEngineLabel =
-            'Voice: Sarvam $model${speaker.isNotEmpty ? ' ($speaker)' : ''}';
+            'Voice: $engineTag${speaker.isNotEmpty ? ' ($speaker)' : ''}';
         _voiceStatusNote =
-            'Speaking ${_languages[lang] ?? lang} via Sarvam Bulbul...';
+            'Speaking ${_languages[lang] ?? lang} via $engineTag...';
       });
 
       final playRes = await NativeBridge.playBase64Audio(
@@ -493,7 +498,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         onDone:
             () => _onTtsPlaybackCompleted(
               seq,
-              'Spoke ${_languages[lang] ?? lang} via Sarvam $model. Ready for reply.',
+              'Spoke ${_languages[lang] ?? lang} via $engineTag. Ready for reply.',
             ),
         onError: () async {
           if (!mounted || seq != _speechSeq) return;

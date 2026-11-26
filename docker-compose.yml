@@ -10,7 +10,9 @@ services:
       PORT: 8000
       SVARAPRANA_DB_PATH: /app/data/svarapraana.db
       SVARAPRANA_MODEL_CACHE_DIR: /app/model_cache
-      SVARAPRANA_TTS_PROVIDER: offline_phase1
+      SVARAPRANA_TTS_PROVIDER: local_offline
+      SVARAPRANA_WHISPER_MODEL: ${SVARAPRANA_WHISPER_MODEL:-small}
+      SVARAPRANA_KOKORO_VARIANT: ${SVARAPRANA_KOKORO_VARIANT:-quantized}
       SVARAPRANA_SARVAM_ENABLED: "false"
       SVARAPRANA_PUBLIC_DEPLOY: ${SVARAPRANA_PUBLIC_DEPLOY:-false}
       SVARAPRANA_API_AUTH_TOKEN: ${SVARAPRANA_API_AUTH_TOKEN:-}
@@ -18,7 +20,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./model_cache:/app/model_cache
-    mem_limit: 1536m
+    mem_limit: 2048m
     cpus: 2.0
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/system/health', timeout=3)"]

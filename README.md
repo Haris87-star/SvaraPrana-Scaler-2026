@@ -3,41 +3,38 @@
 **Multilingual Voice-First Medication Adherence & Caregiver Coordination Assistant**  
 Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by **Harish Hari**.
 
-> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phase 1)** into a CPU-compatible Dockerized companion with persistent SQLite storage, 5-language support (**Kannada, Tamil, Telugu, Hindi, English**), explicit confirmation safety invariants, zero paid API expenditure, and modular offline speech interfaces.
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phase 1 & Phase 2)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), explicit confirmation safety invariants, and zero paid API expenditure.
 
 ---
 
 ## Language Scope (Five Languages Only)
 
-- **Kannada (`kn` / `kn-IN`)**
-- **Tamil (`ta` / `ta-IN`)**
-- **Telugu (`te` / `te-IN`)**
-- **Hindi (`hi` / `hi-IN`)**
-- **English (`en` / `en-IN`)**
+- **Kannada (`kn` / `kn-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `KAN_F sid=8`)
+- **Tamil (`ta` / `ta-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `TAM_F sid=18`)
+- **Telugu (`te` / `te-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `TEL_F sid=19`)
+- **Hindi (`hi` / `hi-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `Kokoro-82M` Quantized ONNX (`Apache-2.0`, `hf_alpha`) with zero-GPL Devanagari-to-IPA frontend
+- **English (`en` / `en-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `Kokoro-82M` Quantized ONNX (`Apache-2.0`, `af_heart`) with `misaki==0.7.4` JSON lexicons (`Apache-2.0`)
 
 ---
 
-## Round 2 Phase 1 Architecture & Code Lineage
+## Round 2 Phase 2 Voice Architecture
 
-### Pre-Existing Repository Modules Preserved
-- **Backend & Core APIs (`server.py`, `main.py`, `storage/db.py`, `voice/intent_nlu.py`)**: FastAPI endpoints, SQLite schema/persistence, 5-language intent classifier & localized elder prompts, consent enforcement (`403`), DPDP telemetry erasure (`DELETE /api/patients/{id}/data`).
-- **Acoustic DSP & Modular Telephony (`dsp/`, `telephony/gateway.py`)**: RAM-only acoustic signal metrics, Bayesian clarification trigger, simulated 108/GPS boundaries, optional Twilio/Exotel webhook interface (deferred past Phase 1).
-- **Web Portal (`index.html`, `public/index.html`, `build_index.py`)**: Responsive high-contrast elder/caregiver portal.
-- **Flutter & Android Client (`lib/`, `android/`)**: Preserved untouched by Round 2 web/Docker scope unless separately built.
-
-### Newly Added / Fixed in Round 2 Phase 1
-- **Backend Bug Fixes & Safety Hardening (`storage/db.py`, `server.py`, `voice/intent_nlu.py`)**:
-  - Fixed `add_medication()` `TypeError` when `tablets_remaining` is omitted (`None`).
-  - Migrated `medications` uniqueness constraint to a partial unique index (`WHERE active = 1`) so soft-deleted medications can be re-added cleanly without SQLite `IntegrityError`.
-  - Fixed same-day adherence transitions (`SKIPPED_OR_PENDING` / `UNCERTAIN_NEEDS_FOLLOWUP` -> `TAKEN_CONFIRMED` and undo restorations) to update `tablets_remaining` consistently.
-  - Enforced strict explicit confirmation (`taken_today=True` and stock deduction occur **only** on `TAKEN_CONFIRMED`; hesitant or ambiguous turns trigger clarification without marking taken).
-  - Added non-diagnostic dosage-change safety guardrail (`MEDICAL_ADVICE_REQUESTED`) and validated request slots/statuses.
-  - Added `SVARAPRANA_PUBLIC_DEPLOY` / `SVARAPRANA_API_AUTH_TOKEN` middleware gating patient PII/write endpoints when publicly deployed, while keeping the local/Docker main screen 100% secret-free.
-- **Modular Offline Voice Interfaces (`voice/providers.py`)**:
-  - Added `BaseSTTProvider`, `BaseTTSProvider`, and `VoiceProviderRouter` staging `Systran/faster-whisper-small` (`MIT`, `faster-whisper-base` CPU fallback), `ai4bharat/vits_rasa_13` (`CC-BY-4.0`, `kn`/`ta`/`te`), and `hexgrad/Kokoro-82M` (`Apache-2.0`, `en`/`hi` pending Phase 2 audit) plus matching-locale native fallback (never silently substituting English).
-  - Disabled paid Sarvam AI by default (`SVARAPRANA_SARVAM_ENABLED=false`) and excluded unofficial `edge-tts`.
-- **Docker Compose Integration (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, `.env.example`)**:
-  - CPU-only `python:3.12-slim` image excluding Flutter/Android APKs (`~4 GB` build context bloat removed), persistent `./data:/app/data` SQLite storage, configurable `./model_cache:/app/model_cache` volume, `HEALTHCHECK`, and host port **`8010`** (avoiding port `8000` conflict).
+- **Zero Paid APIs & Secret-Free Startup**: Main UI (`/`), health check (`/api/system/health`), and SQLite dashboard load immediately without API keys or automatic model downloads. Paid Sarvam AI remains disabled (`SVARAPRANA_SARVAM_ENABLED=false`) and unofficial `edge-tts` is excluded.
+- **Explicit Model Cache Setup (`scripts/setup_models.py`)**: Models download explicitly into gitignored `./model_cache/` (`SVARAPRANA_MODEL_CACHE_DIR`):
+  ```bash
+  python scripts/setup_models.py
+  ```
+  Verify cache without network access:
+  ```bash
+  python scripts/setup_models.py --verify-only
+  ```
+- **Lazily Loaded Offline Voice Engines (`voice/local_stt.py`, `voice/offline_tts.py`, `voice/text_frontend.py`)**:
+  - **Multi-Format Audio Decode (`dsp/acoustic_features.py`)**: Decodes browser `MediaRecorder` WebM/Opus, Ogg/Opus, MP3/M4A, WAV, and raw PCM16 via bundled PyAV (`av`, BSD-3-Clause) with strict 30-second / 10 MB caps and RAM zeroing (`zero_audio_buffer`).
+  - **Honest Whisper STT (`voice/local_stt.py`)**: CPU `INT8` by default (optional CUDA via `SVARAPRANA_STT_DEVICE=cuda`), Silero VAD silence rejection (`SILENCE_DETECTED`), calibrated confidence from segment log-probabilities, never fabricating transcripts.
+  - **Offline Multilingual TTS (`voice/offline_tts.py`)**: Elderly-paced 24 kHz synthesis encoded as `MP3` (`libmp3lame` via PyAV) or `WAV`, bounded concurrency (`Semaphore(1)`), non-personalized RAM cache only (`is_personalized=True` never cached), and matching-locale OS fallback only (`silent_english_fallback=False`) if models are uncached (`503 OFFLINE_TTS_MODEL_NOT_CACHED`).
+- **Safety & Privacy Invariants (`storage/db.py`, `voice/intent_nlu.py`)**:
+  - `taken_today=True` and stock deduction execute **only** upon explicit confirmation (`TAKEN_CONFIRMED`); silence, hesitations, refusals, and non-diagnostic dosage questions (`MEDICAL_ADVICE_REQUESTED`) never mark medication taken.
+  - Peak memory measured locally with all three models warm: **~881 MB active / ~1192 MB peak** on Windows host (`1.37 GiB` inside Linux Docker cgroup, configured with `mem_limit: 2048m` inside 4 GB WSL2 headroom).
 
 ---
 
@@ -46,6 +43,10 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
 ### Option 1: One-Command Docker Compose (CPU-Only, Secret-Free, Port `8010`)
 
 ```bash
+# 1. Optional one-time host model setup for full offline voice (stored in ./model_cache):
+python scripts/setup_models.py
+
+# 2. Build & start container:
 docker compose up --build -d
 ```
 
@@ -58,6 +59,7 @@ docker compose up --build -d
 
 ```bash
 pip install -r requirements.txt
+python scripts/setup_models.py
 python build_index.py
 python server.py
 ```
@@ -70,13 +72,13 @@ Open `http://127.0.0.1:8010`.
 pytest -v
 python verify_all.py
 python build_index.py
-docker compose config
+flutter test
+docker compose config -q
 ```
 
 ---
 
-## Phase 1 Limitations & Phase 2 Roadmap
+## Third-Party Notices & Known Limitations
 
-- **Voice Engine Placeholders**: In Phase 1, large model weights (`Faster-Whisper Small`, `VITS Rasa 13`, `Kokoro-82M`) are **not** downloaded or executed yet. Live speech audio synthesis and server-side offline STT activate in Phase 2. Until then, `/api/tts/synthesize` returns structured `503 OFFLINE_TTS_PHASE_2_PENDING`, falling back strictly to matching-locale OS/browser voices when installed (never silently falling back to English).
-- **No Fake Audio or Transcripts**: Unrecognized/silent inputs never synthesize fake confirmations.
-- **Third-Party Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for dependency licenses and Phase 2 model attribution requirements (`CC-BY-4.0`, `Apache-2.0`, `MIT`, and Kokoro G2P copyleft audit notes).
+- **Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for dependency licenses and mandatory `CC-BY-4.0` (`AI4Bharat VITS Rasa 13`, Ashwin Sankar et al. 2024), `Apache-2.0` (`Kokoro-82M`), and `MIT` (`Faster-Whisper`) attributions.
+- **ASR Script Behavior**: `faster-whisper-small` may transcribe Kannada or Telugu speech phonetically in Devanagari script; `voice/intent_nlu.py` explicitly covers native script, Romanized, and phonetic Devanagari variants, though live human listening QA is recommended for accent tuning before production rollout.

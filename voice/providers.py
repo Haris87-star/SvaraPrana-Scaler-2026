@@ -12,6 +12,15 @@ from typing import Any, Dict, Optional
 
 SUPPORTED_VOICE_LANGUAGES = ("kn", "ta", "te", "hi", "en")
 
+
+def normalize_language_code(lang: Optional[str], default: str = "kn") -> str:
+    """Normalizes UI/BCP-47 locale tags strictly onto supported SvaraPrana languages."""
+    raw = (lang or default).strip().lower().replace("_", "-")
+    base = raw.split("-")[0]
+    if base in SUPPORTED_VOICE_LANGUAGES:
+        return base
+    return default if default in SUPPORTED_VOICE_LANGUAGES else "kn"
+
 PHASE_2_STT_CANDIDATES: Dict[str, Dict[str, str]] = {
     "primary": {
         "id": "Systran/faster-whisper-small",
@@ -48,8 +57,8 @@ PHASE_2_TTS_CANDIDATES: Dict[str, Dict[str, str]] = {
     },
     "hi": {
         "bcp47": "hi-IN",
-        "candidate": "hexgrad/Kokoro-82M (pending Phase 2 Hindi quality & G2P license audit)",
-        "license": "Apache-2.0 (review phonemizer/espeakng-loader GPL-3.0 runtime)",
+        "candidate": "hexgrad/Kokoro-82M (pure-Python Devanagari->IPA frontend, zero GPL)",
+        "license": "Apache-2.0",
         "fallback": "Matching native hi-IN device/browser voice (never English)",
     },
     "en": {
@@ -136,16 +145,19 @@ class Phase1OfflineTTSPlaceholder(BaseTTSProvider):
 
 
 class VoiceProviderRouter:
-    """Routes STT/TTS requests while keeping paid Sarvam disabled by default and Edge TTS excluded."""
+    """Routes STT/TTS requests via offline local models; keeps paid Sarvam disabled and Edge TTS excluded."""
 
     def __init__(self) -> None:
-        self.stt_provider: BaseSTTProvider = Phase1OfflineSTTPlaceholder()
-        self.tts_provider: BaseTTSProvider = Phase1OfflineTTSPlaceholder()
+        from voice.local_stt import LocalFasterWhisperSTT
+        from voice.offline_tts import LocalOfflineTTS
+
+        self.stt_provider: BaseSTTProvider = LocalFasterWhisperSTT()
+        self.tts_provider: BaseTTSProvider = LocalOfflineTTS()
 
     @staticmethod
     def is_sarvam_explicitly_enabled() -> bool:
         flag = os.environ.get("SVARAPRANA_SARVAM_ENABLED", "false").strip().lower()
-        provider = os.environ.get("SVARAPRANA_TTS_PROVIDER", "offline_phase1").strip().lower()
+        provider = os.environ.get("SVARAPRANA_TTS_PROVIDER", "local_offline").strip().lower()
         return flag in ("1", "true", "yes") and provider == "sarvam"
 
     def get_tts_status(self) -> Dict[str, Any]:

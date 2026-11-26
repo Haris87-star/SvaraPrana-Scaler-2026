@@ -1,4 +1,5 @@
 fastapi>=0.115.0
+python-multipart>=0.0.12
 uvicorn[standard]>=0.30.0
 numpy>=1.26.0
 scipy>=1.13.0
@@ -7,3 +8,11 @@ httpx>=0.27.0
 python-dotenv>=1.0.0
 pyyaml>=6.0
 pytest>=8.0.0
+# Round 2 Phase 2 Offline Zero-Paid-API Voice Engine (Permissive / Zero-GPL)
+faster-whisper>=1.2.1
+onnxruntime>=1.20.0
+av>=13.0.0
+huggingface-hub>=0.23.0
+addict>=2.4.0
+regex>=2024.5.15
+misaki==0.7.4

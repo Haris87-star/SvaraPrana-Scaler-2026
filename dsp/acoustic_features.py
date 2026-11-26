@@ -24,7 +24,127 @@ from scipy import signal
 SAMPLE_RATE_GSM = 8000
 MIN_SAMPLE_RATE = 8000
 MAX_SAMPLE_RATE = 48000
-MAX_AUDIO_SAMPLES = 48000 * 30  # 30s safety cap
+MAX_AUDIO_SECONDS = 30
+MAX_AUDIO_SAMPLES = MAX_SAMPLE_RATE * MAX_AUDIO_SECONDS  # 30s safety cap
+MAX_RAW_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB upload cap
+
+
+def _looks_like_compressed_container(raw: bytes) -> bool:
+    """Detects compressed audio/media headers that require demuxing instead of raw PCM16."""
+    if len(raw) < 4:
+        return False
+    head = raw[:4]
+    if head in (b"\x1a\x45\xdf\xa3", b"OggS", b"fLaC", b"ID3\x02", b"ID3\x03", b"ID3\x04"):
+        return True
+    if raw[:3] == b"ID3":
+        return True
+    if len(raw) >= 8 and raw[4:8] == b"ftyp":
+        return True
+    # ADTS/MP3 sync word check
+    if raw[0] == 0xFF and (raw[1] & 0xE0) == 0xE0:
+        return True
+    return False
+
+
+def _decode_with_pyav(raw: bytes, fallback_sr: int = 16000) -> Tuple[np.ndarray, int]:
+    """Decodes WebM/Opus, Ogg, MP3, MP4/M4A, FLAC, or exotic WAV streams using bundled PyAV."""
+    import av
+
+    try:
+        with av.open(io.BytesIO(raw), mode="r") as container:
+            audio_streams = [s for s in container.streams if s.type == "audio"]
+            if not audio_streams:
+                raise ValueError("Encoded media contains no audio stream")
+            stream = audio_streams[0]
+            target_sr = int(stream.rate or fallback_sr or 16000)
+            target_sr = max(MIN_SAMPLE_RATE, min(MAX_SAMPLE_RATE, target_sr))
+            resampler = av.AudioResampler(format="flt", layout="mono", rate=target_sr)
+            chunks: List[np.ndarray] = []
+            total_frames = 0
+            for packet in container.demux(stream):
+                for frame in packet.decode():
+                    out_frames = resampler.resample(frame)
+                    if not isinstance(out_frames, list):
+                        out_frames = [out_frames]
+                    for out in out_frames:
+                        arr = out.to_ndarray().reshape(-1).astype(np.float32)
+                        total_frames += len(arr)
+                        if total_frames > MAX_AUDIO_SAMPLES:
+                            raise ValueError("Audio payload exceeds 30-second duration limit")
+                        if len(arr) > 0:
+                            chunks.append(arr)
+            # Flush delayed resampler samples
+            flushed = resampler.resample(None)
+            if flushed:
+                out_list = flushed if isinstance(flushed, list) else [flushed]
+                for out in out_list:
+                    arr = out.to_ndarray().reshape(-1).astype(np.float32)
+                    total_frames += len(arr)
+                    if total_frames > MAX_AUDIO_SAMPLES:
+                        raise ValueError("Audio payload exceeds 30-second duration limit")
+                    if len(arr) > 0:
+                        chunks.append(arr)
+            if not chunks:
+                return np.zeros(0, dtype=np.float32), target_sr
+            pcm = np.concatenate(chunks)
+            pcm = np.nan_to_num(pcm, nan=0.0, posinf=1.0, neginf=-1.0)
+            return np.clip(pcm, -1.0, 1.0), target_sr
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Unsupported or corrupt compressed audio payload: {exc}") from exc
+
+
+def decode_audio_bytes(raw: bytes, sample_rate: int = 16000) -> Tuple[np.ndarray, int]:
+    """Decodes WAV, WebM/Opus, Ogg, MP3/M4A, or raw signed PCM16 bytes into mono float32."""
+    if sample_rate < MIN_SAMPLE_RATE or sample_rate > MAX_SAMPLE_RATE:
+        raise ValueError(f"sample_rate must be between {MIN_SAMPLE_RATE} and {MAX_SAMPLE_RATE} Hz")
+    if len(raw) > MAX_RAW_AUDIO_BYTES:
+        raise ValueError("Encoded audio exceeds 10 MB size limit")
+    if not raw:
+        return np.zeros(0, dtype=np.float32), sample_rate
+
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        try:
+            with wave.open(io.BytesIO(raw), "rb") as wf:
+                sr = wf.getframerate()
+                n_ch = max(1, wf.getnchannels())
+                sampwidth = wf.getsampwidth()
+                n_frames = wf.getnframes()
+                if sr <= 0:
+                    raise ValueError("Invalid WAV sample rate")
+                if n_frames / float(sr) > MAX_AUDIO_SECONDS:
+                    raise ValueError("Audio payload exceeds 30-second duration limit")
+                frames = wf.readframes(n_frames)
+            if sampwidth == 2:
+                pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+            elif sampwidth == 1:
+                pcm = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+            else:
+                # Fall back to PyAV for 24-bit/float WAV
+                return _decode_with_pyav(raw, fallback_sr=sr)
+            if n_ch > 1:
+                pcm = pcm.reshape(-1, n_ch).mean(axis=1)
+            clamped_sr = max(MIN_SAMPLE_RATE, min(MAX_SAMPLE_RATE, sr))
+            if sr != clamped_sr:
+                pcm = signal.resample_poly(pcm, clamped_sr, sr).astype(np.float32)
+            if len(pcm) > MAX_AUDIO_SAMPLES:
+                raise ValueError("Audio payload exceeds 30-second buffer limit")
+            return np.clip(pcm, -1.0, 1.0), clamped_sr
+        except wave.Error:
+            return _decode_with_pyav(raw, fallback_sr=sample_rate)
+
+    if _looks_like_compressed_container(raw):
+        return _decode_with_pyav(raw, fallback_sr=sample_rate)
+
+    # Raw signed 16-bit little-endian PCM
+    if len(raw) % 2 != 0:
+        raise ValueError("Raw PCM16 audio byte length must be even")
+    n_samples = len(raw) // 2
+    if n_samples > sample_rate * MAX_AUDIO_SECONDS:
+        raise ValueError("Audio payload exceeds 30-second buffer limit")
+    pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    return np.clip(pcm, -1.0, 1.0), sample_rate
 
 
 def decode_audio_payload(
@@ -32,41 +152,23 @@ def decode_audio_payload(
     audio_base64: Optional[str] = None,
     sample_rate: int = 16000,
 ) -> Tuple[np.ndarray, int]:
-    """Decodes float samples or base64 WAV/PCM16 into a float32 ndarray and sample rate."""
+    """Decodes float samples or base64 WAV/WebM/Opus/PCM16 into a float32 ndarray and sample rate."""
     if sample_rate < MIN_SAMPLE_RATE or sample_rate > MAX_SAMPLE_RATE:
         raise ValueError(f"sample_rate must be between {MIN_SAMPLE_RATE} and {MAX_SAMPLE_RATE} Hz")
 
     if audio_samples is not None:
-        if len(audio_samples) > MAX_AUDIO_SAMPLES:
+        if len(audio_samples) > sample_rate * MAX_AUDIO_SECONDS:
             raise ValueError("Audio payload exceeds 30-second buffer limit")
         arr = np.asarray(audio_samples, dtype=np.float32)
         arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
         return np.clip(arr, -1.0, 1.0), sample_rate
 
     if audio_base64:
-        raw = base64.b64decode(audio_base64, validate=True)
-        if len(raw) > MAX_AUDIO_SAMPLES * 2 + 128:
-            raise ValueError("Encoded audio exceeds maximum allowed size")
-        if raw[:4] == b"RIFF":
-            with wave.open(io.BytesIO(raw), "rb") as wf:
-                sr = wf.getframerate()
-                n_ch = wf.getnchannels()
-                sampwidth = wf.getsampwidth()
-                frames = wf.readframes(wf.getnframes())
-            if sampwidth == 2:
-                pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-            elif sampwidth == 1:
-                pcm = (np.frombuffer(frames, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
-            else:
-                raise ValueError(f"Unsupported WAV sample width: {sampwidth} bytes")
-            if n_ch > 1:
-                pcm = pcm.reshape(-1, n_ch).mean(axis=1)
-            return np.clip(pcm, -1.0, 1.0), max(MIN_SAMPLE_RATE, min(MAX_SAMPLE_RATE, sr))
-        # Fallback: raw signed 16-bit little-endian PCM
-        if len(raw) % 2 != 0:
-            raw = raw[:-1]
-        pcm = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-        return np.clip(pcm, -1.0, 1.0), sample_rate
+        b64_payload = audio_base64.strip()
+        if b64_payload.startswith("data:") and ";base64," in b64_payload[:96]:
+            b64_payload = b64_payload.split(";base64,", 1)[1]
+        raw = base64.b64decode(b64_payload, validate=True)
+        return decode_audio_bytes(raw, sample_rate=sample_rate)
 
     return np.zeros(0, dtype=np.float32), sample_rate
 
