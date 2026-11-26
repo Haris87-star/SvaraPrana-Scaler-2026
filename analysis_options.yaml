@@ -17,6 +17,11 @@ analyzer:
     - macos/**
     - linux/**
     - android/**
+    - flutter/**
+    - flutter_application_1/**
+    - scratch/**
+    - public/**
+    - .dart_tool/**
 
 linter:
   # The lint rules applied to this project can be customized in the

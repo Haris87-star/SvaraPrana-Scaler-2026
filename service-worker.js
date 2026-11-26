@@ -1,20 +1,13 @@
 /**
  * SvaraPrana - Service Worker
- * Provides offline resilience, cache-first strategy for static assets,
- * and background notification handling for Caregiver Peace-of-Mind alerts.
+ * Provides offline static asset caching and honest notification handling.
  */
 
-const CACHE_NAME = 'svaraprana-v2.0.0';
+const CACHE_NAME = 'svaraprana-v3.0.0';
 const STATIC_ASSETS = [
   '/',
-  '/static/css/main.css',
-  '/static/css/animations.css',
-  '/static/css/responsive.css',
-  '/static/js/app.js',
-  '/static/js/dsp-engine.js',
-  '/static/js/telecom-sim.js',
-  '/static/js/data-store.js',
-  '/static/manifest.webmanifest'
+  '/index.html',
+  '/manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
@@ -62,11 +55,11 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Caregiver push notification simulation
+// Caregiver push notification handler
 self.addEventListener('push', (event) => {
   const data = event.data ? event.data.json() : {
-    title: 'SvaraPrana Care Bridge',
-    body: 'Morning Chai Check complete for Shrimati Saraswati. Vitality: Optimal (88/100).'
+    title: 'SvaraPrana Care Update',
+    body: 'New care check-in or reminder activity has been logged.'
   };
 
   event.waitUntil(

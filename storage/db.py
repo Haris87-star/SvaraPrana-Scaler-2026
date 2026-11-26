@@ -1,0 +1,959 @@
+"""
+SvaraPrana (स्वरप्राण) - SQLite Persistence & DPDP-Compliant Care Records
+Scaler × Wispr Flow Hackathon 2026
+Handles patient profiles, medication schedules, duplicate-safe adherence logs,
+reminders, Jan Aushadhi refills with caregiver approval, care circle, escalations,
+voice session context, and DPDP deletion/erasure controls.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_date_str() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def sanitize_phone(raw_phone: Optional[str]) -> str:
+    """Normalizes Indian or E.164 phone numbers cleanly without throwing on spaces."""
+    if not raw_phone:
+        return ""
+    cleaned = re.sub(r"[^0-9+]", "", raw_phone.strip())
+    if cleaned.startswith("00"):
+        cleaned = "+" + cleaned[2:]
+    digits = re.sub(r"\D", "", cleaned)
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    if cleaned.startswith("+") and 8 <= len(digits) <= 15:
+        return f"+{digits}"
+    return cleaned
+
+
+def clean_text(value: Optional[str], max_len: int = 240, default: str = "") -> str:
+    if value is None:
+        return default
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value)).strip()
+    return text[:max_len] if len(text) > max_len else text
+
+
+class DatabaseManager:
+    """Thread-safe SQLite manager for SvaraPrana healthcare workflows."""
+
+    def __init__(self, db_path: Optional[str] = None) -> None:
+        default_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "svarapraana.db",
+        )
+        self.db_path = db_path or os.environ.get("SVARAPRANA_DB_PATH") or default_path
+        self._lock = threading.RLock()
+        self.init_schema()
+        self.seed_defaults_if_empty()
+
+    @contextmanager
+    def connection(self):
+        with self._lock:
+            conn = sqlite3.connect(self.db_path, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA journal_mode = WAL;")
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+
+    def init_schema(self) -> None:
+        with self.connection() as conn:
+            cur = conn.cursor()
+            cur.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS patients (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    relation TEXT NOT NULL DEFAULT 'Parent',
+                    age INTEGER NOT NULL DEFAULT 70,
+                    phone TEXT NOT NULL,
+                    language TEXT NOT NULL DEFAULT 'kn',
+                    city TEXT NOT NULL DEFAULT '',
+                    address TEXT NOT NULL DEFAULT '',
+                    phone_type TEXT NOT NULL DEFAULT 'Feature / Keypad Phone',
+                    consent_voice INTEGER NOT NULL DEFAULT 0,
+                    consent_telemetry INTEGER NOT NULL DEFAULT 0,
+                    consent_updated_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS medications (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    dosage TEXT NOT NULL DEFAULT '',
+                    slot TEXT NOT NULL DEFAULT 'Morning',
+                    scheduled_time TEXT NOT NULL DEFAULT '08:00',
+                    routine_anchor TEXT NOT NULL DEFAULT '',
+                    pack_size INTEGER NOT NULL DEFAULT 30,
+                    daily_dosage INTEGER NOT NULL DEFAULT 1,
+                    tablets_remaining INTEGER NOT NULL DEFAULT 30,
+                    last_refill_date TEXT,
+                    jan_aushadhi_price REAL NOT NULL DEFAULT 0.0,
+                    retail_mrp REAL NOT NULL DEFAULT 0.0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(patient_id, name, slot)
+                );
+
+                CREATE TABLE IF NOT EXISTS adherence_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    medication_id INTEGER REFERENCES medications(id) ON DELETE SET NULL,
+                    elder_name TEXT NOT NULL DEFAULT '',
+                    slot_name TEXT NOT NULL DEFAULT '',
+                    medication TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    confirmation_method TEXT NOT NULL DEFAULT 'voice',
+                    transcript TEXT NOT NULL DEFAULT '',
+                    detected_language TEXT NOT NULL DEFAULT 'en',
+                    intent TEXT NOT NULL DEFAULT 'UNCLEAR',
+                    latency_sec REAL,
+                    hesitation_flagged INTEGER NOT NULL DEFAULT 0,
+                    acoustic_metrics_json TEXT NOT NULL DEFAULT '{}',
+                    idempotency_key TEXT UNIQUE,
+                    log_date TEXT NOT NULL,
+                    timestamp TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS reminders (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    medication_id INTEGER REFERENCES medications(id) ON DELETE SET NULL,
+                    title TEXT NOT NULL,
+                    scheduled_time TEXT NOT NULL,
+                    channel TEXT NOT NULL DEFAULT 'voice_demo',
+                    status TEXT NOT NULL DEFAULT 'SCHEDULED',
+                    last_triggered_at TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS refill_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    pharmacy_name TEXT NOT NULL,
+                    items_json TEXT NOT NULL,
+                    jan_aushadhi_total REAL NOT NULL DEFAULT 0.0,
+                    retail_total REAL NOT NULL DEFAULT 0.0,
+                    caregiver_name TEXT NOT NULL DEFAULT '',
+                    caregiver_approved INTEGER NOT NULL DEFAULT 0,
+                    approved_at TEXT,
+                    status TEXT NOT NULL DEFAULT 'PENDING_CAREGIVER_APPROVAL',
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS care_circle (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    priority INTEGER NOT NULL DEFAULT 2,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS escalations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    tier INTEGER NOT NULL,
+                    trigger_reason TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'SIMULATED',
+                    ambulance_status TEXT NOT NULL DEFAULT 'NOT_REQUESTED',
+                    location_source TEXT NOT NULL DEFAULT 'UNAVAILABLE',
+                    latitude REAL,
+                    longitude REAL,
+                    caregiver_notified INTEGER NOT NULL DEFAULT 0,
+                    resolved INTEGER NOT NULL DEFAULT 0,
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS voice_sessions (
+                    id TEXT PRIMARY KEY,
+                    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+                    mode TEXT NOT NULL DEFAULT 'VOICE_DEMO',
+                    language TEXT NOT NULL DEFAULT 'kn',
+                    status TEXT NOT NULL DEFAULT 'ACTIVE',
+                    current_step TEXT NOT NULL DEFAULT 'GREETING',
+                    context_json TEXT NOT NULL DEFAULT '{}',
+                    turns_json TEXT NOT NULL DEFAULT '[]',
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    patient_id TEXT,
+                    event_type TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            # Migrate legacy adherence_logs table if created by old main.py
+            cols = {
+                row["name"]
+                for row in cur.execute("PRAGMA table_info(adherence_logs)").fetchall()
+            }
+            migrations = {
+                "patient_id": "ALTER TABLE adherence_logs ADD COLUMN patient_id TEXT NOT NULL DEFAULT 'amma_savithri'",
+                "medication_id": "ALTER TABLE adherence_logs ADD COLUMN medication_id INTEGER",
+                "confirmation_method": "ALTER TABLE adherence_logs ADD COLUMN confirmation_method TEXT NOT NULL DEFAULT 'voice'",
+                "detected_language": "ALTER TABLE adherence_logs ADD COLUMN detected_language TEXT NOT NULL DEFAULT 'en'",
+                "intent": "ALTER TABLE adherence_logs ADD COLUMN intent TEXT NOT NULL DEFAULT 'UNCLEAR'",
+                "hesitation_flagged": "ALTER TABLE adherence_logs ADD COLUMN hesitation_flagged INTEGER NOT NULL DEFAULT 0",
+                "acoustic_metrics_json": "ALTER TABLE adherence_logs ADD COLUMN acoustic_metrics_json TEXT NOT NULL DEFAULT '{}'",
+                "idempotency_key": "ALTER TABLE adherence_logs ADD COLUMN idempotency_key TEXT",
+                "log_date": "ALTER TABLE adherence_logs ADD COLUMN log_date TEXT NOT NULL DEFAULT ''",
+            }
+            for col_name, ddl in migrations.items():
+                if col_name not in cols:
+                    cur.execute(ddl)
+            cur.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_adherence_idempotency ON adherence_logs(idempotency_key) WHERE idempotency_key IS NOT NULL"
+            )
+
+    def seed_defaults_if_empty(self) -> None:
+        now = utc_now_iso()
+        with self.connection() as conn:
+            cur = conn.cursor()
+            count = cur.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
+            if count > 0:
+                return
+
+            default_patients = [
+                (
+                    "amma_savithri",
+                    "Savithri Devi",
+                    "Mother (Amma)",
+                    68,
+                    "+919845012345",
+                    "kn",
+                    "Bengaluru, Karnataka",
+                    "Indiranagar, Bengaluru",
+                    "Nokia 105 (2G Keypad)",
+                    1,
+                    1,
+                    now,
+                    now,
+                ),
+                (
+                    "appa_ramaswamy",
+                    "Ramaswamy Iyer",
+                    "Father (Appa)",
+                    74,
+                    "+919820067890",
+                    "ta",
+                    "Madurai, Tamil Nadu",
+                    "KK Nagar, Madurai",
+                    "Samsung Guru (2G Keypad)",
+                    1,
+                    1,
+                    now,
+                    now,
+                ),
+                (
+                    "dadi_shanti",
+                    "Shanti Sharma",
+                    "Grandmother (Dadi)",
+                    75,
+                    "+919741054321",
+                    "hi",
+                    "Varanasi, Uttar Pradesh",
+                    "Lanka Road, Varanasi",
+                    "JioPhone Keypad",
+                    1,
+                    1,
+                    now,
+                    now,
+                ),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO patients (
+                    id, name, relation, age, phone, language, city, address,
+                    phone_type, consent_voice, consent_telemetry, consent_updated_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                default_patients,
+            )
+
+            default_meds = [
+                ("amma_savithri", "Telmisartan", "40mg", "Morning", "08:00", "After morning coffee/tea", 30, 1, 8, "2026-11-04", 42.0, 284.0, 1, now),
+                ("amma_savithri", "Metformin", "500mg", "Afternoon", "13:30", "After lunch", 30, 1, 14, "2026-11-10", 19.5, 67.5, 1, now),
+                ("amma_savithri", "Calcium + Vitamin D3", "500mg", "Evening", "20:30", "After dinner with warm milk", 30, 1, 18, "2026-11-14", 75.0, 287.5, 1, now),
+                ("appa_ramaswamy", "Amlodipine", "5mg", "Morning", "08:00", "After breakfast", 30, 1, 12, "2026-11-08", 24.0, 140.0, 1, now),
+                ("dadi_shanti", "Atorvastatin", "10mg", "Evening", "21:00", "Before sleep", 30, 1, 10, "2026-11-06", 28.0, 185.0, 1, now),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO medications (
+                    patient_id, name, dosage, slot, scheduled_time, routine_anchor,
+                    pack_size, daily_dosage, tablets_remaining, last_refill_date,
+                    jan_aushadhi_price, retail_mrp, active, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                default_meds,
+            )
+
+            default_circle = [
+                ("amma_savithri", "Harish Hari", "Primary Caregiver (Son)", "+919845012345", 1, now),
+                ("amma_savithri", "Sai", "Secondary Caregiver", "+919820133445", 2, now),
+                ("amma_savithri", "Suresh Kumar", "Trusted Neighbor", "+919741244556", 2, now),
+                ("amma_savithri", "Dr. Arvind Swaminathan", "Family Geriatrician", "+919845122334", 3, now),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO care_circle (patient_id, name, role, phone, priority, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                default_circle,
+            )
+
+            default_reminders = [
+                ("amma_savithri", 1, "Morning BP Medication Check", "08:00", "voice_demo", "SCHEDULED", None, now),
+                ("amma_savithri", 2, "Afternoon Diabetes Medication Check", "13:30", "voice_demo", "SCHEDULED", None, now),
+                ("amma_savithri", 3, "Evening Calcium & Wellness Check", "20:30", "voice_demo", "SCHEDULED", None, now),
+            ]
+            cur.executemany(
+                """
+                INSERT INTO reminders (patient_id, medication_id, title, scheduled_time, channel, status, last_triggered_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                default_reminders,
+            )
+
+    # ------------------------------------------------------------------
+    # Patients & Consent
+    # ------------------------------------------------------------------
+    def list_patients(self) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute("SELECT * FROM patients ORDER BY created_at ASC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_patient(self, patient_id: str) -> Optional[Dict[str, Any]]:
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+            return dict(row) if row else None
+
+    def upsert_patient(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        pid = clean_text(payload.get("id"), 64) or f"patient_{uuid.uuid4().hex[:8]}"
+        name = clean_text(payload.get("name"), 120)
+        if not name:
+            raise ValueError("Patient name is required")
+        phone = sanitize_phone(payload.get("phone"))
+        if len(re.sub(r"\D", "", phone)) < 8:
+            raise ValueError("Valid phone number (at least 8 digits) is required")
+        age = max(1, min(120, int(payload.get("age", 70))))
+        relation = clean_text(payload.get("relation"), 60, "Parent")
+        language = clean_text(payload.get("language"), 10, "kn").lower()
+        city = clean_text(payload.get("city"), 120, "")
+        address = clean_text(payload.get("address"), 240, "")
+        phone_type = clean_text(payload.get("phone_type"), 80, "Feature / Keypad Phone")
+        consent_voice = 1 if payload.get("consent_voice", True) else 0
+        consent_telemetry = 1 if payload.get("consent_telemetry", True) else 0
+        now = utc_now_iso()
+
+        with self.connection() as conn:
+            existing = conn.execute("SELECT id FROM patients WHERE id = ?", (pid,)).fetchone()
+            if existing:
+                conn.execute(
+                    """
+                    UPDATE patients
+                    SET name=?, relation=?, age=?, phone=?, language=?, city=?, address=?,
+                        phone_type=?, consent_voice=?, consent_telemetry=?, consent_updated_at=?
+                    WHERE id=?
+                    """,
+                    (name, relation, age, phone, language, city, address, phone_type, consent_voice, consent_telemetry, now, pid),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO patients (
+                        id, name, relation, age, phone, language, city, address,
+                        phone_type, consent_voice, consent_telemetry, consent_updated_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (pid, name, relation, age, phone, language, city, address, phone_type, consent_voice, consent_telemetry, now, now),
+                )
+        self.log_audit(pid, "PATIENT_SAVED", f"Updated profile for {name} (consent_voice={consent_voice})")
+        return self.get_patient(pid)  # type: ignore
+
+    def update_consent(self, patient_id: str, consent_voice: bool, consent_telemetry: bool) -> Dict[str, Any]:
+        now = utc_now_iso()
+        with self.connection() as conn:
+            res = conn.execute(
+                "UPDATE patients SET consent_voice=?, consent_telemetry=?, consent_updated_at=? WHERE id=?",
+                (1 if consent_voice else 0, 1 if consent_telemetry else 0, now, patient_id),
+            )
+            if res.rowcount == 0:
+                raise ValueError(f"Unknown patient_id: {patient_id}")
+        self.log_audit(patient_id, "CONSENT_UPDATED", f"voice={consent_voice}, telemetry={consent_telemetry}")
+        return self.get_patient(patient_id)  # type: ignore
+
+    # ------------------------------------------------------------------
+    # Medications & Duplicate-Safe Adherence Logs
+    # ------------------------------------------------------------------
+    def list_medications(self, patient_id: str) -> List[Dict[str, Any]]:
+        today = local_date_str()
+        with self.connection() as conn:
+            meds = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM medications WHERE patient_id = ? AND active = 1 ORDER BY scheduled_time ASC, id ASC",
+                    (patient_id,),
+                ).fetchall()
+            ]
+            today_logs = conn.execute(
+                """
+                SELECT medication_id, status, confirmation_method, intent, hesitation_flagged, timestamp, latency_sec
+                FROM adherence_logs
+                WHERE patient_id = ? AND log_date = ?
+                ORDER BY id DESC
+                """,
+                (patient_id, today),
+            ).fetchall()
+            latest_by_med: Dict[int, Dict[str, Any]] = {}
+            for row in today_logs:
+                mid = row["medication_id"]
+                if mid is not None and mid not in latest_by_med:
+                    latest_by_med[mid] = dict(row)
+
+            for m in meds:
+                m["today_log"] = latest_by_med.get(m["id"])
+                m["taken_today"] = bool(
+                    m["today_log"] and m["today_log"]["status"] in ("TAKEN_CONFIRMED", "TAKEN_NEEDS_FOLLOWUP")
+                )
+            return meds
+
+    def add_medication(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        patient_id = clean_text(payload.get("patient_id"), 64, "amma_savithri")
+        if not self.get_patient(patient_id):
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+        name = clean_text(payload.get("name"), 120)
+        if not name:
+            raise ValueError("Medication name is required")
+        dosage = clean_text(payload.get("dosage"), 60, "")
+        slot = clean_text(payload.get("slot"), 30, "Morning")
+        scheduled_time = clean_text(payload.get("scheduled_time"), 20, "08:00")
+        routine_anchor = clean_text(payload.get("routine_anchor"), 140, "")
+        pack_size = max(1, min(365, int(payload.get("pack_size", 30))))
+        daily_dosage = max(1, min(10, int(payload.get("daily_dosage", 1))))
+        tablets_remaining = max(0, min(pack_size, int(payload.get("tablets_remaining", pack_size))))
+        jan_price = max(0.0, float(payload.get("jan_aushadhi_price", 0.0)))
+        retail_mrp = max(0.0, float(payload.get("retail_mrp", 0.0)))
+        now = utc_now_iso()
+
+        with self.connection() as conn:
+            existing = conn.execute(
+                "SELECT id FROM medications WHERE patient_id = ? AND LOWER(name) = LOWER(?) AND LOWER(slot) = LOWER(?) AND active = 1",
+                (patient_id, name, slot),
+            ).fetchone()
+            if existing:
+                raise ValueError(f"Medication '{name}' in slot '{slot}' already exists for this patient")
+            cur = conn.execute(
+                """
+                INSERT INTO medications (
+                    patient_id, name, dosage, slot, scheduled_time, routine_anchor,
+                    pack_size, daily_dosage, tablets_remaining, last_refill_date,
+                    jan_aushadhi_price, retail_mrp, active, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                """,
+                (
+                    patient_id, name, dosage, slot, scheduled_time, routine_anchor,
+                    pack_size, daily_dosage, tablets_remaining, local_date_str(),
+                    jan_price, retail_mrp, now,
+                ),
+            )
+            med_id = cur.lastrowid
+            row = dict(conn.execute("SELECT * FROM medications WHERE id = ?", (med_id,)).fetchone())
+        self.log_audit(patient_id, "MEDICATION_ADDED", f"{name} {dosage} ({slot})")
+        return row
+
+    def delete_medication(self, med_id: int) -> bool:
+        with self.connection() as conn:
+            res = conn.execute("UPDATE medications SET active = 0 WHERE id = ?", (med_id,))
+            return res.rowcount > 0
+
+    def record_adherence(
+        self,
+        patient_id: str,
+        medication_id: Optional[int],
+        slot_name: str,
+        medication_name: str,
+        status: str,
+        confirmation_method: str,
+        transcript: str,
+        detected_language: str,
+        intent: str,
+        latency_sec: Optional[float],
+        hesitation_flagged: bool,
+        acoustic_metrics: Optional[Dict[str, Any]] = None,
+        idempotency_key: Optional[str] = None,
+        allow_daily_update: bool = True,
+    ) -> Dict[str, Any]:
+        patient = self.get_patient(patient_id)
+        if not patient:
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+
+        today = local_date_str()
+        now = utc_now_iso()
+        metrics_json = json.dumps(acoustic_metrics or {})
+
+        with self.connection() as conn:
+            # 1. Exact idempotency key deduplication
+            if idempotency_key:
+                dup = conn.execute(
+                    "SELECT * FROM adherence_logs WHERE idempotency_key = ?",
+                    (idempotency_key,),
+                ).fetchone()
+                if dup:
+                    res = dict(dup)
+                    res["duplicate_prevented"] = True
+                    return res
+
+            # 2. Daily per-medication duplicate prevention
+            if medication_id is not None:
+                existing_today = conn.execute(
+                    "SELECT * FROM adherence_logs WHERE patient_id = ? AND medication_id = ? AND log_date = ? ORDER BY id DESC LIMIT 1",
+                    (patient_id, medication_id, today),
+                ).fetchone()
+                if existing_today:
+                    if existing_today["status"] == status and not allow_daily_update:
+                        res = dict(existing_today)
+                        res["duplicate_prevented"] = True
+                        return res
+                    if existing_today["status"] == "TAKEN_CONFIRMED" and status == "TAKEN_CONFIRMED":
+                        res = dict(existing_today)
+                        res["duplicate_prevented"] = True
+                        return res
+                    # Update today's existing entry cleanly rather than inserting duplicates
+                    conn.execute(
+                        """
+                        UPDATE adherence_logs
+                        SET status=?, confirmation_method=?, transcript=?, detected_language=?,
+                            intent=?, latency_sec=?, hesitation_flagged=?, acoustic_metrics_json=?,
+                            idempotency_key=COALESCE(?, idempotency_key), timestamp=?
+                        WHERE id=?
+                        """,
+                        (
+                            status, confirmation_method, clean_text(transcript, 500),
+                            detected_language, intent, latency_sec,
+                            1 if hesitation_flagged else 0, metrics_json,
+                            idempotency_key, now, existing_today["id"],
+                        ),
+                    )
+                    updated = dict(conn.execute("SELECT * FROM adherence_logs WHERE id = ?", (existing_today["id"],)).fetchone())
+                    updated["duplicate_prevented"] = False
+                    updated["updated_existing_daily_record"] = True
+                    return updated
+
+            cur = conn.execute(
+                """
+                INSERT INTO adherence_logs (
+                    patient_id, medication_id, elder_name, slot_name, medication, status,
+                    confirmation_method, transcript, detected_language, intent,
+                    latency_sec, hesitation_flagged, acoustic_metrics_json,
+                    idempotency_key, log_date, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    patient_id, medication_id, patient["name"], slot_name, medication_name,
+                    status, confirmation_method, clean_text(transcript, 500),
+                    detected_language, intent, latency_sec, 1 if hesitation_flagged else 0,
+                    metrics_json, idempotency_key, today, now,
+                ),
+            )
+            log_id = cur.lastrowid
+
+            # Decrement remaining blister stock once when newly confirmed taken today
+            if medication_id is not None and status in ("TAKEN_CONFIRMED", "TAKEN_NEEDS_FOLLOWUP"):
+                conn.execute(
+                    "UPDATE medications SET tablets_remaining = MAX(0, tablets_remaining - daily_dosage) WHERE id = ?",
+                    (medication_id,),
+                )
+
+            created = dict(conn.execute("SELECT * FROM adherence_logs WHERE id = ?", (log_id,)).fetchone())
+            created["duplicate_prevented"] = False
+            return created
+
+    def list_adherence_logs(self, patient_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            if patient_id:
+                rows = conn.execute(
+                    "SELECT * FROM adherence_logs WHERE patient_id = ? ORDER BY id DESC LIMIT ?",
+                    (patient_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM adherence_logs ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(r) for r in rows]
+
+    # ------------------------------------------------------------------
+    # Reminders
+    # ------------------------------------------------------------------
+    def list_reminders(self, patient_id: str) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM reminders WHERE patient_id = ? ORDER BY scheduled_time ASC, id ASC",
+                (patient_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def create_reminder(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        patient_id = clean_text(payload.get("patient_id"), 64, "amma_savithri")
+        if not self.get_patient(patient_id):
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+        title = clean_text(payload.get("title"), 160)
+        if not title:
+            raise ValueError("Reminder title is required")
+        scheduled_time = clean_text(payload.get("scheduled_time"), 20, "08:00")
+        channel = clean_text(payload.get("channel"), 40, "voice_demo")
+        medication_id = payload.get("medication_id")
+        now = utc_now_iso()
+        with self.connection() as conn:
+            existing = conn.execute(
+                "SELECT * FROM reminders WHERE patient_id = ? AND LOWER(title) = LOWER(?) AND scheduled_time = ?",
+                (patient_id, title, scheduled_time),
+            ).fetchone()
+            if existing:
+                res = dict(existing)
+                res["duplicate_prevented"] = True
+                return res
+            cur = conn.execute(
+                """
+                INSERT INTO reminders (patient_id, medication_id, title, scheduled_time, channel, status, created_at)
+                VALUES (?, ?, ?, ?, ?, 'SCHEDULED', ?)
+                """,
+                (patient_id, medication_id, title, scheduled_time, channel, now),
+            )
+            row = dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (cur.lastrowid,)).fetchone())
+            row["duplicate_prevented"] = False
+            return row
+
+    def update_reminder_status(self, reminder_id: int, status: str) -> Optional[Dict[str, Any]]:
+        allowed = {"SCHEDULED", "TRIGGERED", "ACKNOWLEDGED", "COMPLETED", "SNOOZED", "CANCELLED"}
+        status_up = status.upper()
+        if status_up not in allowed:
+            raise ValueError(f"Invalid reminder status: {status}")
+        now = utc_now_iso()
+        with self.connection() as conn:
+            res = conn.execute(
+                "UPDATE reminders SET status=?, last_triggered_at=? WHERE id=?",
+                (status_up, now if status_up == "TRIGGERED" else None, reminder_id),
+            )
+            if res.rowcount == 0:
+                return None
+            return dict(conn.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone())
+
+    # ------------------------------------------------------------------
+    # Jan Aushadhi Refill Requests (Caregiver Approval Flow)
+    # ------------------------------------------------------------------
+    def create_refill_request(
+        self,
+        patient_id: str,
+        pharmacy_name: str,
+        items: List[Dict[str, Any]],
+        caregiver_name: str = "",
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        if not self.get_patient(patient_id):
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+        if not items:
+            raise ValueError("At least one medication item is required for refill request")
+        jan_total = round(sum(float(i.get("jan_aushadhi_price", 0.0)) for i in items), 2)
+        retail_total = round(sum(float(i.get("retail_mrp", 0.0)) for i in items), 2)
+        now = utc_now_iso()
+        with self.connection() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO refill_requests (
+                    patient_id, pharmacy_name, items_json, jan_aushadhi_total,
+                    retail_total, caregiver_name, caregiver_approved, status, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, 'PENDING_CAREGIVER_APPROVAL', ?, ?)
+                """,
+                (
+                    patient_id,
+                    clean_text(pharmacy_name, 160, "Jan Aushadhi Kendra"),
+                    json.dumps(items),
+                    jan_total,
+                    retail_total,
+                    clean_text(caregiver_name, 120, ""),
+                    clean_text(notes, 240, ""),
+                    now,
+                ),
+            )
+            row = dict(conn.execute("SELECT * FROM refill_requests WHERE id = ?", (cur.lastrowid,)).fetchone())
+        self.log_audit(patient_id, "REFILL_REQUESTED", f"Jan Aushadhi refill #{row['id']} awaiting caregiver approval")
+        return row
+
+    def approve_refill_request(self, refill_id: int, approved_by: str, approve: bool = True) -> Optional[Dict[str, Any]]:
+        now = utc_now_iso()
+        with self.connection() as conn:
+            existing = conn.execute("SELECT * FROM refill_requests WHERE id = ?", (refill_id,)).fetchone()
+            if not existing:
+                return None
+            new_status = "APPROVED_FOR_PHARMACY" if approve else "REJECTED_BY_CAREGIVER"
+            conn.execute(
+                """
+                UPDATE refill_requests
+                SET caregiver_approved=?, caregiver_name=?, approved_at=?, status=?
+                WHERE id=?
+                """,
+                (1 if approve else 0, clean_text(approved_by, 120, "Caregiver"), now, new_status, refill_id),
+            )
+            if approve:
+                # Replenish medication stock only after explicit caregiver approval
+                items = json.loads(existing["items_json"])
+                for item in items:
+                    med_id = item.get("medication_id")
+                    if med_id:
+                        conn.execute(
+                            "UPDATE medications SET tablets_remaining = pack_size, last_refill_date = ? WHERE id = ?",
+                            (local_date_str(), med_id),
+                        )
+            updated = dict(conn.execute("SELECT * FROM refill_requests WHERE id = ?", (refill_id,)).fetchone())
+        self.log_audit(existing["patient_id"], "REFILL_DECISION", f"Refill #{refill_id} -> {new_status} by {approved_by}")
+        return updated
+
+    def list_refill_requests(self, patient_id: str) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM refill_requests WHERE patient_id = ? ORDER BY id DESC",
+                (patient_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["items"] = json.loads(d.pop("items_json", "[]"))
+                out.append(d)
+            return out
+
+    # ------------------------------------------------------------------
+    # Care Circle & Escalations
+    # ------------------------------------------------------------------
+    def list_care_circle(self, patient_id: str) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM care_circle WHERE patient_id = ? ORDER BY priority ASC, id ASC",
+                (patient_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def upsert_care_contact(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        patient_id = clean_text(payload.get("patient_id"), 64, "amma_savithri")
+        name = clean_text(payload.get("name"), 120)
+        role = clean_text(payload.get("role"), 100, "Caregiver")
+        phone = sanitize_phone(payload.get("phone"))
+        if not name or len(re.sub(r"\D", "", phone)) < 8:
+            raise ValueError("Valid contact name and phone number are required")
+        priority = max(1, min(5, int(payload.get("priority", 2))))
+        contact_id = payload.get("id")
+        now = utc_now_iso()
+        with self.connection() as conn:
+            if contact_id:
+                conn.execute(
+                    "UPDATE care_circle SET name=?, role=?, phone=?, priority=? WHERE id=? AND patient_id=?",
+                    (name, role, phone, priority, int(contact_id), patient_id),
+                )
+                row_id = int(contact_id)
+            else:
+                cur = conn.execute(
+                    "INSERT INTO care_circle (patient_id, name, role, phone, priority, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (patient_id, name, role, phone, priority, now),
+                )
+                row_id = cur.lastrowid
+            return dict(conn.execute("SELECT * FROM care_circle WHERE id = ?", (row_id,)).fetchone())
+
+    def record_escalation(
+        self,
+        patient_id: str,
+        tier: int,
+        trigger_reason: str,
+        mode: str,
+        ambulance_status: str,
+        location_source: str,
+        latitude: Optional[float],
+        longitude: Optional[float],
+        caregiver_notified: bool,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        now = utc_now_iso()
+        with self.connection() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO escalations (
+                    patient_id, tier, trigger_reason, mode, ambulance_status,
+                    location_source, latitude, longitude, caregiver_notified,
+                    resolved, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (
+                    patient_id,
+                    tier,
+                    clean_text(trigger_reason, 240),
+                    mode,
+                    ambulance_status,
+                    location_source,
+                    latitude,
+                    longitude,
+                    1 if caregiver_notified else 0,
+                    clean_text(notes, 300),
+                    now,
+                ),
+            )
+            row = dict(conn.execute("SELECT * FROM escalations WHERE id = ?", (cur.lastrowid,)).fetchone())
+        self.log_audit(patient_id, f"ESCALATION_TIER_{tier}", f"{trigger_reason} ({ambulance_status})")
+        return row
+
+    def list_escalations(self, patient_id: str, limit: int = 30) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM escalations WHERE patient_id = ? ORDER BY id DESC LIMIT ?",
+                (patient_id, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def resolve_escalation(self, escalation_id: int, notes: str = "") -> Optional[Dict[str, Any]]:
+        with self.connection() as conn:
+            res = conn.execute(
+                "UPDATE escalations SET resolved = 1, notes = CASE WHEN ? != '' THEN ? ELSE notes END WHERE id = ?",
+                (clean_text(notes, 240), clean_text(notes, 240), escalation_id),
+            )
+            if res.rowcount == 0:
+                return None
+            return dict(conn.execute("SELECT * FROM escalations WHERE id = ?", (escalation_id,)).fetchone())
+
+    # ------------------------------------------------------------------
+    # Voice Conversation Sessions (Stateful Multi-Turn Context)
+    # ------------------------------------------------------------------
+    def create_voice_session(self, patient_id: str, mode: str, language: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        sid = f"vs_{uuid.uuid4().hex[:12]}"
+        now = utc_now_iso()
+        with self.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO voice_sessions (id, patient_id, mode, language, status, current_step, context_json, turns_json, started_at)
+                VALUES (?, ?, ?, ?, 'ACTIVE', 'GREETING', ?, '[]', ?)
+                """,
+                (sid, patient_id, mode, language, json.dumps(context or {}), now),
+            )
+        return self.get_voice_session(sid)  # type: ignore
+
+    def get_voice_session(self, session_id: str) -> Optional[Dict[str, Any]]:
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM voice_sessions WHERE id = ?", (session_id,)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            d["context"] = json.loads(d.pop("context_json", "{}"))
+            d["turns"] = json.loads(d.pop("turns_json", "[]"))
+            return d
+
+    def update_voice_session(
+        self,
+        session_id: str,
+        current_step: Optional[str] = None,
+        status: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None,
+        append_turn: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        existing = self.get_voice_session(session_id)
+        if not existing:
+            return None
+        turns = existing["turns"]
+        if append_turn is not None:
+            turns.append(append_turn)
+        ctx = context if context is not None else existing["context"]
+        new_step = current_step or existing["current_step"]
+        new_status = status or existing["status"]
+        ended_at = utc_now_iso() if new_status in ("COMPLETED", "ENDED", "ESCALATED") else existing["ended_at"]
+        with self.connection() as conn:
+            conn.execute(
+                """
+                UPDATE voice_sessions
+                SET current_step=?, status=?, context_json=?, turns_json=?, ended_at=?
+                WHERE id=?
+                """,
+                (new_step, new_status, json.dumps(ctx), json.dumps(turns), ended_at, session_id),
+            )
+        return self.get_voice_session(session_id)
+
+    # ------------------------------------------------------------------
+    # DPDP Audit & Deletion Controls
+    # ------------------------------------------------------------------
+    def log_audit(self, patient_id: Optional[str], event_type: str, summary: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                "INSERT INTO audit_events (patient_id, event_type, summary, created_at) VALUES (?, ?, ?, ?)",
+                (patient_id, clean_text(event_type, 64), clean_text(summary, 300), utc_now_iso()),
+            )
+
+    def list_audit_events(self, patient_id: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            if patient_id:
+                rows = conn.execute(
+                    "SELECT * FROM audit_events WHERE patient_id = ? ORDER BY id DESC LIMIT ?",
+                    (patient_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM audit_events ORDER BY id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            return [dict(r) for r in rows]
+
+    def delete_patient_telemetry_data(self, patient_id: str) -> Dict[str, int]:
+        """DPDP Act Section 12 right to erasure for a specific patient's telemetry and logs."""
+        if not self.get_patient(patient_id):
+            raise ValueError(f"Unknown patient_id: {patient_id}")
+        deleted = {}
+        with self.connection() as conn:
+            for tbl in ("adherence_logs", "voice_sessions", "escalations", "refill_requests", "audit_events"):
+                res = conn.execute(f"DELETE FROM {tbl} WHERE patient_id = ?", (patient_id,))
+                deleted[tbl] = res.rowcount
+            conn.execute(
+                "UPDATE patients SET consent_voice = 0, consent_telemetry = 0, consent_updated_at = ? WHERE id = ?",
+                (utc_now_iso(), patient_id),
+            )
+        self.log_audit(patient_id, "DPDP_DATA_DELETED", f"Erased user telemetry records: {deleted}")
+        return deleted
+
+
+_default_db: Optional[DatabaseManager] = None
+
+
+def get_db(db_path: Optional[str] = None) -> DatabaseManager:
+    global _default_db
+    if db_path is not None:
+        return DatabaseManager(db_path=db_path)
+    if _default_db is None:
+        _default_db = DatabaseManager()
+    return _default_db

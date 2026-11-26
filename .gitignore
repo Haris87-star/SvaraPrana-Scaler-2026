@@ -38,6 +38,13 @@ scratch/
 .pub/
 /build/
 /coverage/
+/flutter/
+/flutter_application_1/
+
+# Environment & Local Databases
+.env
+*.db-journal
+*.db-wal
 
 # Android Gradle
 .gradle/

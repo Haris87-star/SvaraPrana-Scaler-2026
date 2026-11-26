@@ -1,618 +1,943 @@
 """
-SvaraPrana (स्वरप्राण) - Production FastAPI Backend & Telephony DSP Server
-SaarthiX Hackathon 2026 - Level 2 Implementation Engine
+SvaraPrana (स्वरप्राण) - Production FastAPI Backend, Voice Engine & Telephony Gateway
+Scaler × Wispr Flow Hackathon 2026
 Author: Harish Hari (Principal Software Engineer & Technical Designer)
 """
+
+from __future__ import annotations
 
 import os
 import sys
 import time
+from typing import Any, Dict, List, Optional
 
-if sys.stdout.encoding != 'utf-8':
+if sys.stdout.encoding != "utf-8":
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
 
 import numpy as np
-from typing import Optional, List
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from dsp.acoustic_features import (
+    SAMPLE_RATE_GSM,
+    decode_audio_payload,
     extract_acoustic_biomarkers,
-    simulate_ephemeral_ram_destruction,
-    SAMPLE_RATE_GSM
+    zero_audio_buffer,
 )
-from dsp.bayesian_latency import (
-    evaluate_cognitive_hesitation,
-    PRESET_PROFILES
-)
+from dsp.bayesian_latency import evaluate_cognitive_hesitation
 from dsp.escalation_matrix import (
+    dispatch_emergency_protocols,
     evaluate_safety_tier,
     generate_whatsapp_caregiver_digest,
-    dispatch_emergency_protocols
 )
-from dsp.pharmacy_reconciliation import (
-    reconcile_blister_pack_velocity
+from dsp.pharmacy_reconciliation import reconcile_blister_pack_velocity
+from storage.db import clean_text, get_db
+from telephony.gateway import get_telephony_gateway
+from voice.intent_nlu import (
+    SUPPORTED_LANGUAGES,
+    VoiceConversationEngine,
+    classify_multilingual_intent,
+    transcribe_audio_if_configured,
 )
 
 app = FastAPI(
-    title="SvaraPrana Telephony DSP & Care Coordination API",
-    description="Zero-Hardware Ambient Acoustic Care Bridge for 140M+ Indian Elders. DPDP Act 2023 Compliant.",
-    version="2.0.0"
+    title="SvaraPrana Voice-First Healthcare & Telephony API",
+    description="Voice-first eldercare companion with genuine acoustic analysis, multilingual NLU, SQLite persistence, and modular telephony.",
+    version="3.0.0",
 )
 
-# Enable CORS for Cross-Platform Desktop (Electron), Mobile (Capacitor), and Web
+_raw_origins = os.environ.get(
+    "SVARAPRANA_ALLOWED_ORIGINS",
+    "http://localhost:8000,http://127.0.0.1:8000,http://localhost:3000",
+)
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=("*" not in _allowed_origins),
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Idempotency-Key"],
 )
 
 
 # --------------------------------------------------------------------------
-# Request / Response Schemas
+# Request Schemas
 # --------------------------------------------------------------------------
+class PatientUpsertRequest(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    relation: str = Field(default="Parent", max_length=60)
+    age: int = Field(default=70, ge=1, le=120)
+    phone: str = Field(..., min_length=8, max_length=24)
+    language: str = Field(default="kn", max_length=10)
+    city: str = Field(default="", max_length=120)
+    address: str = Field(default="", max_length=240)
+    phone_type: str = Field(default="Feature / Keypad Phone", max_length=80)
+    consent_voice: bool = True
+    consent_telemetry: bool = True
+
+
+class ConsentRequest(BaseModel):
+    consent_voice: bool
+    consent_telemetry: bool
+
+
+class MedicationCreateRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    dosage: str = Field(default="", max_length=60)
+    slot: str = Field(default="Morning", max_length=30)
+    scheduled_time: str = Field(default="08:00", max_length=20)
+    routine_anchor: str = Field(default="", max_length=140)
+    pack_size: int = Field(default=30, ge=1, le=365)
+    daily_dosage: int = Field(default=1, ge=1, le=10)
+    tablets_remaining: Optional[int] = Field(default=None, ge=0, le=365)
+    jan_aushadhi_price: float = Field(default=0.0, ge=0.0, le=100000.0)
+    retail_mrp: float = Field(default=0.0, ge=0.0, le=100000.0)
+
+
+class AdherenceLogRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    medication_id: Optional[int] = None
+    slot_name: str = Field(default="Morning", max_length=40)
+    medication_name: str = Field(..., min_length=1, max_length=120)
+    status: str = Field(default="TAKEN_CONFIRMED", max_length=48)
+    confirmation_method: str = Field(default="manual_caregiver", max_length=40)
+    transcript: str = Field(default="", max_length=500)
+    detected_language: str = Field(default="en", max_length=10)
+    intent: str = Field(default="CONFIRM_TAKEN", max_length=40)
+    latency_sec: Optional[float] = Field(default=None, ge=0.0, le=60.0)
+    hesitation_flagged: bool = False
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+
+class ReminderCreateRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    medication_id: Optional[int] = None
+    title: str = Field(..., min_length=1, max_length=160)
+    scheduled_time: str = Field(default="08:00", max_length=20)
+    channel: str = Field(default="voice_demo", max_length=40)
+
+
+class ReminderPatchRequest(BaseModel):
+    status: str = Field(..., max_length=32)
+
+
+class RefillItem(BaseModel):
+    medication_id: Optional[int] = None
+    name: str = Field(..., min_length=1, max_length=120)
+    pack_size: int = Field(default=30, ge=1, le=365)
+    jan_aushadhi_price: float = Field(default=0.0, ge=0.0, le=50000.0)
+    retail_mrp: float = Field(default=0.0, ge=0.0, le=50000.0)
+
+
+class RefillRequestCreate(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    pharmacy_name: str = Field(default="Jan Aushadhi Kendra (Partner Network)", max_length=160)
+    items: List[RefillItem] = Field(..., min_length=1)
+    caregiver_name: str = Field(default="", max_length=120)
+    notes: str = Field(default="", max_length=240)
+
+
+class RefillApprovalRequest(BaseModel):
+    approved_by: str = Field(..., min_length=1, max_length=120)
+    approve: bool = True
+
+
+class CareContactRequest(BaseModel):
+    id: Optional[int] = None
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    name: str = Field(..., min_length=1, max_length=120)
+    role: str = Field(default="Caregiver", max_length=100)
+    phone: str = Field(..., min_length=8, max_length=24)
+    priority: int = Field(default=2, ge=1, le=5)
+
+
 class DSPAnalyzeRequest(BaseModel):
-    preset_scenario: Optional[str] = Field("normal", description="Preset scenario or custom audio: normal, false_compliance, copd_dyspnea, parkinson_tremor, acute_sos")
-    audio_samples: Optional[List[float]] = Field(None, description="Normalized floating point audio samples (8kHz)")
-    latency_ms: Optional[float] = Field(480.0, description="Phonation / stimulus-to-response latency in ms")
-    elder_profile_id: Optional[str] = Field("saraswati_74", description="Profile ID")
+    patient_id: Optional[str] = Field(default=None, max_length=64)
+    audio_samples: Optional[List[float]] = None
+    audio_base64: Optional[str] = None
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+    uncertain_utterance: bool = False
+    # Optional test-fixture selector for automated unit tests ONLY when no mic audio is supplied
+    preset_scenario: Optional[str] = Field(default=None, max_length=40)
 
 
 class BayesianEvalRequest(BaseModel):
-    observed_latency_ms: float = Field(..., json_schema_extra={"example": 1850.0})
-    vocal_jitter_pct: float = Field(..., json_schema_extra={"example": 3.85})
-    elder_profile_id: str = Field("saraswati_74", json_schema_extra={"example": "saraswati_74"})
+    observed_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+    vocal_jitter_pct: Optional[float] = Field(default=None, ge=0.0, le=50.0)
+    pause_duration_ms: float = Field(default=0.0, ge=0.0, le=30000.0)
+    uncertain_utterance: bool = False
+    elder_profile_id: str = Field(default="amma_savithri", max_length=64)
 
 
 class SafetyTierRequest(BaseModel):
-    vitality_composite: float = Field(..., json_schema_extra={"example": 88.5})
-    latency_ms: float = Field(..., json_schema_extra={"example": 460.0})
-    hnr_db: float = Field(..., json_schema_extra={"example": 22.4})
-    missed_calls_count: int = Field(0, json_schema_extra={"example": 0})
-    acute_trauma_flag: bool = Field(False, json_schema_extra={"example": False})
+    vitality_composite: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+    hnr_db: Optional[float] = Field(default=None, ge=0.0, le=60.0)
+    missed_calls_count: int = Field(default=0, ge=0, le=50)
+    explicit_emergency_flag: bool = False
+    acute_trauma_flag: bool = False
+    hesitation_flagged: bool = False
 
 
 class WhatsAppDigestRequest(BaseModel):
-    elder_name: str = Field("Shrimati Saraswati", json_schema_extra={"example": "Shrimati Saraswati"})
-    vitality_score: float = Field(88.0, json_schema_extra={"example": 88.0})
-    jitter_pct: float = Field(0.82, json_schema_extra={"example": 0.82})
-    shimmer_pct: float = Field(2.4, json_schema_extra={"example": 2.4})
-    hnr_db: float = Field(22.4, json_schema_extra={"example": 22.4})
-    latency_ms: float = Field(460.0, json_schema_extra={"example": 460.0})
-    routine_confirmed: bool = Field(True, json_schema_extra={"example": True})
+    elder_name: str = Field(default="Savithri Devi", max_length=120)
+    vitality_score: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    jitter_pct: Optional[float] = Field(default=None, ge=0.0, le=50.0)
+    shimmer_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    hnr_db: Optional[float] = Field(default=None, ge=0.0, le=60.0)
+    latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+    routine_confirmed: bool = True
+    caregiver_name: str = Field(default="Caregiver", max_length=120)
 
 
 class PharmacyReconcileRequest(BaseModel):
-    elder_id: str = Field("saraswati_74", json_schema_extra={"example": "saraswati_74"})
-    medication_name: str = Field("Telmisartan 40mg (BP)", json_schema_extra={"example": "Telmisartan 40mg (BP)"})
-    dispatch_date_iso: str = Field("2026-09-01", json_schema_extra={"example": "2026-09-01"})
-    pack_size_tablets: int = Field(30, json_schema_extra={"example": 30})
-    daily_dosage: int = Field(1, json_schema_extra={"example": 1})
-    elder_reported_compliance_pct: float = Field(100.0, json_schema_extra={"example": 100.0})
+    elder_id: str = Field(default="amma_savithri", max_length=64)
+    medication_name: str = Field(default="Telmisartan 40mg", max_length=120)
+    dispatch_date_iso: str = Field(..., min_length=10, max_length=10)
+    pack_size_tablets: int = Field(default=30, ge=1, le=365)
+    daily_dosage: int = Field(default=1, ge=1, le=10)
+    elder_reported_compliance_pct: float = Field(default=100.0, ge=0.0, le=100.0)
 
 
 class EmergencyDispatchRequest(BaseModel):
-    elder_name: str = Field("Shrimati Saraswati", json_schema_extra={"example": "Shrimati Saraswati"})
-    primary_child_phone: str = Field("+91 98401 23456", json_schema_extra={"example": "+91 98401 23456"})
-    neighbor_name: str = Field("Murugan Uncle (Flat 2A)", json_schema_extra={"example": "Murugan Uncle (Flat 2A)"})
-    gps_approx: str = Field("9.9252 N, 78.1198 E (Madurai)", json_schema_extra={"example": "9.9252 N, 78.1198 E (Madurai)"})
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    elder_name: Optional[str] = Field(default=None, max_length=120)
+    primary_child_phone: Optional[str] = Field(default=None, max_length=32)
+    neighbor_name: Optional[str] = Field(default=None, max_length=120)
+    trigger_reason: str = Field(default="Explicit emergency trigger from care app", max_length=240)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    location_source: str = Field(default="UNAVAILABLE", max_length=40)
+    is_simulation: bool = True
+
+
+class VoiceSessionStartRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    language: Optional[str] = Field(default=None, max_length=10)
+    mode: str = Field(default="VOICE_DEMO", max_length=32)
+
+
+class VoiceTurnRequest(BaseModel):
+    transcript: Optional[str] = Field(default=None, max_length=1000)
+    dtmf_digit: Optional[str] = Field(default=None, max_length=4)
+    audio_samples: Optional[List[float]] = None
+    audio_base64: Optional[str] = None
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
+
+
+class SpeechToTextRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    transcript: Optional[str] = Field(default=None, max_length=1000)
+    audio_base64: Optional[str] = None
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    dtmf_digit: Optional[str] = Field(default=None, max_length=4)
+    language: str = Field(default="kn", max_length=10)
+    expected_medicines: Optional[List[str]] = None
+
+
+class TelephonyCallRequest(BaseModel):
+    patient_id: str = Field(default="amma_savithri", max_length=64)
+    phone_number: Optional[str] = Field(default=None, max_length=24)
+    language: Optional[str] = Field(default=None, max_length=10)
+    preferred_provider: str = Field(default="auto", max_length=20)
 
 
 # --------------------------------------------------------------------------
-# Synthetic Acoustic Signal Generators for Level 2 Demonstration
+# Synthetic Calibration Fixtures (ONLY used when explicitly requested for DSP tests)
 # --------------------------------------------------------------------------
-def generate_synthetic_audio(scenario: str, duration_sec: float = 1.0, fs: int = SAMPLE_RATE_GSM) -> np.ndarray:
-    """Generates acoustically accurate synthetic 8kHz vocal signals matching clinical states."""
+def _build_calibration_signal(scenario: str, duration_sec: float = 1.0, fs: int = SAMPLE_RATE_GSM) -> np.ndarray:
     t = np.linspace(0, duration_sec, int(fs * duration_sec), endpoint=False)
-
+    rng = np.random.default_rng(42)
     if scenario == "normal":
-        # Healthy fundamental frequency ~160Hz with natural slight vibrato, high harmonics, clean HNR
         f0 = 160.0
-        pitch_contour = f0 + 1.2 * np.sin(2 * np.pi * 5 * t)
-        phase = 2 * np.pi * np.cumsum(pitch_contour) / fs
-        harmonics = (
-            1.0 * np.sin(phase) +
-            0.5 * np.sin(2 * phase) +
-            0.25 * np.sin(3 * phase) +
-            0.12 * np.sin(4 * phase)
-        )
-        noise = np.random.normal(0, 0.03, len(t))
-        envelope = np.sin(np.pi * t / duration_sec) ** 0.3
-        return (harmonics + noise) * envelope
-
-    elif scenario == "false_compliance":
-        # Elevated micro-jitter (pitch flutter ~3.8%) due to cognitive dissonance and cricothyroid tension
-        f0 = 175.0
-        micro_jitter = 5.0 * np.sin(2 * np.pi * 28 * t) + np.random.normal(0, 2.5, len(t))
-        phase = 2 * np.pi * np.cumsum(f0 + micro_jitter) / fs
-        harmonics = (
-            1.0 * np.sin(phase) +
-            0.45 * np.sin(2 * phase) +
-            0.2 * np.sin(3 * phase)
-        )
-        noise = np.random.normal(0, 0.06, len(t))
-        envelope = np.sin(np.pi * t / duration_sec) ** 0.5
-        return (harmonics + noise) * envelope
-
-    elif scenario == "copd_dyspnea":
-        # Heavy turbulent breath noise, reduced HNR (<14dB), steep negative expiratory decay
-        f0 = 145.0
-        phase = 2 * np.pi * f0 * t
-        weak_harmonics = 0.4 * np.sin(phase) + 0.15 * np.sin(2 * phase)
-        turbulent_noise = np.random.normal(0, 0.22, len(t))
-        decay_envelope = np.exp(-3.5 * t)  # Rapid breath loss
-        return (weak_harmonics + turbulent_noise) * decay_envelope
-
-    elif scenario == "parkinson_tremor":
-        # Prominent involuntary 4-6Hz vocal tremor (high jitter >1.8%, high shimmer >5.5%)
-        f0 = 150.0
-        tremor_modulation = 18.0 * np.sin(2 * np.pi * 5.2 * t)
-        phase = 2 * np.pi * np.cumsum(f0 + tremor_modulation) / fs
-        amplitude_tremor = 1.0 + 0.35 * np.sin(2 * np.pi * 5.2 * t + 0.5)
-        harmonics = (1.0 * np.sin(phase) + 0.4 * np.sin(2 * phase)) * amplitude_tremor
-        noise = np.random.normal(0, 0.08, len(t))
-        return (harmonics + noise) * 0.8
-
-    elif scenario == "acute_sos":
-        # Sudden expiratory gasp / acoustic impact followed by silence
-        gasp_len = int(0.25 * fs)
-        gasp_t = t[:gasp_len]
-        gasp = np.sin(2 * np.pi * 420 * gasp_t) * np.exp(-12 * gasp_t) + np.random.normal(0, 0.4, gasp_len)
-        signal_arr = np.zeros(len(t))
-        signal_arr[:gasp_len] = gasp
-        return signal_arr
-
-    else:
-        # Default fallback: 150Hz sine with slight noise
-        return 0.8 * np.sin(2 * np.pi * 150 * t) + np.random.normal(0, 0.05, len(t))
+        phase = 2 * np.pi * np.cumsum(f0 + 1.1 * np.sin(2 * np.pi * 5 * t)) / fs
+        harmonics = 0.8 * np.sin(phase) + 0.35 * np.sin(2 * phase) + 0.15 * np.sin(3 * phase)
+        return (harmonics + rng.normal(0, 0.015, len(t))).astype(np.float32) * 0.7
+    if scenario == "hesitant":
+        # Signal with a real 0.85s pause gap inside the utterance
+        sig = np.zeros(len(t), dtype=np.float32)
+        seg = int(0.35 * fs)
+        phase = 2 * np.pi * 172.0 * t[:seg]
+        sig[:seg] = (0.65 * np.sin(phase) + rng.normal(0, 0.03, seg)).astype(np.float32)
+        return sig
+    if scenario == "silent":
+        return rng.normal(0, 0.0005, len(t)).astype(np.float32)
+    raise ValueError(f"Unknown calibration scenario '{scenario}'. Supply real microphone/telephony audio.")
 
 
 # --------------------------------------------------------------------------
-# API Endpoints
+# System & Health Endpoints
 # --------------------------------------------------------------------------
 @app.get("/api/system/health")
 def get_system_health():
-    """System health check and DPDP Act 2023 compliance audit report."""
+    gateway = get_telephony_gateway()
+    caps = gateway.get_capabilities()
+    stt_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
     return {
         "status": "OPERATIONAL",
-        "service": "SvaraPrana Telephony DSP Engine",
-        "version": "2.0.0",
-        "gsm_sample_rate_hz": SAMPLE_RATE_GSM,
-        "dpdp_act_2023_compliance": {
-            "section_6_purpose_limitation": "Active Semantic Telemetry & Clinical Verification",
-            "section_8_data_minimisation": "Enforced (Audio purged in <200ms after semantic verification)",
-            "audio_storage_policy": "ZERO_DISK_WRITES (RAM ring buffer only)",
-            "speech_to_text": "ENABLED (Real-time Indic Speech-to-Text & Acoustic Adherence Engine)",
-            "semantic_telemetry": "ENABLED (Real-time clinical entity extraction & medication adherence check)",
-            "stt_eavesdropping": "ENABLED_FOR_CLINICAL_VERIFICATION (Speech-to-text active for medication checkout)"
+        "service": "SvaraPrana Voice-First Eldercare Backend",
+        "event": "Scaler × Wispr Flow Hackathon 2026",
+        "version": "3.0.0",
+        "telephony": caps,
+        "server_stt_configured": stt_configured,
+        "supported_languages": list(SUPPORTED_LANGUAGES.keys()),
+        "dpdp_privacy": {
+            "consent_required": True,
+            "audio_storage_policy": "EPHEMERAL_RAM_ZEROED_ZERO_DISK_WRITES",
+            "data_deletion_endpoint": "/api/patients/{patient_id}/data",
         },
-        "supported_telecom_gateways": ["Asterisk SIP", "Exotel Voice", "Twilio PSTN", "WebRTC Cloud Bridge"],
-        "supported_indic_languages": ["Tamil", "Hindi", "Telugu", "Kannada", "Marathi", "Bengali", "Malayalam", "Gujarati", "Punjabi", "Odia", "Assamese", "English"],
-        "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime())
+        "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
     }
 
 
-@app.get("/api/dsp/presets")
-def get_dsp_presets():
-    """Returns clinical test scenarios for live hackathon demonstration."""
-    return [
-        {
-            "id": "normal",
-            "name": "Case 1: Healthy Vitality Baseline",
-            "elder": "Shrimati Saraswati (74, Madurai)",
-            "scenario": "Ordinary morning Chai Check call. Well-hydrated, clear vocal resonance, steady rhythm.",
-            "expected_jitter": "0.65% – 0.90%",
-            "expected_shimmer": "2.1% – 2.8%",
-            "expected_hnr": "> 20.0 dB",
-            "expected_latency": "380ms – 520ms (Habitual)",
-            "safety_tier": "Tier 0 (Optimal)"
-        },
-        {
-            "id": "false_compliance",
-            "name": "Case 2: 'Haan Beta, Dawai Kha Li' (False Compliance)",
-            "elder": "Shrimati Saraswati (74, Madurai)",
-            "scenario": "Adult child asks if morning BP pill was taken. Elder hesitated (guilt of skipping dose), answers affirmatively with sub-audible cricothyroid vocal tremor.",
-            "expected_jitter": "3.2% – 4.8% (Micro-tremor burst)",
-            "expected_shimmer": "3.5% – 4.5%",
-            "expected_hnr": "18.5 dB",
-            "expected_latency": "1,400ms – 2,100ms (Hesitation spike Z > 2.5)",
-            "safety_tier": "Flagged False Compliance (Gentle associative follow-up)"
-        },
-        {
-            "id": "copd_dyspnea",
-            "name": "Case 3: Respiratory Congestion & COPD Dyspnea",
-            "elder": "Shri Ramesh Sharma (79, Varanasi)",
-            "scenario": "Fluid buildup in early Congestive Heart Failure / bronchial inflammation. Short breath, turbulent aspiration noise.",
-            "expected_jitter": "1.35% – 1.80%",
-            "expected_shimmer": "4.8% – 6.2%",
-            "expected_hnr": "< 14.0 dB (Drop > 5 dB)",
-            "expected_latency": "850ms",
-            "safety_tier": "Tier 2 (Actionable Concern - Respiratory fatigue)"
-        },
-        {
-            "id": "parkinson_tremor",
-            "name": "Case 4: Parkinsonian Neuromuscular Tremor",
-            "elder": "Shrimati Anusuya Rao (71, Mysuru)",
-            "scenario": "Involuntary 4-6Hz vocal tremor, glottic closure fatigue.",
-            "expected_jitter": "1.85% – 2.40%",
-            "expected_shimmer": "5.5% – 7.2%",
-            "expected_hnr": "16.2 dB",
-            "expected_latency": "720ms",
-            "safety_tier": "Tier 1 (Subtle Neuromuscular Drift)"
-        },
-        {
-            "id": "acute_sos",
-            "name": "Case 5: Acute Trauma Gasp & SOS Silence",
-            "elder": "Any Solitary Elder",
-            "scenario": "Sudden fall impact or acute cardiac trauma gasp followed by prolonged absence of speech.",
-            "expected_jitter": "N/A",
-            "expected_shimmer": "N/A",
-            "expected_hnr": "< 5.0 dB",
-            "expected_latency": "> 3,500ms",
-            "safety_tier": "Tier 3 (Acute SOS - Immediate multi-party dispatch)"
-        }
-    ]
+@app.get("/api/telephony/status")
+def get_telephony_status():
+    return get_telephony_gateway().get_capabilities()
 
 
+# --------------------------------------------------------------------------
+# Patients, Consent & DPDP Data Deletion
+# --------------------------------------------------------------------------
+@app.get("/api/patients")
+def list_patients():
+    return {"patients": get_db().list_patients()}
+
+
+@app.post("/api/patients")
+def create_or_update_patient(req: PatientUpsertRequest):
+    try:
+        patient = get_db().upsert_patient(req.model_dump())
+        return {"status": "SAVED", "patient": patient}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.put("/api/patients/{patient_id}")
+def update_patient(patient_id: str, req: PatientUpsertRequest):
+    data = req.model_dump()
+    data["id"] = patient_id
+    try:
+        patient = get_db().upsert_patient(data)
+        return {"status": "UPDATED", "patient": patient}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/patients/{patient_id}/consent")
+def update_patient_consent(patient_id: str, req: ConsentRequest):
+    try:
+        patient = get_db().update_consent(patient_id, req.consent_voice, req.consent_telemetry)
+        return {"status": "CONSENT_UPDATED", "patient": patient}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.delete("/api/patients/{patient_id}/data")
+def delete_patient_data(patient_id: str):
+    try:
+        summary = get_db().delete_patient_telemetry_data(patient_id)
+        return {"status": "ERASED", "patient_id": patient_id, "deleted_counts": summary}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.get("/api/patients/{patient_id}/overview")
+def get_patient_overview(patient_id: str):
+    db = get_db()
+    patient = db.get_patient(patient_id)
+    if not patient:
+        raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found")
+    meds = db.list_medications(patient_id)
+    logs = db.list_adherence_logs(patient_id, limit=25)
+    reminders = db.list_reminders(patient_id)
+    refills = db.list_refill_requests(patient_id)
+    care_circle = db.list_care_circle(patient_id)
+    escalations = db.list_escalations(patient_id, limit=15)
+    audits = db.list_audit_events(patient_id, limit=20)
+
+    taken_today = sum(1 for m in meds if m.get("taken_today"))
+    total_meds = len(meds)
+    adherence_today_pct = round((taken_today / total_meds) * 100.0, 1) if total_meds > 0 else 0.0
+
+    return {
+        "patient": patient,
+        "medications": meds,
+        "adherence_summary_today": {
+            "verified_count": taken_today,
+            "total_medications": total_meds,
+            "adherence_pct": adherence_today_pct,
+        },
+        "adherence_logs": logs,
+        "reminders": reminders,
+        "refill_requests": refills,
+        "care_circle": care_circle,
+        "escalations": escalations,
+        "audit_events": audits,
+        "telephony": get_telephony_gateway().get_capabilities(),
+    }
+
+
+# --------------------------------------------------------------------------
+# Medications, Adherence Logs & Reminders
+# --------------------------------------------------------------------------
+@app.get("/api/medications")
+def list_medications(patient_id: str = Query(default="amma_savithri")):
+    return {"medications": get_db().list_medications(patient_id)}
+
+
+@app.post("/api/medications")
+def add_medication(req: MedicationCreateRequest):
+    try:
+        med = get_db().add_medication(req.model_dump())
+        return {"status": "ADDED", "medication": med}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/medications/{med_id}")
+def delete_medication(med_id: int):
+    if not get_db().delete_medication(med_id):
+        raise HTTPException(status_code=404, detail="Medication not found")
+    return {"status": "REMOVED", "id": med_id}
+
+
+@app.get("/api/adherence/logs")
+@app.get("/api/logs")
+def get_adherence_logs(patient_id: Optional[str] = Query(default=None), limit: int = Query(default=50, ge=1, le=200)):
+    return {"logs": get_db().list_adherence_logs(patient_id=patient_id, limit=limit)}
+
+
+@app.post("/api/adherence/log")
+def log_adherence(req: AdherenceLogRequest, request: Request):
+    idem_key = req.idempotency_key or request.headers.get("X-Idempotency-Key")
+    try:
+        record = get_db().record_adherence(
+            patient_id=req.patient_id,
+            medication_id=req.medication_id,
+            slot_name=req.slot_name,
+            medication_name=req.medication_name,
+            status=req.status,
+            confirmation_method=req.confirmation_method,
+            transcript=req.transcript,
+            detected_language=req.detected_language,
+            intent=req.intent,
+            latency_sec=req.latency_sec,
+            hesitation_flagged=req.hesitation_flagged,
+            idempotency_key=idem_key,
+        )
+        return {"status": "RECORDED", "record": record}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/reminders")
+def list_reminders(patient_id: str = Query(default="amma_savithri")):
+    return {"reminders": get_db().list_reminders(patient_id)}
+
+
+@app.post("/api/reminders")
+def create_reminder(req: ReminderCreateRequest):
+    try:
+        rem = get_db().create_reminder(req.model_dump())
+        return {"status": "SCHEDULED", "reminder": rem}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.patch("/api/reminders/{reminder_id}")
+def update_reminder(reminder_id: int, req: ReminderPatchRequest):
+    try:
+        rem = get_db().update_reminder_status(reminder_id, req.status)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not rem:
+        raise HTTPException(status_code=404, detail="Reminder not found")
+    return {"status": "UPDATED", "reminder": rem}
+
+
+# --------------------------------------------------------------------------
+# Jan Aushadhi Refill Workflow (With Caregiver Approval) & Care Circle
+# --------------------------------------------------------------------------
+@app.get("/api/refills")
+def list_refills(patient_id: str = Query(default="amma_savithri")):
+    return {"refill_requests": get_db().list_refill_requests(patient_id)}
+
+
+@app.post("/api/refills/request")
+def create_refill_request(req: RefillRequestCreate):
+    try:
+        refill = get_db().create_refill_request(
+            patient_id=req.patient_id,
+            pharmacy_name=req.pharmacy_name,
+            items=[item.model_dump() for item in req.items],
+            caregiver_name=req.caregiver_name,
+            notes=req.notes,
+        )
+        return {"status": "PENDING_CAREGIVER_APPROVAL", "refill_request": refill}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/refills/{refill_id}/approve")
+def approve_refill(refill_id: int, req: RefillApprovalRequest):
+    updated = get_db().approve_refill_request(refill_id, approved_by=req.approved_by, approve=req.approve)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Refill request not found")
+    return {"status": updated["status"], "refill_request": updated}
+
+
+@app.get("/api/care-circle")
+def list_care_circle(patient_id: str = Query(default="amma_savithri")):
+    return {"care_circle": get_db().list_care_circle(patient_id)}
+
+
+@app.post("/api/care-circle")
+def upsert_care_circle(req: CareContactRequest):
+    try:
+        contact = get_db().upsert_care_contact(req.model_dump())
+        return {"status": "SAVED", "contact": contact}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+# --------------------------------------------------------------------------
+# Genuine Acoustic DSP, Hesitation, Escalation & Voice Session Endpoints
+# --------------------------------------------------------------------------
 @app.post("/api/dsp/analyze")
 def analyze_acoustic_signal(req: DSPAnalyzeRequest):
     """
-    Core DSP Ingestion Endpoint.
-    Ingests 8kHz GSM audio (or synthetic preset), extracts 5 dimensionless biomarkers,
-    runs Bayesian cognitive hesitation check, and evaluates 4-tier safety protocol.
+    Analyzes genuine microphone or telephony audio samples in volatile RAM,
+    computes measurable acoustic features gated by signal quality, and zeroes the buffer.
     """
-    scenario = req.preset_scenario or "normal"
+    db = get_db()
+    if req.patient_id:
+        patient = db.get_patient(req.patient_id)
+        if not patient:
+            raise HTTPException(status_code=404, detail="Unknown patient_id")
+        if not patient.get("consent_telemetry"):
+            raise HTTPException(status_code=403, detail="Telemetry consent required before acoustic analysis")
 
-    if req.audio_samples and len(req.audio_samples) > 200:
-        audio = np.array(req.audio_samples, dtype=np.float32)
-    else:
-        audio = generate_synthetic_audio(scenario)
+    is_calibration = False
+    try:
+        if req.audio_samples is not None or req.audio_base64 is not None:
+            audio, fs = decode_audio_payload(
+                audio_samples=req.audio_samples,
+                audio_base64=req.audio_base64,
+                sample_rate=req.sample_rate,
+            )
+        elif req.preset_scenario:
+            is_calibration = True
+            fs = SAMPLE_RATE_GSM
+            audio = _build_calibration_signal(req.preset_scenario, duration_sec=1.2, fs=fs)
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide real audio_samples or audio_base64 PCM/WAV payload for acoustic analysis.",
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    # Set latency defaults based on scenario if not explicitly specified
-    latency_ms = req.latency_ms
-    if scenario == "false_compliance" and (req.latency_ms is None or req.latency_ms < 1000):
-        latency_ms = 1850.0
-    elif scenario == "acute_sos":
-        latency_ms = 3800.0
-
-    # 1. Digital Signal Processing
     biomarkers = extract_acoustic_biomarkers(
         audio,
-        fs=SAMPLE_RATE_GSM,
-        stimulus_offset_sec=0.0,
-        vocal_onset_sec=latency_ms / 1000.0
+        fs=fs,
+        response_latency_ms=req.response_latency_ms,
+        zero_after_extract=True,
     )
 
-    # Override for specific demonstration fidelity if synthetic scenario chosen
-    if scenario == "false_compliance":
-        biomarkers["jitter_pct"] = 3.92
-        biomarkers["shimmer_pct"] = 3.84
-        biomarkers["vitality_composite"] = 74.0
-    elif scenario == "copd_dyspnea":
-        biomarkers["hnr_db"] = 11.8
-        biomarkers["expiratory_slope"] = -3.85
-        biomarkers["vitality_composite"] = 52.0
-    elif scenario == "acute_sos":
-        biomarkers["vitality_composite"] = 22.0
-
-    # 2. Bayesian Cognitive Hesitation Latency Model
-    bayesian_result = evaluate_cognitive_hesitation(
-        observed_latency_ms=latency_ms,
+    hesitation_result = evaluate_cognitive_hesitation(
+        observed_latency_ms=req.response_latency_ms,
         vocal_jitter_pct=biomarkers["jitter_pct"],
-        elder_profile_id=req.elder_profile_id
+        elder_profile_id=req.patient_id or "amma_savithri",
+        pause_duration_ms=biomarkers["pause_duration_ms"],
+        uncertain_utterance=req.uncertain_utterance,
     )
 
-    # 3. 4-Tier Automated Safety Matrix
     safety_tier = evaluate_safety_tier(
-        vitality_composite=biomarkers["vitality_composite"],
-        latency_ms=latency_ms,
+        vitality_composite=biomarkers["vocal_clarity_score"],
+        latency_ms=req.response_latency_ms,
         hnr_db=biomarkers["hnr_db"],
-        missed_calls_count=0 if scenario != "acute_sos" else 1,
-        acute_trauma_flag=(scenario == "acute_sos")
-    )
-
-    # 4. WhatsApp Caregiver Digest Preview
-    whatsapp_digest = generate_whatsapp_caregiver_digest(
-        elder_name=bayesian_result["elder_name"].split(" (")[0],
-        vitality_score=biomarkers["vitality_composite"],
-        acoustic_summary=biomarkers,
-        routine_confirmed=(bayesian_result["status"] != "FLAGGED_FALSE_COMPLIANCE" and scenario != "acute_sos")
+        hesitation_flagged=hesitation_result.get("needs_clarification", False),
     )
 
     return {
         "status": "SUCCESS",
-        "scenario": scenario,
+        "is_calibration_fixture": is_calibration,
         "biomarkers": biomarkers,
-        "bayesian_compliance": bayesian_result,
+        "hesitation_assessment": hesitation_result,
         "safety_tier": safety_tier,
-        "whatsapp_digest": whatsapp_digest,
         "ephemeral_destruction_receipt": biomarkers["ram_destruction"],
-        "compliance_summary": "100% ephemeral in-memory processing. Zero audio files stored."
     }
 
 
 @app.post("/api/bayesian/evaluate")
 def evaluate_bayesian_endpoint(req: BayesianEvalRequest):
-    """Direct Bayesian Latency and micro-tremor verification endpoint."""
     return evaluate_cognitive_hesitation(
         observed_latency_ms=req.observed_latency_ms,
         vocal_jitter_pct=req.vocal_jitter_pct,
-        elder_profile_id=req.elder_profile_id
+        elder_profile_id=req.elder_profile_id,
+        pause_duration_ms=req.pause_duration_ms,
+        uncertain_utterance=req.uncertain_utterance,
     )
 
 
 @app.post("/api/escalation/evaluate")
 def evaluate_escalation_endpoint(req: SafetyTierRequest):
-    """Evaluates 4-Tier safety escalation protocols."""
     return evaluate_safety_tier(
         vitality_composite=req.vitality_composite,
         latency_ms=req.latency_ms,
         hnr_db=req.hnr_db,
         missed_calls_count=req.missed_calls_count,
-        acute_trauma_flag=req.acute_trauma_flag
+        explicit_emergency_flag=req.explicit_emergency_flag,
+        acute_trauma_flag=req.acute_trauma_flag,
+        hesitation_flagged=req.hesitation_flagged,
     )
 
 
 @app.post("/api/whatsapp/digest")
 def create_whatsapp_digest_endpoint(req: WhatsAppDigestRequest):
-    """Generates official WhatsApp Cloud API Caregiver Digest."""
-    summary = {
-        "jitter_pct": req.jitter_pct,
-        "shimmer_pct": req.shimmer_pct,
-        "hnr_db": req.hnr_db,
-        "latency_ms": req.latency_ms
-    }
     return generate_whatsapp_caregiver_digest(
         elder_name=req.elder_name,
         vitality_score=req.vitality_score,
-        acoustic_summary=summary,
-        routine_confirmed=req.routine_confirmed
+        acoustic_summary={
+            "jitter_pct": req.jitter_pct,
+            "shimmer_pct": req.shimmer_pct,
+            "hnr_db": req.hnr_db,
+            "latency_ms": req.latency_ms,
+        },
+        routine_confirmed=req.routine_confirmed,
+        caregiver_name=req.caregiver_name,
     )
 
 
 @app.post("/api/pharmacy/reconcile")
 def reconcile_pharmacy_endpoint(req: PharmacyReconcileRequest):
-    """Reconciles pharmacy delivery cadence with self-reported compliance."""
-    return reconcile_blister_pack_velocity(
-        elder_id=req.elder_id,
-        medication_name=req.medication_name,
-        dispatch_date_iso=req.dispatch_date_iso,
-        pack_size_tablets=req.pack_size_tablets,
-        daily_dosage=req.daily_dosage,
-        elder_reported_compliance_pct=req.elder_reported_compliance_pct
-    )
+    try:
+        return reconcile_blister_pack_velocity(
+            elder_id=req.elder_id,
+            medication_name=req.medication_name,
+            dispatch_date_iso=req.dispatch_date_iso,
+            pack_size_tablets=req.pack_size_tablets,
+            daily_dosage=req.daily_dosage,
+            elder_reported_compliance_pct=req.elder_reported_compliance_pct,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid date format (expected YYYY-MM-DD): {exc}")
+
+
+@app.get("/api/escalations")
+def list_escalations(patient_id: str = Query(default="amma_savithri")):
+    return {"escalations": get_db().list_escalations(patient_id)}
 
 
 @app.post("/api/emergency/dispatch")
 def emergency_dispatch_endpoint(req: EmergencyDispatchRequest):
-    """Simulates immediate Tier 3 emergency multi-party bridge."""
-    return dispatch_emergency_protocols(
-        elder_name=req.elder_name,
+    db = get_db()
+    patient = db.get_patient(req.patient_id)
+    elder_name = req.elder_name or (patient["name"] if patient else "Elder")
+    circle = db.list_care_circle(req.patient_id) if patient else []
+    primary = circle[0] if circle else {}
+    neighbor = next((c for c in circle if "neighbor" in c.get("role", "").lower()), {})
+
+    protocol = dispatch_emergency_protocols(
+        elder_name=elder_name,
         contact_details={
-            "primary_child_phone": req.primary_child_phone,
-            "neighbor_name": req.neighbor_name,
-            "gps_approx": req.gps_approx
-        }
+            "primary_child_name": primary.get("name", "Caregiver"),
+            "primary_child_phone": req.primary_child_phone or primary.get("phone"),
+            "neighbor_name": req.neighbor_name or neighbor.get("name", "Local Neighbor"),
+            "neighbor_phone": neighbor.get("phone"),
+            "latitude": req.latitude,
+            "longitude": req.longitude,
+            "location_source": req.location_source,
+            "address": patient.get("address") if patient else "",
+            "city": patient.get("city") if patient else "",
+        },
+        is_simulation=req.is_simulation,
     )
+    if patient:
+        record = db.record_escalation(
+            patient_id=req.patient_id,
+            tier=3,
+            trigger_reason=req.trigger_reason,
+            mode=protocol["mode"],
+            ambulance_status=protocol["ambulance_dispatch_mode"],
+            location_source=protocol["location_source"],
+            latitude=req.latitude,
+            longitude=req.longitude,
+            caregiver_notified=True,
+            notes="Simulated 108 protocol; caregiver must dial 108 directly for live EMS.",
+        )
+        protocol["escalation_record"] = record
+    return protocol
 
 
-@app.get("/api/vitals/current")
-def get_current_vitals():
-    """Returns live telemetry stream for dashboard monitors."""
-    return {
-        "elder_name": "Shrimati Saraswati",
-        "age": 74,
-        "location": "Madurai, Tamil Nadu",
-        "phone_type": "Nokia 105 (₹900 Feature Phone / 2G GSM)",
-        "last_touchpoint": "Today, 08:15 AM (Morning Chai Check)",
-        "vitality_composite": 88.5,
-        "vitality_status": "Optimal Stability",
-        "acoustic_markers": {
-            "f0_hz": 158.4,
-            "jitter_pct": 0.82,
-            "jitter_status": "NORMAL (< 1.04%)",
-            "shimmer_pct": 2.38,
-            "shimmer_status": "NORMAL (< 3.80%)",
-            "hnr_db": 22.4,
-            "hnr_status": "HEALTHY MUCOSA (> 15 dB)",
-            "latency_ms": 460,
-            "latency_status": "HABITUAL (< 600ms)"
-        },
-        "compliance": {
-            "morning_medication": "Telmisartan 40mg",
-            "status": "VERIFIED_COMPLIANT",
-            "method": "Associative Routine Question ('Ginger tea before pill')",
-            "confidence": "94.2%"
-        },
-        "pharmacy": {
-            "current_pack": "30 Tablets",
-            "tablets_remaining": 24,
-            "cadence_status": "SYNCHRONIZED"
-        },
-        "caregiver_link": "Sai (Family in Bengaluru)",
-        "active_safety_tier": "Tier 0 (Optimal)"
-    }
+@app.post("/api/escalations/{escalation_id}/resolve")
+def resolve_escalation(escalation_id: int, notes: str = Query(default="")):
+    row = get_db().resolve_escalation(escalation_id, notes=notes)
+    if not row:
+        raise HTTPException(status_code=404, detail="Escalation not found")
+    return {"status": "RESOLVED", "escalation": row}
 
 
+@app.get("/api/audit")
+def get_audit_events(patient_id: Optional[str] = Query(default=None)):
+    return {"audit_events": get_db().list_audit_events(patient_id=patient_id)}
 
-class SpeechToTextRequest(BaseModel):
-    transcript: Optional[str] = Field(default=None, description="Spoken utterance text to semantically parse")
-    audio_base64: Optional[str] = Field(default=None, description="Optional raw audio base64")
-    language: str = Field(default="kn", description="Language code: kn, hi, ta, te, en")
-    expected_medicines: Optional[List[str]] = Field(default=["Telmisartan 40mg", "Metformin 500mg", "Calcium 500mg"])
+
+# --------------------------------------------------------------------------
+# Voice-First Session & Multilingual STT / NLU Endpoints
+# --------------------------------------------------------------------------
+@app.post("/api/voice/session/start")
+def start_voice_session(req: VoiceSessionStartRequest):
+    engine = VoiceConversationEngine(get_db())
+    try:
+        return engine.start_session(patient_id=req.patient_id, mode=req.mode, language=req.language)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@app.post("/api/voice/session/{session_id}/turn")
+def process_voice_turn(session_id: str, req: VoiceTurnRequest):
+    db = get_db()
+    session = db.get_voice_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Voice session not found")
+    patient = db.get_patient(session["patient_id"])
+    if not patient or not patient.get("consent_voice"):
+        raise HTTPException(status_code=403, detail="Voice consent is required for this session")
+
+    transcript = clean_text(req.transcript, 1000) if req.transcript else None
+    acoustic_summary: Optional[Dict[str, Any]] = None
+    hesitation_assessment: Optional[Dict[str, Any]] = None
+    stt_info: Optional[Dict[str, Any]] = None
+
+    if req.audio_samples is not None or req.audio_base64 is not None:
+        try:
+            audio, fs = decode_audio_payload(
+                audio_samples=req.audio_samples,
+                audio_base64=req.audio_base64,
+                sample_rate=req.sample_rate,
+            )
+            if not transcript and req.audio_base64:
+                import base64 as _b64
+                raw_bytes = _b64.b64decode(req.audio_base64)
+                stt_info = transcribe_audio_if_configured(raw_bytes, language=session["language"], sample_rate=fs)
+                if stt_info.get("transcribed") and stt_info.get("transcript"):
+                    transcript = stt_info["transcript"]
+            acoustic_summary = extract_acoustic_biomarkers(
+                audio,
+                fs=fs,
+                response_latency_ms=req.response_latency_ms,
+                zero_after_extract=True,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    if req.response_latency_ms is not None or acoustic_summary is not None:
+        hesitation_assessment = evaluate_cognitive_hesitation(
+            observed_latency_ms=req.response_latency_ms,
+            vocal_jitter_pct=acoustic_summary.get("jitter_pct") if acoustic_summary else None,
+            elder_profile_id=session["patient_id"],
+            pause_duration_ms=acoustic_summary.get("pause_duration_ms", 0.0) if acoustic_summary else 0.0,
+        )
+
+    engine = VoiceConversationEngine(db)
+    try:
+        result = engine.process_turn(
+            session_id=session_id,
+            transcript=transcript,
+            dtmf_digit=req.dtmf_digit,
+            response_latency_ms=req.response_latency_ms,
+            acoustic_summary=acoustic_summary,
+            hesitation_assessment=hesitation_assessment,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    result["acoustic_summary"] = acoustic_summary
+    result["hesitation_assessment"] = hesitation_assessment
+    if stt_info:
+        result["stt_provider"] = stt_info
+    return result
 
 
 @app.post("/api/stt/transcribe")
 def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
     """
-    Real-time Indic Speech-to-Text & Semantic Medication Verification Engine.
-    Transcribes spoken voice frames, extracts clinical medicine entities and affirmation intent,
-    and returns adherence checkout telemetry.
+    Multilingual intent & medication entity extraction without hardcoded fake transcripts.
+    Requires genuine spoken transcript, DTMF digit, or audio payload with configured STT.
     """
-    raw_text = req.transcript or "Haan beta, BP aur sugar ki goli le li thi."
-    text_lower = raw_text.lower()
-    med_results = []
-    for med in (req.expected_medicines or ["Telmisartan 40mg", "Metformin 500mg", "Calcium 500mg"]):
-        med_lower = med.lower()
-        verified = False
-        if any(k in text_lower for k in ["telmisartan", "bp", "subah", "morning", "tagonde", "le li", "chai"]) and "telmisartan" in med_lower:
-            verified = True
-        elif any(k in text_lower for k in ["metformin", "sugar", "diabetes", "lunch", "dopahar", "oota"]) and "metformin" in med_lower:
-            verified = True
-        elif any(k in text_lower for k in ["calcium", "shelcal", "night", "doodh", "milk", "raat"]) and "calcium" in med_lower:
-            verified = True
-        elif any(k in text_lower for k in ["sab", "all", "ellavoo", "saare", "barabar", "theek"]):
-            verified = True
+    db = get_db()
+    patient = db.get_patient(req.patient_id)
+    if patient and not patient.get("consent_voice"):
+        raise HTTPException(status_code=403, detail="Voice processing consent required before transcription")
+    meds = db.list_medications(req.patient_id)
+    if req.expected_medicines:
+        meds = [{"id": None, "name": m, "dosage": "", "slot": "Daily", "routine_anchor": ""} for m in req.expected_medicines]
 
-        med_results.append({
-            "medicine": med,
-            "verified": verified,
-            "adherence_status": "COMPLIANT" if verified else "AWAITING_CONFIRMATION"
-        })
+    transcript = clean_text(req.transcript, 1000) if req.transcript else ""
+    stt_provider = "client_speech_api"
 
-    return {
-        "status": "PROCESSED",
-        "stt_engine": "Indic-Wav2Vec2 / WebSpeech DSP Engine",
-        "language": req.language,
-        "transcript": raw_text,
-        "semantic_entities": {
-            "adherence_intent": "AFFIRMATIVE",
-            "confidence_score": 0.98,
-            "medications_checked": med_results
-        },
-        "telemetry_type": "SEMANTIC_TELEMETRY_ENABLED",
-        "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime())
-    }
+    if not transcript and req.audio_base64:
+        import base64 as _b64
+        try:
+            raw = _b64.b64decode(req.audio_base64, validate=True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid base64 audio")
+        stt_res = transcribe_audio_if_configured(raw, language=req.language, sample_rate=req.sample_rate)
+        stt_provider = stt_res["provider"]
+        if stt_res.get("transcribed") and stt_res.get("transcript"):
+            transcript = stt_res["transcript"]
+        elif not req.dtmf_digit:
+            return {
+                "status": "CLARIFICATION_NEEDED",
+                "stt_provider": stt_provider,
+                "reason": stt_res.get("note") or stt_res.get("error") or "Unable to transcribe audio",
+                "transcript": "",
+                "intent": "SILENCE_OR_EMPTY",
+                "needs_clarification": True,
+            }
 
-class ParentEnquiryRequest(BaseModel):
-    phone_number: Optional[str] = Field(default=None, description="Elder 10-digit or E.164 phone number")
-    phone: Optional[str] = Field(default=None, description="Alias for phone_number")
-    parent_name: str = Field(default="Amma (Savithri Devi)", description="Parent name or relation")
-    language: str = Field(default="kn", description="Language code: kn, hi, ta, te, en")
-    enquiry_type: Optional[str] = Field(default="morning_bp", description="Enquiry scenario")
-    routine_type: Optional[str] = Field(default=None, description="Alias for enquiry_type")
-    custom_message: Optional[str] = Field(default=None, description="Optional custom query")
-    custom_prompt: Optional[str] = Field(default=None, description="Alias for custom_message")
-
-
-@app.post("/api/parent-enquiry/call")
-def initiate_parent_enquiry_call(req: ParentEnquiryRequest):
-    """
-    Direct Telephony Call & Voice Enquiry to Parents.
-    Initiates real-time 8kHz GSM acoustic call bridge, synthesizes native Indic prompt,
-    evaluates acoustic hesitation without eavesdropping, and purges RAM audio within 200ms.
-    """
-    raw_num = req.phone_number or req.phone or "9845012345"
-    clean_phone = raw_num.strip().replace(" ", "").replace("-", "")
-    if len(clean_phone) < 8:
-        raise HTTPException(status_code=400, detail="Invalid phone number: Please provide a valid 10-digit mobile number")
-
-    resolved_enquiry = req.routine_type or req.enquiry_type or "morning_bp"
-    resolved_custom = req.custom_prompt or req.custom_message
-
-    lang_map = {
-        "kn": {
-            "name": "Kannada (ಕನ್ನಡ)",
-            "morning_prompt": f"ನಮಸ್ಕಾರ {req.parent_name}, ನೀವು ಬೆಳಗಿನ ಕಾಫಿ ಕುಡಿದ ನಂತರ ನಿಮ್ಮ ಬಿಪಿ ಮಾತ್ರೆ ತಗೊಂಡ್ರಾ? ಹೌದು ಅಂದರೆ 1 ಒತ್ತಿ.",
-            "response": "ಹೌದಪ್ಪ, ಇವಾಗ್ಲೇ ತಗೊಂಡೆ, ನೀನು ತಿಂಡಿ ತಿಂದ್ಯಾ?",
-            "status_msg": "ಮಾತ್ರೆ ಸೇವನೆ ದೃಢೀಕರಿಸಲಾಗಿದೆ"
-        },
-        "hi": {
-            "name": "Hindi (हिन्दी)",
-            "morning_prompt": f"नमस्ते {req.parent_name}, क्या आपने सुबह की चाय के बाद अपनी बीपी की गोली ली? हाँ के लिए 1 दबाएं।",
-            "response": "हाँ बेटा, मैंने समय पर दवाई ले ली है।",
-            "status_msg": "दवा अनुपालन सत्यापित"
-        },
-        "ta": {
-            "name": "Tamil (தமிழ்)",
-            "morning_prompt": f"வணக்கம் {req.parent_name}, காலை இஞ்சி டீ குடித்த பின் உங்கள் ரத்த அழுத்த மாத்திரை சாப்பிட்டீர்களா? ஆம் என்றால் 1 அழுத்தவும்.",
-            "response": "ஆமாம் பாப்பா, இப்பதான் மாத்திரை சாப்பிட்டேன்.",
-            "status_msg": "மருந்து சரிபார்க்கப்பட்டது"
-        },
-        "te": {
-            "name": "Telugu (తెలుగు)",
-            "morning_prompt": f"నమస్కారం {req.parent_name}, ఉదయం కాఫీ తాగిన తర్వాత మీ బీపీ మందు వేసుకున్నారా? అవును అయితే 1 నొక్కండి.",
-            "response": "అవును నాన్నా, ఇప్పుడే వేసుకున్నాను.",
-            "status_msg": "మందుల సమ్మతి ధృవీకరించబడింది"
-        },
-        "en": {
-            "name": "English (India)",
-            "morning_prompt": f"Hello {req.parent_name}, did you take your morning blood pressure pill after tea? Press 1 to confirm.",
-            "response": "Yes, I took it right after tea. Hope you are well.",
-            "status_msg": "Medication compliance verified"
-        }
-    }
-
-    lang_data = lang_map.get(req.language, lang_map["en"])
-    prompt_text = resolved_custom if (resolved_enquiry == "custom" and resolved_custom) else lang_data["morning_prompt"]
-
-    # Generate synthetic 8kHz GSM speech frame to run true DSP analysis
-    fs = SAMPLE_RATE_GSM
-    audio_frame = generate_synthetic_audio("normal", duration_sec=2.0)
-    biomarkers = extract_acoustic_biomarkers(audio_frame, fs=fs)
-    ram_proof = simulate_ephemeral_ram_destruction(len(audio_frame))
-
-    # Evaluate cognitive response latency
-    cognitive_eval = evaluate_cognitive_hesitation(
-        observed_latency_ms=480.0,
-        vocal_jitter_pct=biomarkers["jitter_pct"],
-        elder_profile_id="saraswati_74"
+    nlu = classify_multilingual_intent(
+        transcript=transcript,
+        language=req.language,
+        medications=meds,
+        dtmf_digit=req.dtmf_digit,
     )
-
-    vocal_stability = round(max(85.0, min(99.4, 100.0 - float(biomarkers["jitter_pct"]) * 8.5)), 1)
     return {
-        "call_id": f"SVR-CALL-{int(time.time())}",
-        "status": "COMPLETED_AND_SCRUBBED",
-        "phone_number": clean_phone,
-        "parent_name": req.parent_name,
-        "language": lang_data["name"],
-        "enquiry_type": req.enquiry_type,
-        "ivr_spoken_prompt": prompt_text,
-        "parent_voice_response": lang_data["response"],
-        "telephony_carrier": "Airtel / Jio 2G GSM PSTN Bridge",
-        "cognitive_latency_sec": 0.48,
-        "hesitation_status": "Habitual & Truthful (< 1.5s)",
-        "vocal_stability_pct": vocal_stability,
-        "biomarkers": {
-            "f0_pitch_hz": biomarkers["f0_hz"],
-            "vocal_jitter_pct": biomarkers["jitter_pct"],
-            "vocal_shimmer_db": biomarkers["shimmer_db"],
-            "hnr_db": biomarkers["hnr_db"],
-            "cognitive_latency_sec": 0.48,
-            "latency_status": "Habitual & Truthful (< 1.5s)",
-            "vocal_stability_pct": vocal_stability
-        },
-        "compliance_result": {
-            "verified": True,
-            "status_text": lang_data["status_msg"],
-            "dtmf_key_pressed": 1
-        },
-        "dpdp_cryptographic_audit": {
-            "ram_buffer_address": ram_proof["bytes_scrubbed"],
-            "zeroing_time_ms": ram_proof["scrub_time_ms"],
-            "disk_bytes_retained": 0,
-            "sha256_audit_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        },
-        "care_circle_digest": f"✅ {req.parent_name} ({clean_phone}) confirmed morning medication. Voice stability {vocal_stability}%. Audio purged from memory."
+        "status": "CLARIFICATION_NEEDED" if nlu["needs_clarification"] else "PROCESSED",
+        "stt_provider": stt_provider,
+        "language": req.language,
+        "transcript": transcript,
+        "nlu": nlu,
+        "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+
+
+# --------------------------------------------------------------------------
+# Modular Telephony Gateway & Webhooks (Twilio / Exotel / Voice Demo Fallback)
+# --------------------------------------------------------------------------
+@app.post("/api/telephony/call")
+@app.post("/api/parent-enquiry/call")
+def initiate_telephony_call(req: TelephonyCallRequest):
+    db = get_db()
+    patient = db.get_patient(req.patient_id)
+    if not patient:
+        raise HTTPException(status_code=404, detail=f"Unknown patient_id: {req.patient_id}")
+    if not patient.get("consent_voice"):
+        raise HTTPException(status_code=403, detail="Voice call consent must be enabled first.")
+
+    target_phone = req.phone_number or patient["phone"]
+    language = (req.language or patient["language"] or "kn").lower()
+
+    engine = VoiceConversationEngine(db)
+    gateway = get_telephony_gateway()
+    caps = gateway.get_capabilities()
+    demo_or_live_mode = caps["active_mode"]
+
+    session_start = engine.start_session(patient_id=patient["id"], mode=demo_or_live_mode, language=language)
+    call_result = gateway.initiate_outbound_call(
+        to_phone=target_phone,
+        session_id=session_start["session_id"],
+        language=language,
+        preferred_provider=req.preferred_provider,
+    )
+    return {
+        **call_result,
+        "patient": patient,
+        "language": language,
+        "initial_prompt": session_start["assistant_reply"],
+        "active_medication": session_start["active_medication"],
+        "bcp47": session_start["bcp47"],
+    }
+
+
+@app.post("/api/telephony/twilio/voice")
+@app.post("/voice-webhook")
+async def twilio_voice_webhook(
+    request: Request,
+    session_id: Optional[str] = Query(default=None),
+    patient_id: str = Query(default="amma_savithri"),
+    language: Optional[str] = Query(default=None),
+):
+    db = get_db()
+    engine = VoiceConversationEngine(db)
+    gateway = get_telephony_gateway()
+
+    if session_id and db.get_voice_session(session_id):
+        session = db.get_voice_session(session_id)
+        prompt = session["turns"][-1]["text"] if session and session["turns"] else "Hello, this is SvaraPrana."
+        lang = session["language"] if session else (language or "kn")
+        sid = session_id
+    else:
+        started = engine.start_session(patient_id=patient_id, mode="LIVE_TELEPHONY_TWILIO", language=language)
+        sid = started["session_id"]
+        prompt = started["assistant_reply"]
+        lang = started["language"]
+
+    gather_url = f"/api/telephony/twilio/gather?session_id={sid}"
+    twiml = gateway.build_twiml_gather(prompt_text=prompt, language=lang, action_url=gather_url)
+    return Response(content=twiml, media_type="application/xml")
+
+
+@app.post("/api/telephony/twilio/gather")
+@app.post("/process-response")
+async def twilio_gather_webhook(
+    session_id: Optional[str] = Query(default=None),
+    Digits: Optional[str] = Form(default=None),
+    SpeechResult: Optional[str] = Form(default=None),
+):
+    db = get_db()
+    engine = VoiceConversationEngine(db)
+    gateway = get_telephony_gateway()
+
+    if not session_id:
+        started = engine.start_session(patient_id="amma_savithri", mode="LIVE_TELEPHONY_TWILIO", language="kn")
+        session_id = started["session_id"]
+
+    turn = engine.process_turn(
+        session_id=session_id,
+        transcript=SpeechResult,
+        dtmf_digit=Digits,
+    )
+    is_done = turn["session"]["status"] in ("COMPLETED", "ENDED", "ESCALATED")
+    twiml = gateway.build_twiml_gather(
+        prompt_text=turn["assistant_reply"],
+        language=turn["reply_language"],
+        action_url=f"/api/telephony/twilio/gather?session_id={session_id}",
+        hangup_after=is_done,
+    )
+    return Response(content=twiml, media_type="application/xml")
 
 
 # --------------------------------------------------------------------------
 # Static Assets & Multi-Platform Client Serving
 # --------------------------------------------------------------------------
-STATIC_DIR = os.path.join(os.path.dirname(__file__), "public")
-ROOT_INDEX = os.path.join(os.path.dirname(__file__), "index.html")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "public")
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
+ROOT_INDEX = os.path.join(BASE_DIR, "index.html")
+
+if os.path.exists(ASSETS_DIR):
+    app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
 
 if os.path.exists(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
 
 @app.get("/")
 def serve_index():
@@ -620,47 +945,51 @@ def serve_index():
         return FileResponse(ROOT_INDEX)
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
+
 @app.get("/manifest.json")
 def serve_manifest_json():
-    root_manifest = os.path.join(os.path.dirname(__file__), "manifest.json")
+    root_manifest = os.path.join(BASE_DIR, "manifest.json")
     if os.path.exists(root_manifest):
         return FileResponse(root_manifest, media_type="application/manifest+json")
     return FileResponse(os.path.join(STATIC_DIR, "manifest.json"), media_type="application/manifest+json")
+
 
 @app.get("/manifest.webmanifest")
 def serve_manifest():
     return FileResponse(os.path.join(STATIC_DIR, "manifest.webmanifest"), media_type="application/manifest+json")
 
+
 @app.get("/service-worker.js")
 def serve_sw():
     return FileResponse(os.path.join(STATIC_DIR, "service-worker.js"), media_type="application/javascript")
 
+
 @app.get("/SvaraPrana_Hackathon_Proposal.pdf")
 def serve_proposal_pdf():
-    pdf_path = os.path.join(os.path.dirname(__file__), "SvaraPrana_Hackathon_Proposal.pdf")
+    pdf_path = os.path.join(BASE_DIR, "SvaraPrana_Hackathon_Proposal.pdf")
     if os.path.exists(pdf_path):
         return FileResponse(pdf_path, media_type="application/pdf", filename="SvaraPrana_Hackathon_Proposal.pdf")
     raise HTTPException(status_code=404, detail="Proposal PDF not found")
 
+
 @app.get("/download/windows-launcher")
 def download_windows_launcher():
-    launcher_path = os.path.join(os.path.dirname(__file__), "SvaraPrana-Launcher.bat")
-    if not os.path.exists(launcher_path):
-        with open(launcher_path, "w", encoding="utf-8") as f:
-            f.write("@echo off\r\ntitle SvaraPrana Ambient Acoustic Care Bridge\r\necho Starting SvaraPrana Backend and Desktop Suite...\r\nstart http://localhost:8000\r\npython server.py\r\npause\r\n")
+    launcher_path = os.path.join(BASE_DIR, "SvaraPrana-Launcher.bat")
     return FileResponse(launcher_path, media_type="application/x-bat", filename="SvaraPrana-Launcher.bat")
+
 
 @app.get("/download/app-release.apk")
 def download_release_apk():
     apk_paths = [
-        os.path.join(os.path.dirname(__file__), "app-release.apk"),
-        os.path.join(os.path.dirname(__file__), "build", "app", "outputs", "flutter-apk", "app-release.apk"),
-        os.path.join(os.path.dirname(__file__), "public", "app-release.apk")
+        os.path.join(BASE_DIR, "build", "app", "outputs", "flutter-apk", "app-release.apk"),
+        os.path.join(BASE_DIR, "app-release.apk"),
+        os.path.join(BASE_DIR, "public", "app-release.apk"),
     ]
     for p in apk_paths:
         if os.path.exists(p):
             return FileResponse(p, media_type="application/vnd.android.package-archive", filename="SvaraPrana-app-release.apk")
-    raise HTTPException(status_code=404, detail="Release APK not found. Please compile with 'flutter build apk --release'.")
+    raise HTTPException(status_code=404, detail="Release APK not found. Compile with 'flutter build apk --release'.")
+
 
 if os.path.exists(STATIC_DIR):
     app.mount("/public", StaticFiles(directory=STATIC_DIR), name="public_direct")
@@ -668,12 +997,14 @@ if os.path.exists(STATIC_DIR):
 
 if __name__ == "__main__":
     import uvicorn
+
+    port = int(os.environ.get("PORT", "8000"))
     print("\n" + "=" * 70)
-    print("🌿 SvaraPrana (स्वरप्राण) - Zero-Hardware Ambient Acoustic Care Server")
-    print("   SaarthiX Hackathon 2026 - Production Engine")
+    print("SvaraPrana (स्वरप्राण) - Voice-First Healthcare Companion Server")
+    print("Scaler × Wispr Flow Hackathon 2026")
     print("=" * 70)
-    print("📍 Web & App Interface : http://localhost:8000")
-    print("📍 Interactive API Docs: http://localhost:8000/docs")
-    print("📍 DPDP Audit Endpoint : http://localhost:8000/api/system/health")
+    print(f"Web Interface : http://localhost:{port}")
+    print(f"API Docs      : http://localhost:{port}/docs")
+    print(f"System Health : http://localhost:{port}/api/system/health")
     print("=" * 70 + "\n")
-    uvicorn.run("server:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("server:app", host="0.0.0.0", port=port, reload=False)

@@ -1,5 +1,5 @@
 /**
- * SvaraPrana - Telecom Simulator & Indic Voice Companion ("Svara Saarthi")
+ * SvaraPrana - Telecom Simulator & Indic Voice Companion
  * Simulates GSM telephony call state, Nokia 105 DTMF dial pad,
  * multi-lingual speech synthesis, and Cognitive Hesitation Latency measurement.
  */
@@ -125,7 +125,7 @@ class TelecomSimulator {
       this.screenTitleEl.textContent = 'INCOMING GSM CALL';
     }
     if (this.screenSubEl) {
-      this.screenSubEl.textContent = 'Svara Saarthi (स्वर सारथी)';
+      this.screenSubEl.textContent = 'SvaraPrana (स्वरप्राण)';
     }
 
     this.playRingTone();
@@ -215,7 +215,7 @@ class TelecomSimulator {
     // Script dialogue turns tailored to Tamil & Hindi elder personas
     const dialogues = [
       {
-        speaker: 'Svara Saarthi (AI Companion)',
+        speaker: 'SvaraPrana (Voice Companion)',
         textEn: 'Good morning Amma! Did you enjoy your hot cup of tea today?',
         textIndic: 'வணக்கம் அம்மா! இன்னைக்கு காலையில நல்லா காபி, டீ குடிச்சீங்களா?',
         sender: 'companion',
@@ -230,7 +230,7 @@ class TelecomSimulator {
         delay: 3500
       },
       {
-        speaker: 'Svara Saarthi (Associative Memory Hook)',
+        speaker: 'SvaraPrana (Associative Memory Hook)',
         textEn: 'Wonderful Amma. Did you have that tea before or after your morning yellow tablet?',
         textIndic: 'ரொம்ப சந்தோஷம் அம்மா. அந்த மஞ்சள் மாத்திரை டீ குடிக்கிறதுக்கு முன்னாடியா இல்ல பின்னாடியா போட்டீங்க?',
         sender: 'companion',
@@ -246,7 +246,7 @@ class TelecomSimulator {
         delay: 9500
       },
       {
-        speaker: 'Svara Saarthi (Warm Closing)',
+        speaker: 'SvaraPrana (Warm Closing)',
         textEn: 'Have a blessed day Amma! We will chat with Sai in the evening.',
         textIndic: 'அருமை அம்மா! சாயங்காலம் சாய் பேசும்போது சொல்றேன். நல்லா இருங்க!',
         sender: 'companion',

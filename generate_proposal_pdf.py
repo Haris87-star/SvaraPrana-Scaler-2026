@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 SvaraPrana (स्वरप्राण) - Hackathon Proposal PDF Generator
-SaarthiX Hackathon 2026 - Track: Remote Elderly Healthcare & Family Care Coordination
-Level 1 Phase: Architectural Blueprint & Conceptual Technical Dossier
+Scaler × Wispr Flow Hackathon 2026 - Voice-First Eldercare Companion
+Origins: Initial Level 1 Architecture Blueprint (Oct 2026) upgraded for Scaler × Wispr Flow Hackathon 2026
 Author: Harish Hari (Principal Software Engineer & Technical Designer)
 """
 
@@ -102,7 +102,7 @@ class NumberedCanvas(canvas.Canvas):
             header_y = page_h - 24.0
             self.setFont(PRIMARY_FONT_BOLD, 7.2)
             self.setFillColor(C_ACCENT)
-            self.drawString(margin_x, header_y, "SAARTHIX HACKATHON 2026  |  TRACK: REMOTE ELDERLY HEALTHCARE & FAMILY CARE")
+            self.drawString(margin_x, header_y, "SCALER x WISPR FLOW HACKATHON 2026  |  VOICE-FIRST ELDERCARE & CARE COORDINATION")
 
             self.setFont(DEVANAGARI_FONT_BOLD if DEVANAGARI_FONT != "Helvetica" else PRIMARY_FONT_BOLD, 7.2)
             self.setFillColor(C_PRIMARY)
@@ -334,7 +334,7 @@ def build_page_1(styles):
 
     # 1. Top Identification & Badge Matrix
     badge_left = [
-        Paragraph("<b>SAARTHIX HACKATHON 2026  •  LEVEL 1 TECHNICAL DOSSIER</b>", styles["DocSuperTitle"]),
+        Paragraph("<b>SCALER x WISPR FLOW HACKATHON 2026  •  TECHNICAL DOSSIER</b>", styles["DocSuperTitle"]),
         Paragraph("<b>Track:</b> Remote Elderly Healthcare & Family Care Coordination", styles["TableCellBold"]),
         Paragraph("<b>Target Domain:</b> Ubiquitous Ambient Care & Non-Semantic Biomarker Telemetry", styles["TableCellMuted"])
     ]
@@ -950,7 +950,7 @@ def generate_proposal(output_filename="SvaraPrana_Hackathon_Proposal.pdf"):
         bottomMargin=36.0,
         title="SvaraPrana - Hackathon Proposal (Level 1)",
         author="Harish Hari",
-        subject="SaarthiX Hackathon 2026 - Track: Remote Elderly Healthcare & Family Care Coordination",
+        subject="Scaler × Wispr Flow Hackathon 2026 - Track: Voice-First Elderly Healthcare & Family Care Coordination",
         creator="Harish Hari (Principal Software Engineer)"
     )
 

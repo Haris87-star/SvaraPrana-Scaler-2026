@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -40,6 +41,9 @@
             <data android:mimeType="text/plain"/>
         </intent>
         <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
             <action android:name="android.intent.action.DIAL"/>
             <data android:scheme="tel"/>
         </intent>
@@ -63,4 +67,3 @@
         <package android:name="com.whatsapp.w4b"/>
     </queries>
 </manifest>
-

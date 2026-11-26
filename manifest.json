@@ -1,11 +1,11 @@
 {
-  "name": "SvaraPrana स्वरप्राण — Ambient Acoustic Care Bridge",
+  "name": "SvaraPrana स्वरप्राण — Voice-First Healthcare Companion",
   "short_name": "SvaraPrana",
-  "description": "Zero-Hardware Ambient Acoustic Care Bridge & Family Care Coordination for 140M+ Indian Elders. DPDP Act 2023 Compliant.",
+  "description": "Multilingual Voice-First Eldercare Companion & Caregiver Coordination (Scaler × Wispr Flow Hackathon 2026).",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0B0F19",
-  "theme_color": "#0B0F19",
+  "background_color": "#F7F5F0",
+  "theme_color": "#3D6B59",
   "orientation": "any",
   "scope": "./",
   "icons": [
@@ -37,19 +37,19 @@
   "categories": ["medical", "health", "lifestyle", "utilities"],
   "shortcuts": [
     {
-      "name": "Live Vitality DSP",
+      "name": "Voice Care Check-In",
       "url": "./index.html#tab-vitality",
-      "description": "View live elder vitality index and acoustic spectrogram"
+      "description": "Start a multilingual voice check-in with acoustic telemetry"
     },
     {
-      "name": "Adherence Truth Engine",
+      "name": "Medications & Refills",
       "url": "./index.html#tab-medication",
-      "description": "Cognitive hesitation detection and closed-loop pharmacy refill"
+      "description": "Confirm daily doses, reminders, and caregiver-approved Jan Aushadhi refills"
     },
     {
-      "name": "Emergency SOS Relay",
+      "name": "Care Circle & Safety",
       "url": "./index.html#tab-escalation",
-      "description": "Multi-party conference bridge and 108 medical beacon"
+      "description": "Caregiver contacts, simulated SOS escalation, and privacy controls"
     }
   ]
 }

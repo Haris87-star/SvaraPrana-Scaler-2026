@@ -1,54 +1,68 @@
 """
-SvaraPrana - 4-Tier Automated Escalation & Safety Protocol Matrix
-Coordinates family caregiver updates via WhatsApp Cloud API format and
-manages emergency escalation (Tier 0 to Tier 3 SOS with 108 ambulance bridge).
+SvaraPrana (स्वरप्राण) - Caregiver Follow-Up & Emergency Escalation Matrix
+Scaler × Wispr Flow Hackathon 2026
+
+Safety & honesty guarantees:
+- Caregiver alerts & emergency escalation are triggered by explicit emergency requests,
+  repeated missed check-ins, or severe conversation hesitation/unclear check-ins.
+- Never fabricates GPS coordinates when device GPS is unavailable.
+- Never reports successful real ambulance dispatch unless a verified EMS/telephony
+  provider confirms dispatch; simulated drills are clearly labeled SIMULATED.
 """
 
+from __future__ import annotations
+
 import time
-from typing import Optional
+from typing import Any, Dict, Optional
 
 
 def evaluate_safety_tier(
-    vitality_composite: float,
-    latency_ms: float,
-    hnr_db: float,
+    vitality_composite: Optional[float] = None,
+    latency_ms: Optional[float] = None,
+    hnr_db: Optional[float] = None,
     missed_calls_count: int = 0,
-    acute_trauma_flag: bool = False
-) -> dict:
+    explicit_emergency_flag: bool = False,
+    acute_trauma_flag: bool = False,
+    hesitation_flagged: bool = False,
+) -> Dict[str, Any]:
     """
-    Evaluates safety tier based on acoustic & behavioral signals:
-    - Tier 0: Optimal (80 - 100)
-    - Tier 1: Subtle Drift (60 - 79)
-    - Tier 2: Actionable Concern (35 - 59)
-    - Tier 3: Acute SOS (< 35) or trauma flag
+    Evaluates care follow-up tier:
+    - Tier 0: Routine Confirmed
+    - Tier 1: Gentle Clarification / Scheduled Follow-Up
+    - Tier 2: Caregiver Attention Suggested (missed check-ins or repeated unclear check-ins)
+    - Tier 3: Immediate Caregiver Escalation (explicit emergency request)
     """
-    if acute_trauma_flag or vitality_composite < 35.0:
+    is_emergency = bool(explicit_emergency_flag or acute_trauma_flag)
+    if is_emergency:
         tier_level = 3
-        tier_name = "TIER 3: Acute SOS Distress"
-        color_code = "#EF4444"  # Red
-        system_response = "Multi-party emergency bridge: open audio line established immediately to primary caregiver."
-        family_escalation = "IMMEDIATE DISPATCH: High-priority phone call to adult child, SMS to verified local neighbor, and 108 ambulance beacon."
+        tier_name = "TIER 3: Immediate Caregiver Escalation"
+        color_code = "#B91C1C"
+        system_response = "Immediate caregiver alert initiated with explicit emergency transcript/trigger."
+        family_escalation = (
+            "Notify primary caregiver and nearby care circle immediately. "
+            "Provide one-tap option to dial 108 directly (ambulance dispatch is NOT auto-confirmed)."
+        )
         requires_immediate_dispatch = True
-    elif missed_calls_count >= 2 or hnr_db < 12.0 or vitality_composite < 60.0:
+    elif missed_calls_count >= 2 or (vitality_composite is not None and vitality_composite < 55.0 and hnr_db is not None and hnr_db < 12.0):
         tier_level = 2
-        tier_name = "TIER 2: Actionable Concern"
-        color_code = "#F59E0B"  # Amber
-        system_response = "Automated urgent IVR retry with high-priority trunk; tone shift to empathetic safety check."
-        family_escalation = "Direct WhatsApp alert to designated family member with recommended soft action: 'Check in with Amma today.'"
+        tier_name = "TIER 2: Caregiver Check-In Recommended"
+        color_code = "#B45309"
+        system_response = "Multiple missed check-ins or poor audio clarity during check-in."
+        family_escalation = "Send caregiver check-in prompt via Care Circle / WhatsApp summary."
         requires_immediate_dispatch = False
-    elif latency_ms > 1200.0 or missed_calls_count == 1 or vitality_composite < 80.0:
+    elif hesitation_flagged or missed_calls_count == 1 or (latency_ms is not None and latency_ms > 1500.0):
         tier_level = 1
-        tier_name = "TIER 1: Subtle Drift"
-        color_code = "#3B82F6"  # Blue
-        system_response = "Autonomous 45-minute gentle re-attempt call by voice companion inquiring warmly about breakfast."
-        family_escalation = "Subtle dashboard note; zero panicky push alarms. Soft prompt in evening digest: 'Appa seems slightly tired today.'"
+        tier_name = "TIER 1: Gentle Clarification & Follow-Up"
+        color_code = "#3D6B59"
+        system_response = "Schedule a gentle reminder and ask a supportive clarification question."
+        family_escalation = "Include gentle follow-up note in caregiver summary; avoid alarming alerts."
         requires_immediate_dispatch = False
     else:
         tier_level = 0
-        tier_name = "TIER 0: Optimal Vitality"
-        color_code = "#10B981"  # Emerald
-        system_response = "Silent telemetry logging in encrypted time-series datastore; zero conversational interruption."
-        family_escalation = "Logged silently; included in daily 8:00 PM WhatsApp peace-of-mind summary."
+        tier_name = "TIER 0: Routine Confirmed"
+        color_code = "#3D6B59"
+        system_response = "Routine interaction logged cleanly without persisting raw audio."
+        family_escalation = "Included in caregiver daily summary."
         requires_immediate_dispatch = False
 
     return {
@@ -59,54 +73,48 @@ def evaluate_safety_tier(
         "system_response": system_response,
         "family_escalation": family_escalation,
         "requires_immediate_dispatch": requires_immediate_dispatch,
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S IST")
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
     }
 
 
 def generate_whatsapp_caregiver_digest(
     elder_name: str,
-    vitality_score: float,
-    acoustic_summary: dict,
+    vitality_score: Optional[float],
+    acoustic_summary: Dict[str, Any],
     routine_confirmed: bool = True,
-    caregiver_name: str = "Sai",
-    location: str = "Madurai"
-) -> dict:
-    """
-    Constructs an authentic WhatsApp Cloud API template message for adult children.
-    Culturally warm, informative, zero alert fatigue.
-    """
-    if vitality_score >= 80:
-        status_emoji = "🌿"
-        headline = "DAILY PEACE-OF-MIND DIGEST • OPTIMAL STABILITY"
-        insight_note = f"{elder_name} sounded cheerful this morning during the Chai Check. Vocal parameters show strong hydration and steady vital rhythm. Zero caregiver action required today."
-        action_button = "Send Warm Audio Greeting"
-    elif vitality_score >= 60:
-        status_emoji = "🌤️"
-        headline = "DAILY CARE BRIDGE • MILD FATIGUE NOTED"
-        insight_note = f"{elder_name} completed the routine check-in with slight vocal fatigue or hesitation. You might want to have a casual chat during lunch."
-        action_button = "Place 1-Click Family Call"
-    elif vitality_score >= 35:
-        status_emoji = "⚠️"
-        headline = "CARE BRIDGE ATTENTION • ACTIONABLE CHECK-IN"
-        insight_note = f"Noticeable drop in vocal clarity or 2 unanswered check-ins. Please reach out to {elder_name} or neighbor when convenient."
-        action_button = "Call Mother Immediately"
+    caregiver_name: str = "Caregiver",
+    location: str = "",
+) -> Dict[str, Any]:
+    """Constructs a calm, transparent caregiver summary message without fabricated metrics."""
+    jitter_val = acoustic_summary.get("jitter_pct")
+    shimmer_val = acoustic_summary.get("shimmer_pct")
+    hnr_val = acoustic_summary.get("hnr_db")
+    latency_val = acoustic_summary.get("latency_ms")
+
+    jitter_txt = f"{jitter_val}%" if jitter_val is not None else "N/A"
+    shimmer_txt = f"{shimmer_val}%" if shimmer_val is not None else "N/A"
+    hnr_txt = f"{hnr_val} dB" if hnr_val is not None else "N/A"
+    latency_txt = f"{latency_val} ms" if latency_val is not None else "N/A"
+    clarity_txt = f"{vitality_score}/100" if vitality_score is not None else "Audio clarity N/A"
+
+    if routine_confirmed:
+        headline = "SVARAPRANA DAILY CARE SUMMARY"
+        insight_note = f"{elder_name} completed today's routine check-in."
+        quick_action = "Send Greeting"
     else:
-        status_emoji = "🚨"
-        headline = "URGENT SAFETY PROTOCOL ACTIVATED"
-        insight_note = f"Acute distress acoustics detected. Open emergency bridge initialized. Local neighbor notified."
-        action_button = "Join Emergency Bridge Line"
+        headline = "SVARAPRANA GENTLE FOLLOW-UP SUGGESTED"
+        insight_note = f"{elder_name}'s check-in needs a gentle follow-up call or reminder."
+        quick_action = "Call Parent"
 
     message_body = (
-        f"{status_emoji} *SVARAPRANA CARE BRIDGE • {elder_name.upper()}*\n"
-        f"📅 Today at {time.strftime('%I:%M %p')} via Svara Saarthi\n"
-        f"────────────────────────\n"
-        f"• *Vitality Composite:* {vitality_score}/100 ({'Optimal' if vitality_score >= 80 else 'Attention Required'})\n"
-        f"• *Acoustic Health:* Jitter: {acoustic_summary.get('jitter_pct', 0.82)}% | Shimmer: {acoustic_summary.get('shimmer_pct', 2.3)}% | HNR: {acoustic_summary.get('hnr_db', 22.1)} dB\n"
-        f"• *Cognitive Latency:* {acoustic_summary.get('latency_ms', 450)}ms (Habitual baseline: 460ms)\n"
-        f"• *Morning Tea & Routine:* {'✅ Confirmed' if routine_confirmed else '⚠️ Unverified'}\n\n"
-        f"💡 *Caregiver Insight:* {insight_note}\n"
-        f"────────────────────────\n"
-        f"Zero video cameras | Zero wearables | DPDP Act 2023 Compliant"
+        f"*SVARAPRANA CARE SUMMARY • {elder_name.upper()}*\n"
+        f"Caregiver: {caregiver_name} | Time: {time.strftime('%I:%M %p')}\n"
+        f"• Check-In Status: {'Confirmed' if routine_confirmed else 'Needs Follow-Up'}\n"
+        f"• Speech Signal Summary: {clarity_txt}\n"
+        f"• Measured Acoustics: Jitter {jitter_txt} | Shimmer {shimmer_txt} | HNR {hnr_txt}\n"
+        f"• Response Latency: {latency_txt}\n"
+        f"• Note: {insight_note}\n"
+        f"Privacy: Ephemeral audio processing only (no audio recordings stored)."
     )
 
     return {
@@ -114,52 +122,80 @@ def generate_whatsapp_caregiver_digest(
         "elder_name": elder_name,
         "location": location,
         "headline": headline,
-        "status_emoji": status_emoji,
         "message_body": message_body,
-        "quick_action": action_button,
-        "delivered_via": "WhatsApp Cloud API",
-        "timestamp": time.strftime("%I:%M %p IST")
+        "quick_action": quick_action,
+        "delivered_via": "Caregiver Share Link (WhatsApp / Local Log)",
+        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
     }
 
 
-def dispatch_emergency_protocols(elder_name: str, contact_details: dict) -> dict:
+def dispatch_emergency_protocols(
+    elder_name: str,
+    contact_details: Dict[str, Any],
+    is_simulation: bool = True,
+) -> Dict[str, Any]:
     """
-    Simulates Tier 3 emergency multi-dispatch:
-    1. Simultaneous call to primary caregiver
-    2. SMS alert to local verified neighbor
-    3. National 108 Emergency ambulance beacon
+    Records emergency escalation workflow.
+    - Explicitly marks simulated ambulance dispatch (never reports real EMS dispatch).
+    - Uses real device GPS only when provided; never fabricates coordinates.
     """
+    lat = contact_details.get("latitude")
+    lng = contact_details.get("longitude")
+    has_real_gps = lat is not None and lng is not None
+    address = contact_details.get("address") or contact_details.get("city") or "Address not provided"
+
+    if has_real_gps:
+        coord_text = f"{float(lat):.6f}, {float(lng):.6f}"
+        location_source = contact_details.get("location_source", "DEVICE_GPS")
+    else:
+        coord_text = None
+        location_source = "REGISTERED_ADDRESS_ONLY" if address != "Address not provided" else "UNAVAILABLE"
+
+    caregiver_phone = contact_details.get("primary_child_phone") or "Not configured"
+    neighbor_name = contact_details.get("neighbor_name") or "Local Neighbor"
+
     dispatches = [
         {
-            "channel": "VOICE_CALL_TRUNK",
-            "recipient": contact_details.get("primary_child_phone", "+91 98401 23456"),
-            "target": f"Family Member ({contact_details.get('primary_child_name', 'Sai')})",
-            "status": "CONNECTING_HIGH_PRIORITY_BRIDGE",
-            "latency_ms": 420
+            "channel": "CAREGIVER_ESCALATION_LOG",
+            "recipient": caregiver_phone,
+            "target": f"Primary Caregiver ({contact_details.get('primary_child_name', 'Caregiver')})",
+            "status": "LOGGED_FOR_IMMEDIATE_CONTACT" if is_simulation else "DISPATCH_REQUESTED",
         },
         {
-            "channel": "SMS_GATEWAY",
-            "recipient": contact_details.get("neighbor_phone", "+91 94432 98765"),
-            "target": f"Local Neighbor ({contact_details.get('neighbor_name', 'Murugan Uncle')})",
-            "message": f"SvaraPrana Alert: Please check on {elder_name} next door (Flat 2B). We detected sudden distress acoustics.",
-            "status": "SENT_DELIVERED",
-            "latency_ms": 180
+            "channel": "NEIGHBOR_ALERT_DRAFT",
+            "recipient": contact_details.get("neighbor_phone") or "Not configured",
+            "target": f"Care Circle ({neighbor_name})",
+            "message": f"SvaraPrana Urgent Check-In Request for {elder_name} at {address}.",
+            "status": "READY_TO_SEND_MANUALLY",
         },
         {
-            "channel": "NATIONAL_108_EMERGENCY_API",
-            "recipient": "108 Emergency Medical Services Hub (Madurai District)",
-            "target": "Ambulance Dispatch Beacon",
-            "coordinates": contact_details.get("gps_approx", "9.9252 N, 78.1198 E"),
-            "status": "BEACON_ACKNOWLEDGED_CODE_YELLOW",
-            "latency_ms": 310
-        }
+            "channel": "EMS_108_SIMULATION",
+            "recipient": "108 Emergency Services (Manual Dial / Simulated Drill)",
+            "target": "Ambulance Dispatch Simulation",
+            "coordinates": coord_text,
+            "coordinates_available": has_real_gps,
+            "location_source": location_source,
+            "registered_address": address,
+            "ambulance_confirmed": False,
+            "status": "SIMULATED_AMBULANCE_DISPATCH_ONLY",
+            "disclaimer": (
+                "SIMULATED ONLY: No automated 108 ambulance API dispatch was placed. "
+                "Caregiver or caller must dial 108 directly for real medical emergencies."
+            ),
+        },
     ]
 
     return {
         "incident_id": f"SVP-SOS-{int(time.time())}",
         "elder_name": elder_name,
-        "protocol": "TIER_3_SIMULTANEOUS_MULTI_DISPATCH",
+        "mode": "SIMULATED_EMERGENCY" if is_simulation else "CAREGIVER_ALERTED",
+        "ambulance_confirmed": False,
+        "ambulance_dispatch_mode": "SIMULATED_ONLY",
+        "coordinates_available": has_real_gps,
+        "coordinates": coord_text,
+        "location_source": location_source,
+        "registered_address": address,
         "dispatches": dispatches,
-        "audio_stream_status": "EPHEMERAL_AUDIO_SCRUBBED_MEMSET_S",
-        "telemetry_logged": True
+        "audio_stream_status": "EPHEMERAL_BUFFER_ZEROED_NO_RECORDING_SAVED",
+        "telemetry_logged": True,
     }

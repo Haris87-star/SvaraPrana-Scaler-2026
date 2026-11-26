@@ -1,0 +1,24 @@
+services:
+  svaraprana:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: svaraprana-backend
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PORT: ${PORT:-8000}
+      SVARAPRANA_DB_PATH: /app/data/svarapraana.db
+      SVARAPRANA_ALLOWED_ORIGINS: ${SVARAPRANA_ALLOWED_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      EXOTEL_SID: ${EXOTEL_SID:-}
+      EXOTEL_API_KEY: ${EXOTEL_API_KEY:-}
+      EXOTEL_API_TOKEN: ${EXOTEL_API_TOKEN:-}
+      EXOTEL_FROM_NUMBER: ${EXOTEL_FROM_NUMBER:-}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

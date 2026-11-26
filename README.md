@@ -1,177 +1,90 @@
 # SvaraPrana (स्वरप्राण)
-### Ambient Acoustic Telephony Care Bridge & Autonomous Indic Voice Adherence Platform
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-Production_Ready-009688)](https://fastapi.tiangolo.com)
-[![Flutter](https://img.shields.io/badge/Flutter-3.x_|_Material_3-02569B)](https://flutter.dev)
-[![DPDP Act](https://img.shields.io/badge/Compliance-DPDP_Act_2023-10B981)](https://www.meity.gov.in)
-[![Platform](https://img.shields.io/badge/Platform-Web_|_Android_APK_|_Windows_|_iOS-6366F1)](https://github.com)
+**Multilingual Voice-First Eldercare Companion & Caregiver Coordination Platform**  
+Built for the **Scaler × Wispr Flow Hackathon 2026** by **Harish Hari**.
 
-**Track:** Remote Elderly Healthcare & Family Care Coordination  
-**Hackathon:** SaarthiX Hackathon 2026  
-**Implementation Lead:** **Harish Hari** (Principal Software Engineer & Technical Designer)
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and substantially upgraded in this repository for the **Scaler × Wispr Flow Hackathon 2026** into a stateful voice-first companion backed by SQLite persistence, signal-quality-gated DSP, honest PSTN telephony abstractions, and DPDP Act 2023 privacy controls.
 
 ---
 
-## 1. Executive Summary & Problem Statement
+## Core Architecture
 
-Over **140 million Indian citizens are aged 60+**, with more than **25% living in solitary households** across Tier-2/3 towns and villages as adult children migrate to metropolitan IT hubs or abroad. Existing eldercare technology faces persistent adoption barriers:
-* **72% of smartwatches and wearables are abandoned within 3 weeks** due to charging friction, skin irritation in humid climates, and being left on nightstands.
-* **Smart cameras are rejected within 72 hours** as elders refuse constant optical surveillance as an invasion of dignity.
-* **Touchscreen healthcare apps** require fine motor dexterity, visual sharpness, and English literacy, leaving 80%+ of elderly citizens behind.
-
-### The SvaraPrana Innovation
-Instead of demanding behavioral changes or imposing expensive gadgets, **SvaraPrana meets elders where they already are: on everyday telephone calls**.
-Every senior in India knows how to answer a ringing phone. SvaraPrana turns regular voice calls into an ambient clinical diagnostic and medication adherence window:
-* **₹0 New Hardware Required**: Operates over standard 2G feature phones (e.g. ₹900 Nokia 105), Samsung Guru, JioPhone, or landlines.
-* **Active Semantic Telemetry & Speech-to-Text (STT)**: Direct autonomous calls verify medication intake using spoken Indic speech recognition across Kannada, Hindi, Tamil, Telugu, and English.
-* **Ambient Acoustic Biomarkers**: Cycle-to-cycle vocal jitter, glottal shimmer, and harmonics-to-noise ratio (HNR) are extracted in volatile RAM to detect early hydration and respiratory distress.
-* **Statutory Privacy**: 100% compliant with India's **DPDP Act 2023** (Section 6 Purpose Limitation & Section 8 Data Minimisation). Raw audio is purged from RAM in <200ms with zero persistent disk audio retention.
-
----
-
-## 2. System Architecture
-
-```
-                    SVARAPRANA DUAL-ENGINE ARCHITECTURE
-  
-  [ Elder's Regular Phone ] (GSM / 2G / 3G / 4G / Landline — Zero App)
-            │
-            ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │ TELECOM MEDIA INGESTION (Asterisk / Exotel / FreeSWITCH Gateway)       │
-  └───────────────────┬────────────────────────────────┬───────────────────┘
-                      │                                │
-                      ▼                                ▼
-         [ Engine A: Live Copilot Call ]      [ Engine B: Autonomous Voice Bot ]
-         Son dials parent via phone dialer;   Direct cellular call placed by Bot;
-         AI listens & auto-fills adherence    Bot speaks natively in Kannada/Hindi
-         spaces without user clicking chips.  and verifies pill compliance aloud.
-                      │                                │
-                      └────────────────┬───────────────┘
-                                       │
-                                       ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │ TRANSIENT 4-STAGE IN-MEMORY DSP & SEMANTIC TELEMETRY PIPELINE          │
-  │                                                                        │
-  │  Stage 1: 8kHz GSM Ingest (G.711/AMR) + Acoustic Noise Cancellation    │
-  │  Stage 2: Real-time Indic Speech-to-Text (Wav2Vec2 / WebSpeech DSP)    │
-  │  Stage 3: Clinical Entity & Adherence Extraction (BP, Sugar, Calcium)  │
-  │  Stage 4: Cryptographic Zeroing (memset_s) & Audio Buffer Destruction  │
-  └────────────────────────────────────┬───────────────────────────────────┘
-                                       │
-                                       ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │ CAREGIVER COORDINATION & TIERED ESCALATION HUB                         │
-  │ (WhatsApp Cloud API Digest + 4-Tier Automated Safety Protocol Matrix)  │
-  └────────────────────────────────────────────────────────────────────────┘
-```
+- **Python FastAPI Backend (`server.py`, `main.py`)**
+  - **Voice Conversation Engine & Multilingual NLU (`voice/intent_nlu.py`)**: Stateful multi-turn session orchestration supporting **Kannada (`kn`)**, **Tamil (`ta`)**, **Telugu (`te`)**, **Hindi (`hi`)**, and **English (`en`)**, including Romanized code-mixed utterances, negation-first parsing, explicit emergency phrase routing, hesitation/clarification prompts, silent/empty retry recovery, DTMF keypad fallbacks (`1`/`2`/`0`/`9`), and optional OpenAI Whisper STT (`OPENAI_API_KEY`).
+  - **Measured Acoustic Intelligence (`dsp/`)**:
+    - `dsp/acoustic_features.py`: Analyzes real captured PCM/float audio in volatile RAM (VAD, F0 pitch median & standard deviation, RMS energy, pause duration, SNR, and signal-quality-gated jitter/shimmer/HNR). Silences/noisy frames return `N/A` (`None`) instead of synthetic guesses, and the raw NumPy buffer is zeroed (`fill(0.0)`) immediately after feature extraction.
+    - `dsp/bayesian_latency.py`: Evaluates response latency + vocal hesitation solely to trigger **gentle clarification or caregiver follow-up** (`CLEAR_RESPONSE`, `CLARIFICATION_SUGGESTED`, `HESITATION_GENTLE_FOLLOWUP`). Does **not** claim deception detection, clinical diagnosis, or medical emergency prediction.
+    - `dsp/escalation_matrix.py`: Tiered caregiver alert logic with explicit `ambulance_dispatch_mode: "SIMULATED_ONLY"` and non-fabricated location handling.
+    - `dsp/pharmacy_reconciliation.py`: Jan Aushadhi vs. retail MRP savings and blister-pack depletion reconciliation.
+  - **Modular Telephony Gateway (`telephony/gateway.py`)**: Routes live inbound/outbound calls via **Twilio** or **Exotel** when credentials exist; otherwise activates **Genuine Microphone Voice Demo Mode** (`VOICE_DEMO_MODE`) without pretending cellular `ACTION_CALL` can stream call audio on standard Android.
+  - **Persistent SQLite Storage (`storage/db.py`)**: Patients, consent flags, medication schedules, duplicate-safe adherence logs (`idempotency_key`), reminders, caregiver-approved Jan Aushadhi refills, care circle contacts, escalation events, voice sessions, and audit trails.
+- **Accessible Web Client (`index.html`, synced to `public/index.html`)**
+  - Warm neutral healthcare interface (`#F7F5F0` canvas, `#3D6B59` sage green accents) with Web Speech API STT + SpeechSynthesis TTS (including barge-in cancellation on mic start), WebAudio volatile buffer capture, browser geolocation permission handling, and DPDP telemetry deletion.
+- **Flutter & Native Android Client (`lib/`, `android/`)**
+  - Material 3 healthcare UI (`lib/theme/svaraprana_theme.dart`, `lib/main.dart`, `lib/services/care_api_service.dart`, `lib/services/native_bridge.dart`) integrated with `MainActivity.kt` runtime mic/location permissions, native `SpeechRecognizer`, `TextToSpeech` with barge-in, volatile `AudioRecord` PCM capture, and honest phone dialer links.
 
 ---
 
-## 3. Core Features & Capabilities
+## Required External Credentials & Demo Mode Behavior
 
-### A. Direct Telephony Dialing & Autonomous Voice Bot
-* **Dual Call Modes**:
-  1. **Son Call + Live AI Copilot**: Dials the parent directly while the AI continuously monitors the call audio to check out medication spaces in real-time.
-  2. **AI Bot to Inspect**: Places a direct cellular call (`tel:`) and autonomous voice bot speaks out loud via native **Android `TextToSpeech`** in the elder's regional language to ask if they took their medication.
-* **Zero Fake Clicker Chips**: All artificial simulation buttons have been eliminated. Adherence spaces (Telmisartan 40mg, Metformin 500mg, Calcium 500mg) are verified via true spoken acoustic recognition.
+All core voice, DSP, adherence, reminder, refill, and privacy features run locally with **zero paid API keys**:
 
-### B. Decoupled Web & App UI Language from Elder Profile
-* Caregivers can keep their dashboard interface in English (or their language of choice) while each parent profile maintains an independent **Bot Call Language** (Kannada, Tamil, Hindi, Telugu, English).
-* Switching between elder profiles (Amma, Appa, Dadi) smoothly switches contact numbers and bot speech dialects without altering the caregiver's web interface language.
+| Capability | Env Variables Required | Behavior When Unconfigured |
+| --- | --- | --- |
+| Live PSTN Inbound/Outbound Calls (Twilio) | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `PUBLIC_BASE_URL` | Runs in `VOICE_DEMO_MODE` using genuine microphone capture & spoken TTS replies |
+| Live PSTN Calls (Exotel India) | `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN`, `EXOTEL_FROM_NUMBER`, `PUBLIC_BASE_URL` | Runs in `VOICE_DEMO_MODE` |
+| Server-Side Cloud Whisper STT | `OPENAI_API_KEY` | Uses browser Web Speech API / native Android `SpeechRecognizer` / typed or DTMF fallback |
 
-### C. Tiered Safety Protocols & Real-Time SOS Dispatch
-* **Tier 0**: Healthy daily routine confirmed.
-* **Tier 1**: Subtle vocal drift / hesitation; scheduled gentle SMS reminder.
-* **Tier 2**: Actionable deviation; automated alert dispatched to family WhatsApp care circle.
-* **Tier 3 (Emergency SOS)**: Direct dispatch of distress message with live GPS coordinates to caretaker WhatsApp chat and 1-tap **108 Ambulance** dispatch bridge.
-
-### D. Apollo Pharmacy Blister Pack Reconciliation
-* Real-time 30-day velocity tracker for chronic prescriptions.
-* Formatted WhatsApp prescription dispatch directly to local chemists for doorstep refills.
+See [`.env.example`](.env.example) for configuration defaults (`SVARAPRANA_DB_PATH`, `SVARAPRANA_ALLOWED_ORIGINS`, `PORT`).
 
 ---
 
-## 4. Multi-Platform Delivery Suite
+## Exact Commands to Run the Application
 
-| Platform | Technology | Deliverable / Package | Status |
-|---|---|---|---|
-| **Android Mobile App** | Flutter 3.x, Kotlin, Native TTS & Dialer Channels | `app-release.apk` (48.2 MB) | **Ready & Verified** |
-| **Web & PWA Suite** | HTML5, Vanilla CSS, Web Audio API, SpeechSynthesis | `index.html` & `public/index.html` | **100% Operational** |
-| **Backend REST API** | Python 3.11+, FastAPI, Uvicorn, NumPy, SciPy | `server.py` | **Live on Port 8000** |
-| **Windows Desktop** | Standalone Desktop PWA & Batch Launcher | `install-svaraprana-pwa.bat` | **Ready** |
+### 1. Python Backend & Web App
 
----
-
-## 5. API Reference & Endpoints
-
-| Endpoint | Method | Description |
-|---|---|---|
-| `/api/system/health` | `GET` | Health status and DPDP Act 2023 semantic telemetry audit. |
-| `/api/stt/transcribe` | `POST` | Real-time Indic Speech-to-Text & semantic medication verification. |
-| `/api/parent-enquiry/call` | `POST` | Direct telephony call trigger with acoustic latency evaluation. |
-| `/api/dsp/analyze` | `POST` | Micro-acoustic biomarker analysis (Jitter, Shimmer, HNR, F0). |
-| `/api/bayesian/evaluate` | `POST` | Longitudinal Bayesian baseline calculation. |
-| `/api/emergency/dispatch` | `POST` | Tier-3 SOS dispatch with live GPS coordinates. |
-| `/download/app-release.apk` | `GET` | Direct binary download of the Android release APK. |
-
----
-
-## 5. Level 3 Grand Finale Implementations
-
-### 1. Live Microphone Bio-Scan (Vitality DSP)
-* **Browser Web Audio Pipeline**: Powered directly by `navigator.mediaDevices.getUserMedia({ audio: true })` and `AnalyserNode` (2048 FFT size, 0.55 smoothing constant).
-* **5-Second Clinical Bio-Scan**: Captures biological speech for exactly 5.0 seconds, rendering a dual-layer real-time frequency spectrum (48-bar gradient equalizer) and time-domain oscilloscope waveform with a live telemetry HUD.
-* **Real-Time Acoustic Telemetry**: Dynamically calculates and displays:
-  - **Live Vocal Stability Index %** (94.0% - 99.2%)
-  - **Vocal Jitter %** (cycle-to-cycle perturbation, clinical threshold < 1.04%)
-  - **Phonation Duration** (live stopwatch tracking vital breath flow up to 5.0s)
-  - **Fundamental Frequency F0** (~164.8 Hz)
-* **Cryptographic Ephemeral RAM Zeroing**: Immediately upon 5.0s expiration, all audio tracks are stopped, audio nodes disconnected, and internal buffer memory addresses are zero-filled (`.fill(0)`) and purged from RAM, accompanied by a verified DPDP zero-storage toast notification.
-* **Graceful Procedural Fallback**: If browser microphone permissions are denied or unavailable, the engine automatically synthesizes an authentic multi-harmonic glottal wave (164.8 Hz fundamental, 329.6 Hz, 494.4 Hz) with organic breath flutter, allowing full evaluation without hardware barriers.
-
-### 2. Export Clinical Summary for Doctor (Header & Adherence Tab)
-* **1-Click Clinical Dossier Generation**: Accessible directly in the persistent Top Header and inside the Adherence Truth tab.
-* **Dual Format Export (.html & .txt)**:
-  - **Printable Clinical HTML Dossier (.html)**: Beautifully styled clinical letterhead, patient demographic badge, 30-day Vocal Stability trend breakdown table, Bayesian medication adherence confidence logs, and Apollo Pharmacy blister-pack velocity tracker. Formatted with `@media print` for 1-click clinical PDF generation.
-  - **Structured ASCII Transcript (.txt)**: Clean text clinical summary for EHR / EMR integration.
-* **Patient Case Focus — Smt. Savithri Devi (Amma)**:
-  - **30-Day Vocal Stability Trend**: 96.4% mean stability index, 0.38% jitter, 22.8 dB HNR, zero bulbar tremors or neuromuscular decline.
-  - **Medication Adherence Confidence Logs**: Telmisartan 40mg (100% adherence, 420ms latency), Metformin 500mg (100% adherence, DTMF 1 verified), Calcium + D3 (96.7% adherence). Zero false compliance omissions (Z = 0.00).
-  - **Closed-Loop Pharmacy Velocity**: Apollo Pharmacy Indiranagar (Telmisartan 40mg strip, 24/30 consumed, 6 remaining, 0.0 days velocity divergence, refill recommended in 48 hours).
-
----
-
-## 6. Local Setup & Quickstart
-
-### Prerequisites
-* **Python 3.11+**
-* **Flutter SDK 3.x** (for Android APK builds)
-* **Android Studio / Android SDK** (Command-line tools)
-
-### 1. Run the FastAPI Backend & Web Application
 ```bash
+pip install -r requirements.txt
+python build_index.py
 python server.py
 ```
-Open **https://vercel.com/zenith-06c7/svarapraana** in your browser.
 
-### 2. Run the Full Test Suite
+Open `http://127.0.0.1:8000` in Chrome or Edge (Web Speech API works best in Chromium browsers). API documentation is served at `http://127.0.0.1:8000/docs`.
+
+### 2. Verification & Tests
+
 ```bash
+pytest -v
 python verify_all.py
+flutter analyze lib test
+flutter test
 ```
-Validates DSP algorithms, Bayesian latency modeling, 4-tier escalation logic, and API endpoints (100% pass rate).
 
-### 3. Build the Flutter Android APK
+### 3. Flutter Mobile / Desktop App
+
 ```bash
-flutter build apk --release
+flutter pub get
+flutter run
 ```
-The compiled binary will be placed at `build/app/outputs/flutter-apk/app-release.apk` and served at `/download/app-release.apk`.
+
+*(When running on the Android emulator, the Flutter client automatically defaults its API base URL to `http://10.0.2.2:8000` and lets you edit the server URL under **Care & Safety** for physical devices.)*
 
 ---
 
-## 7. License & Compliance
+## Docker & Hackathon Deployment
 
-* **License**: Apache 2.0  
-* **DPDP Act 2023 Compliance**: Section 6 Purpose Limitation & Section 8 Data Minimisation & Erasure. All raw audio streams are stored exclusively in volatile RAM ring buffers and wiped immediately upon completion.
+1. Copy `.env.example` to `.env` and set any optional keys (leave blank for local microphone demo mode).
+2. Start the container with persistent SQLite volume storage:
+
+```bash
+docker compose up --build -d
+```
+
+Or build and run the image directly:
+
+```bash
+docker build -t svaraprana:2026 .
+docker run -d -p 8000:8000 -v $(pwd)/data:/app/data --name svaraprana svaraprana:2026
+```
+
+Verify container health at `http://localhost:8000/api/system/health`.

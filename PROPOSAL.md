@@ -3,7 +3,7 @@
 
 ---
 
-| **Hackathon** | SaarthiX Hackathon 2026 |
+| **Hackathon** | Scaler × Wispr Flow Hackathon 2026 *(originated as Level 1 blueprint in Oct 2026)* |
 |---|---|
 | **Track** | Remote Elderly Healthcare & Family Care Coordination |
 | **Phase** | Level 1: Architectural Blueprint & Conceptual Technical Dossier |
@@ -280,7 +280,7 @@ Caregivers in high-stress jobs do not need uncontextualized telemetry streams or
 ---
 
 ### 5.3 Elder Dignity & Transparent Consent Architecture
-* **Transparent Onboarding:** The elder is never monitored without consent. Onboarding involves an introductory welcome call explaining that their child has set up a friendly daily companion ("Svara Saarthi").
+* **Transparent Onboarding:** The elder is never monitored without consent. Onboarding involves an introductory welcome call explaining that their child has set up a friendly daily companion ("SvaraPrana").
 * **Psychological Safety:** Elders view the service as a warm check-in rather than an adversarial surveillance tracker.
 * **Caregiver Empowerment Without Guilt:** Adult children receive actionable reassurance, transforming remote relationship anxiety into peaceful family connection.
 

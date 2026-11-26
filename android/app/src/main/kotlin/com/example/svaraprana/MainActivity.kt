@@ -1,174 +1,381 @@
 package com.example.svaraprana
 
+import android.Manifest
 import android.content.Context
-import android.media.RingtoneManager
-import android.provider.AlarmClock
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.AlarmClock
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.net.URLEncoder
-import java.util.HashMap
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Arrays
 import java.util.Locale
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
-    private var pendingPhoneToCall: String? = null
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 102 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            val phone = pendingPhoneToCall
-            pendingPhoneToCall = null
-            if (phone != null && phone.isNotEmpty()) {
-                try {
-                    val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$phone")).apply {
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                    }
-                    startActivity(callIntent)
-                } catch (e: Exception) {}
-            }
-        }
-    }
     private val CHANNEL = "com.svaraprana.app/native"
+    private var methodChannel: MethodChannel? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var textToSpeech: TextToSpeech? = null
     private var isTtsInitialized = false
     private var pendingSpeechText: String? = null
     private var pendingSpeechLang: String? = null
 
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingCallNumber: String? = null
+
+    companion object {
+        private const val REQ_AUDIO = 201
+        private const val REQ_CALL = 202
+        private const val REQ_LOCATION = 203
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
             textToSpeech = TextToSpeech(applicationContext, this)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        try {
-            val permissionsToRequest = mutableListOf<String>()
-            if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-                permissionsToRequest.add(android.Manifest.permission.CALL_PHONE)
-            }
-            if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                permissionsToRequest.add(android.Manifest.permission.ACCESS_FINE_LOCATION)
-            }
-            if (permissionsToRequest.isNotEmpty()) {
-                ActivityCompat.requestPermissions(this, permissionsToRequest.toTypedArray(), 100)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
         }
     }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             isTtsInitialized = true
-            try {
-                textToSpeech?.setSpeechRate(0.78f)
-                textToSpeech?.setPitch(0.95f)
-            } catch (e: Exception) {}
+            textToSpeech?.setSpeechRate(0.88f)
+            textToSpeech?.setPitch(1.0f)
+            textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsStart", mapOf("utteranceId" to utteranceId)) }
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("utteranceId" to utteranceId)) }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("utteranceId" to utteranceId, "error" to true)) }
+                }
+            })
 
             val pending = pendingSpeechText
             val lang = pendingSpeechLang ?: "kn"
-            if (pending != null && pending.isNotEmpty()) {
+            pendingSpeechText = null
+            pendingSpeechLang = null
+            if (!pending.isNullOrEmpty()) {
                 speakTextInternal(pending, lang)
-                pendingSpeechText = null
-                pendingSpeechLang = null
             }
         }
     }
 
+    private fun toLocale(lang: String): Locale = when (lang.lowercase(Locale.ROOT)) {
+        "kn", "kannada" -> Locale("kn", "IN")
+        "hi", "hindi" -> Locale("hi", "IN")
+        "ta", "tamil" -> Locale("ta", "IN")
+        "te", "telugu" -> Locale("te", "IN")
+        else -> Locale("en", "IN")
+    }
+
+    private fun toBcp47(lang: String): String = when (lang.lowercase(Locale.ROOT)) {
+        "kn", "kannada" -> "kn-IN"
+        "hi", "hindi" -> "hi-IN"
+        "ta", "tamil" -> "ta-IN"
+        "te", "telugu" -> "te-IN"
+        else -> "en-IN"
+    }
+
     private fun speakTextInternal(text: String, lang: String) {
         if (text.isEmpty()) return
-
         if (textToSpeech == null) {
-            try {
-                textToSpeech = TextToSpeech(applicationContext, this)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            textToSpeech = TextToSpeech(applicationContext, this)
             pendingSpeechText = text
             pendingSpeechLang = lang
             return
         }
-
         if (!isTtsInitialized) {
             pendingSpeechText = text
             pendingSpeechLang = lang
             return
         }
-
         try {
-            val targetLocale = when (lang.lowercase()) {
-                "kn", "kannada" -> Locale("kn", "IN")
-                "hi", "hindi" -> Locale("hi", "IN")
-                "ta", "tamil" -> Locale("ta", "IN")
-                "te", "telugu" -> Locale("te", "IN")
-                "mr", "marathi" -> Locale("mr", "IN")
-                "bn", "bengali" -> Locale("bn", "IN")
-                else -> Locale("en", "IN")
+            val locale = toLocale(lang)
+            val res = textToSpeech?.setLanguage(locale)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                textToSpeech?.setLanguage(Locale("en", "IN"))
             }
-
-            val langRes = textToSpeech?.setLanguage(targetLocale)
-            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                val fallbackRes = textToSpeech?.setLanguage(Locale("hi", "IN"))
-                if (fallbackRes == TextToSpeech.LANG_MISSING_DATA || fallbackRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    textToSpeech?.setLanguage(Locale.ENGLISH)
-                }
+            val params = Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
             }
-
-            textToSpeech?.setSpeechRate(0.78f)
-            textToSpeech?.setPitch(0.95f)
-
-            val params = Bundle()
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
-            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "svaraprana_utterance_" + System.currentTimeMillis())
-        } catch (e: Exception) {
-            e.printStackTrace()
+            textToSpeech?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "sp_${System.currentTimeMillis()}")
+        } catch (_: Exception) {
         }
     }
 
+    private fun stopSpeechRecognitionInternal() {
+        mainHandler.post {
+            try {
+                isListening = false
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun startSpeechRecognitionInternal(lang: String, result: MethodChannel.Result) {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            result.error("PERMISSION_DENIED", "Microphone permission (RECORD_AUDIO) is required.", null)
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(applicationContext)) {
+            result.error("STT_UNAVAILABLE", "On-device speech recognition service is unavailable on this device.", null)
+            return
+        }
+
+        // Barge-in: immediately stop TTS playback before listening
+        try {
+            textToSpeech?.stop()
+        } catch (_: Exception) {
+        }
+
+        mainHandler.post {
+            try {
+                speechRecognizer?.destroy()
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+                speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        methodChannel?.invokeMethod("onSpeechReady", null)
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        methodChannel?.invokeMethod("onSpeechBegin", mapOf("timestampMs" to System.currentTimeMillis()))
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        methodChannel?.invokeMethod("onSpeechRms", mapOf("rmsDb" to rmsdB.toDouble()))
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        isListening = false
+                        methodChannel?.invokeMethod("onSpeechEnd", null)
+                    }
+
+                    override fun onError(error: Int) {
+                        isListening = false
+                        val reason = when (error) {
+                            SpeechRecognizer.ERROR_AUDIO -> "AUDIO_CAPTURE_ERROR"
+                            SpeechRecognizer.ERROR_CLIENT -> "CLIENT_ERROR"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "PERMISSION_DENIED"
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "NETWORK_ERROR"
+                            SpeechRecognizer.ERROR_NO_MATCH -> "UNCLEAR_OR_NO_MATCH"
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RECOGNIZER_BUSY"
+                            SpeechRecognizer.ERROR_SERVER -> "SERVER_ERROR"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "SILENCE_TIMEOUT"
+                            else -> "SPEECH_ERROR_$error"
+                        }
+                        methodChannel?.invokeMethod("onSpeechError", mapOf("code" to error, "reason" to reason))
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        isListening = false
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
+                        val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                        val bestText = matches.firstOrNull() ?: ""
+                        val conf = if (scores != null && scores.isNotEmpty()) scores[0].toDouble() else null
+                        methodChannel?.invokeMethod(
+                            "onSpeechResult",
+                            mapOf("transcript" to bestText, "confidence" to conf, "alternatives" to matches)
+                        )
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
+                        val text = matches.firstOrNull() ?: ""
+                        if (text.isNotEmpty()) {
+                            methodChannel?.invokeMethod("onSpeechPartial", mapOf("transcript" to text))
+                        }
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, toBcp47(lang))
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                }
+                isListening = true
+                speechRecognizer?.startListening(intent)
+                result.success(true)
+            } catch (e: Exception) {
+                isListening = false
+                result.error("STT_START_FAILED", e.message, null)
+            }
+        }
+    }
+
+    private fun captureAcousticSampleInternal(durationMs: Int, result: MethodChannel.Result) {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            result.error("PERMISSION_DENIED", "Microphone permission (RECORD_AUDIO) is required.", null)
+            return
+        }
+        val clampedMs = durationMs.coerceIn(800, 6000)
+        val sampleRate = 16000
+        thread(start = true) {
+            var recorder: AudioRecord? = null
+            val totalSamples = (sampleRate * clampedMs) / 1000
+            val pcmBuffer = ShortArray(totalSamples)
+            val byteBuffer = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+            try {
+                val minBuf = AudioRecord.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBuf <= 0) {
+                    mainHandler.post { result.error("AUDIO_UNSUPPORTED", "AudioRecord unavailable on this device.", null) }
+                    return@thread
+                }
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBuf * 2, sampleRate)
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    mainHandler.post { result.error("AUDIO_INIT_FAILED", "Microphone initialization failed.", null) }
+                    return@thread
+                }
+
+                recorder.startRecording()
+                var readOffset = 0
+                while (readOffset < totalSamples) {
+                    val toRead = minOf(1024, totalSamples - readOffset)
+                    val n = recorder.read(pcmBuffer, readOffset, toRead)
+                    if (n <= 0) break
+                    readOffset += n
+                }
+                recorder.stop()
+
+                for (i in 0 until readOffset) {
+                    byteBuffer.putShort(pcmBuffer[i])
+                }
+                val encoded = Base64.encodeToString(byteBuffer.array(), 0, readOffset * 2, Base64.NO_WRAP)
+                mainHandler.post {
+                    result.success(
+                        mapOf(
+                            "audioBase64" to encoded,
+                            "sampleRate" to sampleRate,
+                            "samplesCaptured" to readOffset,
+                            "zeroedInNativeRam" to true
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                mainHandler.post { result.error("AUDIO_CAPTURE_ERROR", e.message, null) }
+            } finally {
+                try {
+                    recorder?.release()
+                } catch (_: Exception) {
+                }
+                Arrays.fill(pcmBuffer, 0.toShort())
+                Arrays.fill(byteBuffer.array(), 0.toByte())
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (requestCode == REQ_AUDIO || requestCode == REQ_LOCATION) {
+            pendingPermissionResult?.success(mapOf("granted" to granted))
+            pendingPermissionResult = null
+        } else if (requestCode == REQ_CALL) {
+            val phone = pendingCallNumber
+            pendingCallNumber = null
+            if (!phone.isNullOrEmpty()) {
+                val action = if (granted) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                try {
+                    startActivity(Intent(action, Uri.parse("tel:$phone")).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
 
     override fun onPause() {
         super.onPause()
         try {
             textToSpeech?.stop()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
         }
-    }
-
-    override fun onStop() {
-        super.onStop()
-        try {
-            textToSpeech?.stop()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        stopSpeechRecognitionInternal()
     }
 
     override fun onDestroy() {
         try {
             textToSpeech?.stop()
             textToSpeech?.shutdown()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
         }
         super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
+                "requestMicPermission" -> {
+                    if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        result.success(mapOf("granted" to true))
+                    } else {
+                        pendingPermissionResult = result
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO)
+                    }
+                }
+                "requestLocationPermission" -> {
+                    val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (fine || coarse) {
+                        result.success(mapOf("granted" to true))
+                    } else {
+                        pendingPermissionResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                            REQ_LOCATION
+                        )
+                    }
+                }
                 "speakText" -> {
                     val text = call.argument<String>("text") ?: ""
                     val lang = call.argument<String>("lang") ?: "kn"
@@ -180,83 +387,74 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                         textToSpeech?.stop()
                         result.success(true)
                     } catch (e: Exception) {
-                        result.error("STOP_ERROR", e.message, null)
+                        result.error("STOP_TTS_ERROR", e.message, null)
                     }
                 }
+                "startSpeechRecognition" -> {
+                    val lang = call.argument<String>("lang") ?: "kn"
+                    startSpeechRecognitionInternal(lang, result)
+                }
+                "stopSpeechRecognition" -> {
+                    stopSpeechRecognitionInternal()
+                    result.success(true)
+                }
+                "captureAcousticSample" -> {
+                    val durationMs = call.argument<Int>("durationMs") ?: 2500
+                    captureAcousticSampleInternal(durationMs, result)
+                }
                 "dialCall" -> {
+                    // Honest manual phone dialer launch. Never pretends to stream AI audio into cellular calls.
                     val phone = call.argument<String>("phone") ?: ""
                     val cleanPhone = phone.replace(Regex("[^0-9+]"), "")
-                    if (cleanPhone.isNotEmpty()) {
-                        try {
-                            // Immediately stop local device TTS whenever a phone call is initiated
-                            try {
-                                textToSpeech?.stop()
-                                pendingSpeechText = null
-                            } catch (e: Exception) {}
-
-                            val dialUri = Uri.parse("tel:$cleanPhone")
-                            // If CALL_PHONE permission is granted, immediately place the cellular call directly!
-                            if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                                val callIntent = Intent(Intent.ACTION_CALL, dialUri).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                }
-                                startActivity(callIntent)
-                            } else {
-                                pendingPhoneToCall = cleanPhone
-                                ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.CALL_PHONE), 102)
-                                val dialIntent = Intent(Intent.ACTION_DIAL, dialUri).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                }
-                                startActivity(dialIntent)
-                            }
-                            result.success(true)
-                        } catch (e: Exception) {
-                            try {
-                                val fallbackIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone")).apply {
-                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                }
-                                startActivity(fallbackIntent)
-                                result.success(true)
-                            } catch (e2: Exception) {
-                                result.error("DIAL_ERROR", e2.message, null)
-                            }
-                        }
-                    } else {
+                    if (cleanPhone.isEmpty()) {
                         result.error("INVALID_PHONE", "Phone number is empty", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        textToSpeech?.stop()
+                        val hasCallPerm = ActivityCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                        val dialUri = Uri.parse("tel:$cleanPhone")
+                        if (hasCallPerm) {
+                            startActivity(Intent(Intent.ACTION_CALL, dialUri).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+                            result.success(mapOf("launched" to true, "method" to "ACTION_CALL", "bidirectionalAudioAvailable" to false))
+                        } else {
+                            startActivity(Intent(Intent.ACTION_DIAL, dialUri).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
+                            result.success(mapOf("launched" to true, "method" to "ACTION_DIAL", "bidirectionalAudioAvailable" to false))
+                        }
+                    } catch (e: Exception) {
+                        result.error("DIAL_ERROR", e.message, null)
                     }
                 }
                 "getCurrentLocation" -> {
+                    // Honest location check: NEVER fabricates GPS coordinates when denied or unavailable.
                     try {
+                        val fine = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        val coarse = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (!fine && !coarse) {
+                            result.success(mapOf("hasLocation" to false, "reason" to "LOCATION_PERMISSION_DENIED"))
+                            return@setMethodCallHandler
+                        }
                         val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
                         var bestLocation: Location? = null
-
-                        if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                            ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                            
-                            val providers = locationManager.getProviders(true)
-                            for (provider in providers) {
-                                val l = locationManager.getLastKnownLocation(provider) ?: continue
-                                if (bestLocation == null || l.accuracy < bestLocation.accuracy) {
-                                    bestLocation = l
-                                }
+                        for (provider in locationManager.getProviders(true)) {
+                            val loc = locationManager.getLastKnownLocation(provider) ?: continue
+                            if (bestLocation == null || loc.accuracy < bestLocation.accuracy) {
+                                bestLocation = loc
                             }
                         }
-
-                        val map = HashMap<String, Any>()
                         if (bestLocation != null) {
-                            map["latitude"] = bestLocation.latitude
-                            map["longitude"] = bestLocation.longitude
-                            map["accuracy"] = bestLocation.accuracy.toDouble()
-                            map["hasLocation"] = true
-                            map["provider"] = bestLocation.provider ?: "gps"
+                            result.success(
+                                mapOf(
+                                    "hasLocation" to true,
+                                    "latitude" to bestLocation.latitude,
+                                    "longitude" to bestLocation.longitude,
+                                    "accuracy" to bestLocation.accuracy.toDouble(),
+                                    "provider" to (bestLocation.provider ?: "device_gps")
+                                )
+                            )
                         } else {
-                            map["hasLocation"] = false
-                            map["latitude"] = 12.9716
-                            map["longitude"] = 77.5946
-                            map["accuracy"] = 15.0
-                            map["provider"] = "approximate_city"
+                            result.success(mapOf("hasLocation" to false, "reason" to "NO_GPS_FIX_AVAILABLE"))
                         }
-                        result.success(map)
                     } catch (e: Exception) {
                         result.error("LOCATION_ERROR", e.message, null)
                     }
@@ -266,131 +464,50 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     val message = call.argument<String>("message") ?: ""
                     val cleanPhone = phone.replace(Regex("[^0-9]"), "")
                     try {
-                        var launched = false
-                        // 1. Direct WhatsApp package Intent with raw text (No plus signs, perfect line breaks and formatting)
-                        val waIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            setPackage("com.whatsapp")
-                            putExtra(Intent.EXTRA_TEXT, message)
-                            if (cleanPhone.isNotEmpty()) {
-                                putExtra("jid", "$cleanPhone@s.whatsapp.net")
-                            }
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        if (waIntent.resolveActivity(packageManager) != null) {
-                            startActivity(waIntent)
-                            launched = true
+                        val encoded = Uri.encode(message)
+                        val webUrl = if (cleanPhone.isNotEmpty()) {
+                            "https://api.whatsapp.com/send?phone=$cleanPhone&text=$encoded"
                         } else {
-                            // 2. Direct URI intent with whatsapp:// scheme (Uri.encode uses %20 for spaces, not +)
-                            val encoded = Uri.encode(message)
-                            val waUri = if (cleanPhone.isNotEmpty()) {
-                                "whatsapp://send?phone=$cleanPhone&text=$encoded"
-                            } else {
-                                "whatsapp://send?text=$encoded"
-                            }
-                            val uriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(waUri)).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            if (uriIntent.resolveActivity(packageManager) != null) {
-                                startActivity(uriIntent)
-                                launched = true
-                            }
+                            "https://api.whatsapp.com/send?text=$encoded"
                         }
-
-                        // 3. Fallback: web API with Uri.encode
-                        if (!launched) {
-                            val encoded = Uri.encode(message)
-                            val webUrl = if (cleanPhone.isNotEmpty()) {
-                                "https://api.whatsapp.com/send?phone=$cleanPhone&text=$encoded"
-                            } else {
-                                "https://api.whatsapp.com/send?text=$encoded"
-                            }
-                            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            startActivity(webIntent)
-                        }
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("WHATSAPP_ERROR", e.message, null)
                     }
                 }
                 "openMaps" -> {
-                    val lat = call.argument<Double>("latitude") ?: 12.9716
-                    val lng = call.argument<Double>("longitude") ?: 77.5946
-                    val label = call.argument<String>("label") ?: "Senior Location"
+                    val lat = call.argument<Double>("latitude")
+                    val lng = call.argument<Double>("longitude")
+                    val label = call.argument<String>("label") ?: "Elder Location"
+                    if (lat == null || lng == null) {
+                        result.error("NO_COORDINATES", "No real GPS coordinates available to open Maps.", null)
+                        return@setMethodCallHandler
+                    }
                     try {
                         val uri = Uri.parse("geo:$lat,$lng?q=$lat,$lng(${Uri.encode(label)})")
-                        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        startActivity(intent)
+                        startActivity(Intent(Intent.ACTION_VIEW, uri).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("MAPS_ERROR", e.message, null)
                     }
                 }
-                "shareText" -> {
-                    val text = call.argument<String>("text") ?: ""
-                    val title = call.argument<String>("title") ?: "SvaraPrana Care Report"
-                    try {
-                        val sendIntent = Intent().apply {
-                            action = Intent.ACTION_SEND
-                            putExtra(Intent.EXTRA_TEXT, text)
-                            type = "text/plain"
-                        }
-                        val shareIntent = Intent.createChooser(sendIntent, title).apply {
-                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                        }
-                        startActivity(shareIntent)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("SHARE_ERROR", e.message, null)
-                    }
-                }
                 "setDeviceAlarm" -> {
                     val hour = call.argument<Int>("hour") ?: 8
-                    val minute = call.argument<Int>("minute") ?: 30
-                    val message = call.argument<String>("message") ?: "Call Parent - SvaraPrana Reminder"
-                    val skipUi = call.argument<Boolean>("skipUi") ?: false
+                    val minute = call.argument<Int>("minute") ?: 0
+                    val message = call.argument<String>("message") ?: "SvaraPrana Medication Reminder"
                     try {
                         val alarmIntent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
                             putExtra(AlarmClock.EXTRA_HOUR, hour)
                             putExtra(AlarmClock.EXTRA_MINUTES, minute)
                             putExtra(AlarmClock.EXTRA_MESSAGE, message)
-                            putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+                            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                         startActivity(alarmIntent)
                         result.success(true)
                     } catch (e: Exception) {
-                        try {
-                            val clockIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
-                            startActivity(clockIntent)
-                            result.success(true)
-                        } catch (e2: Exception) {
-                            result.error("ALARM_ERROR", e.message, null)
-                        }
-                    }
-                }
-                "playAlarmChime" -> {
-                    try {
-                        // Gentle subtle notification chime only (Never blast loud wake-up alarm on caregiver phone)
-                        val notifUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                        val ringtone = RingtoneManager.getRingtone(applicationContext, notifUri)
-                        ringtone?.play()
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                            try {
-                                if (ringtone != null && ringtone.isPlaying) {
-                                    ringtone.stop()
-                                }
-                            } catch (e: Exception) {}
-                        }, 800)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("CHIME_ERROR", e.message, null)
+                        result.error("ALARM_ERROR", e.message, null)
                     }
                 }
                 else -> result.notImplemented()

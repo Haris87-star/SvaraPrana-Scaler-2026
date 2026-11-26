@@ -1,6 +1,6 @@
 """
 SvaraPrana (स्वरप्राण) - Digital Signal Processing & Clinical Telemetry Module
-SaarthiX Hackathon 2026 - Level 2 Implementation Engine
+Scaler × Wispr Flow Hackathon 2026 - Voice-First Healthcare Companion
 """
 
 from .acoustic_features import (

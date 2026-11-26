@@ -1,7 +1,7 @@
 /**
  * SvaraPrana (स्वरप्राण) — Native Desktop Application Runner
  * Cross-Platform Electron Process for Windows (.exe), macOS (.dmg/.app), and Linux (.AppImage/.deb)
- * SaarthiX Hackathon 2026 — Level 2 Implementation Suite
+ * Scaler × Wispr Flow Hackathon 2026
  */
 
 const { app, BrowserWindow, Menu, session, ipcMain, shell } = require('electron');
@@ -15,8 +15,8 @@ function createMainWindow() {
     height: 920,
     minWidth: 1024,
     minHeight: 720,
-    title: 'SvaraPrana (स्वरप्राण) — Zero-Hardware Ambient Acoustic Care Bridge',
-    backgroundColor: '#0B0F19',
+    title: 'SvaraPrana (स्वरप्राण) — Voice-First Eldercare Companion',
+    backgroundColor: '#F7F5F0',
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'electron', 'preload.cjs'),
@@ -82,20 +82,20 @@ function setupApplicationMenu() {
       label: 'File',
       submenu: [
         {
-          label: 'Emergency SOS Drill',
+          label: 'Simulated Emergency Escalation',
           accelerator: 'CmdOrCtrl+Shift+E',
           click: () => {
             if (mainWindow) {
-              mainWindow.webContents.executeJavaScript("document.getElementById('btnTriggerSOSDrill').click();");
+              mainWindow.webContents.executeJavaScript("document.getElementById('btnTriggerSOSDrill')?.click();");
             }
           }
         },
         {
-          label: 'Run Cryptographic Memory Purge Test',
+          label: 'Open Privacy & Telemetry Purge Controls',
           accelerator: 'CmdOrCtrl+Shift+P',
           click: () => {
             if (mainWindow) {
-              mainWindow.webContents.executeJavaScript("document.getElementById('btnPrivacyShield').click();");
+              mainWindow.webContents.executeJavaScript("document.getElementById('btnPrivacyShield')?.click();");
             }
           }
         },
@@ -121,29 +121,29 @@ function setupApplicationMenu() {
       label: 'Portals',
       submenu: [
         {
-          label: 'Live Vitality DSP Bridge',
+          label: 'Voice Check-In & Acoustic Bridge',
           accelerator: 'CmdOrCtrl+1',
           click: () => {
             if (mainWindow) {
-              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabVitality').click();");
+              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabVitality')?.click();");
             }
           }
         },
         {
-          label: 'Adherence & Hesitation Engine',
+          label: 'Medications, Reminders & Refills',
           accelerator: 'CmdOrCtrl+2',
           click: () => {
             if (mainWindow) {
-              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabMedication').click();");
+              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabMedication')?.click();");
             }
           }
         },
         {
-          label: 'Tiered Safety & SOS Relay',
+          label: 'Safety, Care Circle & Privacy',
           accelerator: 'CmdOrCtrl+3',
           click: () => {
             if (mainWindow) {
-              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabEscalation').click();");
+              mainWindow.webContents.executeJavaScript("document.getElementById('sideTabEscalation')?.click();");
             }
           }
         }

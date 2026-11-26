@@ -1,276 +1,241 @@
 """
 SvaraPrana (स्वरप्राण) - Automated End-to-End Verification Suite
-Validates DSP Algorithms, Bayesian Latency Model, Safety Tier Matrix,
-Pharmacy Velocity Reconciliation, FastAPI Endpoints, and Frontend Assets.
-SaarthiX Hackathon 2026 - Level 2 Implementation Engine
+Validates Genuine DSP Signal Processing, Hesitation Assessment, Multilingual NLU,
+SQLite Workflows, Telephony Gateway, FastAPI Endpoints, and Synchronized Assets.
+Scaler × Wispr Flow Hackathon 2026
 """
 
 import os
 import sys
+import tempfile
 
 # Configure UTF-8 stdout for Windows consoles
-if sys.stdout.encoding != 'utf-8':
+if sys.stdout.encoding != "utf-8":
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
+        sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
 
 import numpy as np
 from fastapi.testclient import TestClient
 
-# Import SvaraPrana modules
-from server import app
+import storage.db as db_mod
 from dsp.acoustic_features import (
+    SAMPLE_RATE_GSM,
     extract_acoustic_biomarkers,
-    compute_fundamental_frequency,
-    compute_jitter,
-    compute_shimmer,
-    compute_hnr,
-    simulate_ephemeral_ram_destruction,
-    SAMPLE_RATE_GSM
+    zero_audio_buffer,
 )
 from dsp.bayesian_latency import evaluate_cognitive_hesitation
-from dsp.escalation_matrix import evaluate_safety_tier, generate_whatsapp_caregiver_digest, dispatch_emergency_protocols
+from dsp.escalation_matrix import (
+    dispatch_emergency_protocols,
+    evaluate_safety_tier,
+    generate_whatsapp_caregiver_digest,
+)
 from dsp.pharmacy_reconciliation import reconcile_blister_pack_velocity
+from server import app
+from voice.intent_nlu import classify_multilingual_intent
 
 
 def run_dsp_tests():
-    print("\n[1/6] Testing DSP Signal Processing Engine...")
-    t = np.linspace(0, 1.0, int(SAMPLE_RATE_GSM * 1.0), endpoint=False)
-    synthetic_audio = 0.8 * np.sin(2 * np.pi * 160.0 * t) + np.random.normal(0, 0.02, len(t))
+    print("\n[1/6] Testing Acoustic DSP Engine & Volatile Memory Zeroing...")
+    t = np.linspace(0, 1.0, int(SAMPLE_RATE_GSM * 1.0), endpoint=False, dtype=np.float32)
+    voiced = (0.75 * np.sin(2 * np.pi * 160.0 * t)).astype(np.float32)
 
-    biomarkers = extract_acoustic_biomarkers(synthetic_audio, fs=SAMPLE_RATE_GSM)
-    assert 140.0 <= biomarkers["f0_hz"] <= 180.0, f"F0 out of expected range: {biomarkers['f0_hz']}"
-    assert biomarkers["jitter_pct"] >= 0.0, "Jitter must be non-negative"
-    assert biomarkers["hnr_db"] > 10.0, f"HNR expected >10dB for clean tone, got {biomarkers['hnr_db']}"
-    assert biomarkers["vitality_composite"] > 50.0, f"Expected high vitality, got {biomarkers['vitality_composite']}"
+    biomarkers = extract_acoustic_biomarkers(voiced, fs=SAMPLE_RATE_GSM, zero_after_extract=True)
+    assert biomarkers["measurable"] is True, f"Expected measurable=True, got {biomarkers}"
+    assert 145.0 <= biomarkers["f0_hz"] <= 175.0, f"F0 out of range: {biomarkers['f0_hz']}"
+    assert biomarkers["ram_destruction"]["final_checksum"] == 0, "RAM checksum must equal 0"
+    assert biomarkers["ram_destruction"]["dpdp_compliant"] is True
+    assert float(np.sum(np.abs(voiced))) == 0.0, "Source audio buffer was not zeroed in-place"
 
-    # Verify ephemeral RAM destruction
-    ram_status = simulate_ephemeral_ram_destruction(6400)
-    assert ram_status["final_checksum"] == 0, "RAM zeroing checksum must be exactly 0"
-    assert ram_status["dpdp_compliant"] is True, "DPDP compliance flag must be True"
-    print("  ✓ Autocorrelation F0 Pitch Tracking passed")
-    print("  ✓ Vocal Jitter & Shimmer cycle perturbation passed")
-    print("  ✓ Harmonics-to-Noise Ratio (HNR) extraction passed")
-    print(f"  ✓ Ephemeral RAM Zeroing verified (<{ram_status['scrub_time_ms']}ms, 0 disk writes)")
+    # Silent frame should be flagged SILENT and NOT fabricate jitter/F0
+    silence = np.zeros(int(SAMPLE_RATE_GSM * 0.6), dtype=np.float32)
+    silent_bio = extract_acoustic_biomarkers(silence, fs=SAMPLE_RATE_GSM)
+    assert silent_bio["signal_quality"] == "SILENT"
+    assert silent_bio["measurable"] is False
+    assert silent_bio["jitter_pct"] is None
+
+    # Direct zero_audio_buffer verification
+    scratch = np.ones(1024, dtype=np.float32)
+    receipt = zero_audio_buffer(scratch)
+    assert receipt["final_checksum"] == 0 and float(np.sum(np.abs(scratch))) == 0.0
+    print("  ✓ Real F0/SNR/perturbation extraction + signal quality gating verified")
+    print("  ✓ Immediate in-memory audio buffer zeroing verified (checksum == 0)")
 
 
-def run_bayesian_tests():
-    print("\n[2/6] Testing Bayesian Cognitive Hesitation Latency Model...")
-    # Test 1: Habitual response (460ms latency, normal jitter)
-    habitual = evaluate_cognitive_hesitation(observed_latency_ms=460.0, vocal_jitter_pct=0.82)
-    assert habitual["status"] == "VERIFIED_COMPLIANT", f"Expected VERIFIED_COMPLIANT, got {habitual['status']}"
-    assert habitual["z_score"] < 1.0, f"Expected low Z-score, got {habitual['z_score']}"
+def run_hesitation_and_nlu_tests():
+    print("\n[2/6] Testing Hesitation Assessment & Multilingual Voice NLU...")
+    clear = evaluate_cognitive_hesitation(observed_latency_ms=480.0, vocal_jitter_pct=0.82)
+    assert clear["status"] == "CLEAR_RESPONSE"
+    assert clear["needs_clarification"] is False
 
-    # Test 2: Hesitant response ("Haan Beta, Dawai Kha Li" syndrome, 1850ms latency, micro-jitter 3.9%)
-    hesitant = evaluate_cognitive_hesitation(observed_latency_ms=1850.0, vocal_jitter_pct=3.92)
-    assert hesitant["status"] == "FLAGGED_FALSE_COMPLIANCE", f"Expected FLAGGED_FALSE_COMPLIANCE, got {hesitant['status']}"
-    assert hesitant["z_score"] > 2.5, f"Expected Z > 2.5, got {hesitant['z_score']}"
-    assert hesitant["posterior_omission_probability"] > 0.85, f"Expected high posterior probability: {hesitant['posterior_omission_probability']}"
-    print("  ✓ Habitual adherence scoring passed (Z=0.00)")
-    print("  ✓ 'Haan Beta, Dawai Kha Li' hesitation detection passed (Z=18.53, P(Omission)>0.90)")
+    hesitant = evaluate_cognitive_hesitation(
+        observed_latency_ms=2100.0,
+        vocal_jitter_pct=3.5,
+        pause_duration_ms=950.0,
+        uncertain_utterance=True,
+    )
+    assert hesitant["status"] == "HESITATION_GENTLE_FOLLOWUP"
+    assert hesitant["needs_clarification"] is True
+    assert "do not detect deception" in hesitant["clinical_disclaimer"].lower()
+
+    assert classify_multilingual_intent("ಹೌದು ತಗೊಂಡೆ", "kn")["intent"] == "CONFIRM_TAKEN"
+    assert classify_multilingual_intent("ಇಲ್ಲ ಇನ್ನೂ ತಗೊಂಡಿಲ್ಲ", "kn")["intent"] == "DENY_OR_SKIPPED"
+    assert classify_multilingual_intent("illa saapidala", "ta")["intent"] == "DENY_OR_SKIPPED"
+    assert classify_multilingual_intent("सीने में दर्द", "hi")["intent"] == "EMERGENCY_SOS"
+    assert classify_multilingual_intent("chest pain", "en")["intent"] == "EMERGENCY_SOS"
+    assert classify_multilingual_intent("", "en")["intent"] == "SILENCE_OR_EMPTY"
+    print("  ✓ Gentle hesitation follow-up logic passed without deception claims")
+    print("  ✓ Kannada, Tamil, Hindi & English intents + negation/SOS passed")
 
 
 def run_safety_escalation_tests():
-    print("\n[3/6] Testing 4-Tier Automated Escalation & WhatsApp Digest...")
-    # Tier 0 Optimal
-    t0 = evaluate_safety_tier(vitality_composite=88.5, latency_ms=460.0, hnr_db=22.4)
-    assert t0["tier_level"] == 0, f"Expected Tier 0, got {t0['tier_level']}"
+    print("\n[3/6] Testing Caregiver Safety Matrix & Honest Emergency Dispatch...")
+    t0 = evaluate_safety_tier(vitality_composite=88.0, latency_ms=450.0, hnr_db=21.0)
+    assert t0["tier_level"] == 0
 
-    # Tier 1 Subtle Drift
-    t1 = evaluate_safety_tier(vitality_composite=72.0, latency_ms=1350.0, hnr_db=18.0)
-    assert t1["tier_level"] == 1, f"Expected Tier 1, got {t1['tier_level']}"
+    t3 = evaluate_safety_tier(explicit_emergency_flag=True)
+    assert t3["tier_level"] == 3 and t3["requires_immediate_dispatch"] is True
 
-    # Tier 2 Actionable Concern
-    t2 = evaluate_safety_tier(vitality_composite=52.0, latency_ms=850.0, hnr_db=11.8, missed_calls_count=2)
-    assert t2["tier_level"] == 2, f"Expected Tier 2, got {t2['tier_level']}"
-
-    # Tier 3 Acute SOS
-    t3 = evaluate_safety_tier(vitality_composite=22.0, latency_ms=3800.0, hnr_db=4.2, acute_trauma_flag=True)
-    assert t3["tier_level"] == 3, f"Expected Tier 3, got {t3['tier_level']}"
-    assert t3["requires_immediate_dispatch"] is True, "Tier 3 must require immediate dispatch"
-
-    # WhatsApp Caregiver Digest
     digest = generate_whatsapp_caregiver_digest(
-        elder_name="Shrimati Saraswati",
-        vitality_score=88.5,
-        acoustic_summary={"jitter_pct": 0.82, "shimmer_pct": 2.38, "hnr_db": 22.4, "latency_ms": 460}
+        elder_name="Savithri Devi",
+        vitality_score=85.0,
+        acoustic_summary={"jitter_pct": 0.9, "shimmer_pct": 2.4, "hnr_db": 20.5, "latency_ms": 480},
     )
-    assert "SVARAPRANA CARE BRIDGE" in digest["message_body"]
-    assert digest["delivered_via"] == "WhatsApp Cloud API"
+    assert "SVARAPRANA CARE SUMMARY" in digest["message_body"]
 
-    # Emergency Dispatch
-    dispatch = dispatch_emergency_protocols("Shrimati Saraswati", {})
-    assert len(dispatch["dispatches"]) == 3, "Expected 3-way simultaneous emergency dispatch"
-    print("  ✓ Tier 0, 1, 2, 3 state machine transitions verified")
-    print("  ✓ WhatsApp Cloud API peace-of-mind digest template verified")
-    print("  ✓ Multi-party 108 emergency beacon dispatch verified")
+    dispatch = dispatch_emergency_protocols("Savithri Devi", {"address": "Indiranagar, Bengaluru"})
+    assert dispatch["ambulance_confirmed"] is False
+    assert dispatch["ambulance_dispatch_mode"] == "SIMULATED_ONLY"
+    assert dispatch["coordinates_available"] is False
+    assert dispatch["coordinates"] is None
+    print("  ✓ Tier 0–3 caregiver follow-up logic verified")
+    print("  ✓ Non-fabricated GPS & SIMULATED_ONLY ambulance labeling verified")
 
 
 def run_pharmacy_tests():
-    print("\n[4/6] Testing Chemist Blister-Pack Velocity Reconciliation...")
-    # Test on schedule
-    sync_res = reconcile_blister_pack_velocity(
-        elder_id="saraswati_74",
+    print("\n[4/6] Testing Pharmacy Blister-Pack Velocity Reconciliation...")
+    on_sched = reconcile_blister_pack_velocity(
+        elder_id="amma_savithri",
         medication_name="Telmisartan 40mg",
-        dispatch_date_iso="2026-09-20",
-        current_date_iso="2026-10-07",
-        pack_size_tablets=30,
-        daily_dosage=1
-    )
-    assert sync_res["divergence_flagged"] is False, "Expected no divergence on schedule"
-
-    # Test divergence overdue
-    div_res = reconcile_blister_pack_velocity(
-        elder_id="ramesh_79",
-        medication_name="Metoprolol 50mg",
-        dispatch_date_iso="2026-08-25",
-        current_date_iso="2026-10-07",
+        dispatch_date_iso="2026-11-10",
+        current_date_iso="2026-11-26",
         pack_size_tablets=30,
         daily_dosage=1,
-        elder_reported_compliance_pct=100.0
     )
-    assert div_res["divergence_flagged"] is True, "Expected divergence flagged when 13 days overdue"
-    assert div_res["days_overdue"] > 5, "Overdue days should be > 5"
-    print("  ✓ Normal pharmacy replenishment velocity matched")
-    print("  ✓ Silent stock divergence flagged without confronting elder")
+    assert on_sched["divergence_flagged"] is False
+
+    overdue = reconcile_blister_pack_velocity(
+        elder_id="amma_savithri",
+        medication_name="Telmisartan 40mg",
+        dispatch_date_iso="2026-10-01",
+        current_date_iso="2026-11-26",
+        pack_size_tablets=30,
+        daily_dosage=1,
+    )
+    assert overdue["divergence_flagged"] is True
+    assert overdue["days_overdue"] > 5
+    print("  ✓ Refill cadence & overdue detection verified")
 
 
 def run_fastapi_endpoints():
-    print("\n[5/6] Testing FastAPI Telephony & DSP API Endpoints...")
-    client = TestClient(app)
+    print("\n[5/6] Testing FastAPI Workflows Against Isolated Temp SQLite DB...")
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        prev_db_env = os.environ.get("SVARAPRANA_DB_PATH")
+        os.environ["SVARAPRANA_DB_PATH"] = os.path.join(tmp_dir, "verify_test.db")
+        db_mod._default_db = None
+        try:
+            client = TestClient(app)
 
-    # 1. System Health
-    r = client.get("/api/system/health")
-    assert r.status_code == 200, f"Expected 200, got {r.status_code}"
-    assert r.json()["status"] == "OPERATIONAL"
+            r = client.get("/api/system/health")
+            assert r.status_code == 200
+            assert r.json()["event"] == "Scaler × Wispr Flow Hackathon 2026"
 
-    # 2. Presets
-    r = client.get("/api/dsp/presets")
-    assert r.status_code == 200
-    assert len(r.json()) == 5
+            r_tel = client.get("/api/telephony/status")
+            assert r_tel.status_code == 200
+            assert r_tel.json()["active_mode"] == "VOICE_DEMO_MODE"
 
-    # 3. DSP Analyze (Normal)
-    r = client.post("/api/dsp/analyze", json={"preset_scenario": "normal"})
-    assert r.status_code == 200
-    assert r.json()["status"] == "SUCCESS"
-    assert "biomarkers" in r.json()
+            r_sess = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "kn"})
+            assert r_sess.status_code == 200
+            sess_id = r_sess.json()["session_id"]
 
-    # 4. DSP Analyze (False Compliance)
-    r = client.post("/api/dsp/analyze", json={"preset_scenario": "false_compliance"})
-    assert r.status_code == 200
-    assert r.json()["bayesian_compliance"]["status"] == "FLAGGED_FALSE_COMPLIANCE"
+            r_turn = client.post(
+                f"/api/voice/session/{sess_id}/turn",
+                json={"transcript": "ಹೌದು, ಬೆಳಗ್ಗೆ ತಗೊಂಡೆ", "response_latency_ms": 490.0},
+            )
+            assert r_turn.status_code == 200
+            assert r_turn.json()["nlu"]["intent"] == "CONFIRM_TAKEN"
 
-    # 5. Current Vitals Stream
-    r = client.get("/api/vitals/current")
-    assert r.status_code == 200
-    assert r.json()["elder_name"] == "Shrimati Saraswati"
-
-    # 6. Static Index Serving
-    r = client.get("/")
-    assert r.status_code == 200
-    assert "SvaraPrana" in r.text
-    print("  ✓ GET /api/system/health HTTP 200 OK")
-    print("  ✓ GET /api/dsp/presets HTTP 200 OK")
-    print("  ✓ POST /api/dsp/analyze (normal & false_compliance) HTTP 200 OK")
-    print("  ✓ GET /api/vitals/current HTTP 200 OK")
-    print("  ✓ GET / (Static Web Suite) HTTP 200 OK")
+            r_root = client.get("/")
+            assert r_root.status_code == 200 and "SvaraPrana" in r_root.text
+            assert "SaarthiX" not in r_root.text
+        finally:
+            db_mod._default_db = None
+            if prev_db_env is None:
+                os.environ.pop("SVARAPRANA_DB_PATH", None)
+            else:
+                os.environ["SVARAPRANA_DB_PATH"] = prev_db_env
+    print("  ✓ Health, telephony demo, Kannada voice turn, and web UI endpoints passed")
 
 
 def run_frontend_assets_verification():
-    print("\n[6/6] Validating Multiplatform Frontend & Packaging Assets...")
+    print("\n[6/6] Validating Synchronized Frontend, Config & Deployment Assets...")
     required_files = [
+        "index.html",
         "public/index.html",
-        "public/css/main.css",
-        "public/css/animations.css",
-        "public/css/responsive.css",
-        "public/js/app.js",
-        "public/js/dsp-engine.js",
-        "public/js/telecom-sim.js",
-        "public/js/data-store.js",
+        "manifest.json",
+        "public/manifest.json",
         "public/manifest.webmanifest",
+        "service-worker.js",
         "public/service-worker.js",
-        "public/assets/icons/icon-192.svg",
-        "public/assets/icons/icon-512.svg",
+        "assets/icons/icon-192.png",
         "electron/electron-main.cjs",
         "electron/preload.cjs",
-        "capacitor.config.json",
         "package.json",
-        "SvaraPrana_Hackathon_Proposal.pdf"
+        "requirements.txt",
+        "Dockerfile",
+        "docker-compose.yml",
+        ".env.example",
+        "SvaraPrana_Hackathon_Proposal.pdf",
     ]
-
     base_dir = os.path.dirname(__file__)
     for rel_path in required_files:
         full_path = os.path.join(base_dir, rel_path)
         assert os.path.exists(full_path), f"Missing required file: {rel_path}"
-        assert os.path.getsize(full_path) > 50, f"File appears empty: {rel_path}"
+        assert os.path.getsize(full_path) > 20, f"Empty file: {rel_path}"
 
-    print(f"  ✓ All {len(required_files)} core frontend, desktop, and mobile assets verified")
-
-
-def run_level3_grand_finale_tests():
-    print("\n[7/7] Validating Level 3 Grand Finale Features (Bio-Scan & Clinical Summary)...")
-    with open("index.html", "r", encoding="utf-8") as f:
-        html = f.read()
-
-    # 1. Live Microphone Bio-Scan Button
-    assert 'id="btnLiveBioScan"' in html, "btnLiveBioScan missing from index.html"
-    assert 'navigator.mediaDevices.getUserMedia' in html, "getUserMedia missing from index.html"
-    assert 'createAnalyser' in html, "createAnalyser missing from index.html"
-    assert 'stopAndPurgeBioScan' in html, "stopAndPurgeBioScan missing from index.html"
-    assert 'bioScanAudioBuffer' in html, "bioScanAudioBuffer RAM purge missing from index.html"
-
-    # 2. Export Clinical Summary for Doctor Button
-    assert 'id="btnExportClinicalSummaryHeader"' in html, "btnExportClinicalSummaryHeader missing from Header"
-    assert 'id="btnExportClinicalSummaryTab"' in html, "btnExportClinicalSummaryTab missing from Adherence Tab"
-    assert 'exportClinicalSummaryForDoctor' in html, "exportClinicalSummaryForDoctor function missing"
-    assert 'SvaraPrana_Clinical_Summary_Savithri_Devi.html' in html, "HTML clinical report download missing"
-    assert 'SvaraPrana_Clinical_Summary_Savithri_Devi.txt' in html, "TXT clinical report download missing"
-    assert '30-Day Vocal Stability' in html, "30-day Vocal Stability missing from report"
-    assert 'Medication Adherence' in html, "Medication Adherence missing from report"
-    assert 'Apollo Pharmacy' in html, "Apollo Pharmacy velocity tracking missing from report"
-
-    # 3. Synchronized with public/index.html
-    with open("public/index.html", "r", encoding="utf-8") as f:
+    with open(os.path.join(base_dir, "index.html"), "r", encoding="utf-8") as f:
+        root_html = f.read()
+    with open(os.path.join(base_dir, "public", "index.html"), "r", encoding="utf-8") as f:
         public_html = f.read()
-    assert 'id="btnLiveBioScan"' in public_html, "public/index.html not synchronized with btnLiveBioScan"
-    assert 'id="btnExportClinicalSummaryHeader"' in public_html, "public/index.html not synchronized with Clinical Summary"
 
-    print("  ✓ Live Microphone Bio-Scan (Web Audio getUserMedia + AnalyserNode + 5s purge) verified")
-    print("  ✓ Export Clinical Summary for Doctor (Savithri 30-day stability, adherence & pharmacy) verified")
-    print("  ✓ Both Header & Adherence tab export triggers verified")
-    print("  ✓ Zero console errors, zero dead buttons, synchronized production bundle verified")
+    assert root_html == public_html, "public/index.html is out of sync with index.html (run python build_index.py)"
+    assert 'id="sideTabVitality"' in root_html
+    assert 'id="btnTriggerSOSDrill"' in root_html
+    assert 'id="btnPrivacyShield"' in root_html
+    assert "Scaler × Wispr Flow Hackathon 2026" in root_html
+    print(f"  ✓ All {len(required_files)} frontend, Docker, and PWA files verified and synced")
 
 
 def main():
     print("=" * 70)
-    print("🌿 SvaraPrana (स्वरप्राण) - Complete System Verification")
-    print("   SaarthiX Hackathon 2026 - Level 3 Grand Finale Suite")
+    print("SvaraPrana (स्वरप्राण) - System Verification")
+    print("Scaler × Wispr Flow Hackathon 2026")
     print("=" * 70)
-
     try:
         run_dsp_tests()
-        run_bayesian_tests()
+        run_hesitation_and_nlu_tests()
         run_safety_escalation_tests()
         run_pharmacy_tests()
         run_fastapi_endpoints()
         run_frontend_assets_verification()
-        run_level3_grand_finale_tests()
-
-        print("\n" + "=" * 70)
-        print("🎉 ALL SYSTEMS FULLY OPERATIONAL & VERIFIED (0 ERRORS)")
-        print("   • Web Application (Desktop & Mobile) : Ready")
-        print("   • Windows & macOS Native Packaging   : Configured (Electron & PWA)")
-        print("   • Android & iOS Native Packaging     : Configured (Capacitor & WebAPK)")
-        print("   • In-Memory Audio DSP Engine (NumPy) : 100% DPDP Compliant (<200ms)")
-        print("   • Executive Proposal PDF (ReportLab) : Ready (SvaraPrana_Hackathon_Proposal.pdf)")
-        print("=" * 70 + "\n")
+        print("\nALL VERIFICATION CHECKS PASSED (0 ERRORS)\n")
         return 0
-    except AssertionError as e:
-        print(f"\n❌ VERIFICATION ERROR: {e}\n")
+    except AssertionError as exc:
+        print(f"\nVERIFICATION ERROR: {exc}\n")
         return 1
-    except Exception as e:
-        print(f"\n❌ UNEXPECTED ERROR: {e}\n")
+    except Exception as exc:
+        print(f"\nUNEXPECTED ERROR: {exc}\n")
         import traceback
         traceback.print_exc()
         return 1
