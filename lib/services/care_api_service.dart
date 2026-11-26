@@ -1,13 +1,19 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 
-/// Lightweight zero-dependency HTTP client communicating with the SvaraPrana FastAPI backend.
+import 'http_transport_stub.dart'
+    if (dart.library.io) 'http_transport_io.dart'
+    if (dart.library.js_interop) 'http_transport_web.dart';
+
+/// Cross-platform zero-dependency HTTP client communicating with the SvaraPrana FastAPI backend.
 class CareApiService {
   String baseUrl;
 
   CareApiService({String? initialBaseUrl})
       : baseUrl = initialBaseUrl ??
-            (Platform.isAndroid ? 'http://10.0.2.2:8000' : 'http://127.0.0.1:8000');
+            ((!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                ? 'http://10.0.2.2:8000'
+                : 'http://127.0.0.1:8000');
 
   Future<Map<String, dynamic>> _request(
     String method,
@@ -15,25 +21,20 @@ class CareApiService {
     Map<String, dynamic>? body,
     Duration timeout = const Duration(seconds: 8),
   }) async {
-    final client = HttpClient()..connectionTimeout = timeout;
-    try {
-      final uri = Uri.parse('$baseUrl$path');
-      final req = await client.openUrl(method, uri).timeout(timeout);
-      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8');
-      if (body != null) {
-        req.add(utf8.encode(jsonEncode(body)));
-      }
-      final resp = await req.close().timeout(timeout);
-      final text = await resp.transform(utf8.decoder).join();
-      final decoded = text.isNotEmpty ? jsonDecode(text) : <String, dynamic>{};
-      if (resp.statusCode >= 400) {
-        final detail = decoded is Map ? (decoded['detail'] ?? decoded.toString()) : text;
-        throw ApiException(resp.statusCode, detail.toString());
-      }
-      return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
-    } finally {
-      client.close(force: true);
+    final uri = Uri.parse('$baseUrl$path');
+    final resp = await sendHttpRequest(
+      method,
+      uri,
+      jsonBody: body != null ? jsonEncode(body) : null,
+      timeout: timeout,
+    );
+    final text = resp.body;
+    final decoded = text.isNotEmpty ? jsonDecode(text) : <String, dynamic>{};
+    if (resp.statusCode >= 400) {
+      final detail = decoded is Map ? (decoded['detail'] ?? decoded.toString()) : text;
+      throw ApiException(resp.statusCode, detail.toString());
     }
+    return decoded is Map<String, dynamic> ? decoded : {'data': decoded};
   }
 
   Future<Map<String, dynamic>> getHealth() => _request('GET', '/api/system/health');
