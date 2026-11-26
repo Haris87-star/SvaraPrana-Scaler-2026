@@ -981,3 +981,198 @@ def test_phase2_audio_decoding_silence_guard_and_end_to_end_stt_nlu(client: Test
     after_med = next(m for m in after_ov["medications"] if "amlodipine" in m["name"].lower())
     assert after_med["taken_today"] is True
     assert after_med["tablets_remaining"] == max(0, before_stock - 1)
+
+
+def test_phase3_audio_postprocessing_loudness_and_dual_format_parity():
+    import io
+    import av
+    from voice.model_registry import inspect_all_models
+    from voice.providers import get_voice_router
+
+    inv = inspect_all_models()
+    if not inv["tts"]["all_languages_ready"]:
+        pytest.skip("model_cache weights not present on this host")
+
+    tts = get_voice_router().tts_provider
+    phrases = {
+        "kn": "ನಮಸ್ಕಾರ ಅಮ್ಮ, ನೀವು ಇಂದು ಬೆಳಗ್ಗೆ ಮೆಟ್‌ಫಾರ್ಮಿನ್ 500 mg ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
+        "ta": "வணக்கம் அம்மா, இன்று காலை மெட்ஃபார்மின் 500 mg மாத்திரை சாப்பிட்டீர்களா?",
+        "te": "నమస్కారం అమ్మ, మీరు ఈ రోజు ఉదయం మెట్‌ఫార్మిన్ 500 mg మాత్ర వేసుకున్నారా?",
+        "hi": "नमस्ते अम्मा, क्या आपने आज सुबह की मेटफ़ॉर्मिन 500 mg की गोली ली है?",
+        "en": "Good morning Amma, did you take your morning Metformin 500 mg tablet at 08:00 AM?",
+    }
+    for lang, text in phrases.items():
+        dual = tts.synthesize_waveform_dual(text=text, language=lang, pace=0.92)
+        metrics = dual["audio_metrics"]
+        assert metrics["clipped_samples"] == 0
+        assert -22.5 <= metrics["after_dbfs"] <= -17.5
+        assert metrics["after_peak"] <= 0.96
+
+        with wave.open(io.BytesIO(dual["wav_bytes"]), "rb") as wf:
+            wav_dur = wf.getnframes() / float(wf.getframerate())
+        with av.open(io.BytesIO(dual["mp3_bytes"]), mode="r") as c:
+            st = next(s for s in c.streams if s.type == "audio")
+            samples = sum(f.samples for p in c.demux(st) for f in p.decode())
+            mp3_dur = samples / float(st.rate or 24000)
+        assert abs(wav_dur - mp3_dur) <= 0.03
+
+
+@pytest.mark.parametrize(
+    "lang,text,expected_intent",
+    [
+        ("en", "I haven't taken it.", "DENY_OR_SKIPPED"),
+        ("en", "I don't remember.", "UNCERTAIN_RESPONSE"),
+        ("en", "I think I took it.", "UNCERTAIN_RESPONSE"),
+        ("en", "No, not yet.", "DENY_OR_SKIPPED"),
+        ("en", "I didn't not take it", "UNCERTAIN_RESPONSE"),
+        ("en", "Yes I took it, no I did not take it.", "DENY_OR_SKIPPED"),
+        ("en", "Sorry, I made a mistake, I actually didn't take it.", "CORRECT_PREVIOUS"),
+        ("kn", "ನಾನು ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿಲ್ಲ.", "DENY_OR_SKIPPED"),
+        ("kn", "ನನಗೆ ನೆನಪಿಲ್ಲ.", "UNCERTAIN_RESPONSE"),
+        ("kn", "ತೆಗೆದುಕೊಂಡೆ ಅನಿಸುತ್ತೆ.", "UNCERTAIN_RESPONSE"),
+        ("ta", "நான் மாத்திரை எடுக்கவில்லை.", "DENY_OR_SKIPPED"),
+        ("ta", "எனக்கு நினைவில்லை.", "UNCERTAIN_RESPONSE"),
+        ("ta", "எடுத்தேனா என்று தெரியவில்லை.", "UNCERTAIN_RESPONSE"),
+        ("te", "నేను మాత్ర వేసుకోలేదు.", "DENY_OR_SKIPPED"),
+        ("te", "నాకు గుర్తులేదు.", "UNCERTAIN_RESPONSE"),
+        ("te", "వేసుకున్నానో లేదో తెలియదు.", "UNCERTAIN_RESPONSE"),
+        ("hi", "मैंने दवाई नहीं ली है।", "DENY_OR_SKIPPED"),
+        ("hi", "मुझे याद नहीं है।", "UNCERTAIN_RESPONSE"),
+        ("hi", "शायद मैंने ली होगी।", "UNCERTAIN_RESPONSE"),
+    ],
+)
+def test_phase3_negation_uncertainty_and_contradiction_safety(lang: str, text: str, expected_intent: str):
+    out = classify_multilingual_intent(transcript=text, language=lang)
+    assert out["intent"] == expected_intent
+    assert out["intent"] != "CONFIRM_TAKEN"
+
+
+def test_phase3_contextual_conversation_safety_corrections_expiry_and_confidence_gating(client: TestClient, monkeypatch):
+    from voice.providers import get_voice_router
+
+    # 1. Multi-turn context: ask which med -> ask schedule -> uncertain -> explicit not taken -> change lang -> end
+    ov0 = client.get("/api/patients/amma_savithri/overview").json()
+    init_stock = ov0["medications"][0]["tablets_remaining"]
+    first_med_word = ov0["medications"][0]["name"].split()[0].lower()
+    assert all(m["adherence_state"] == "NOT_YET_CHECKED_IN" for m in ov0["medications"])
+
+    s1 = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    sid1 = s1["session_id"]
+
+    t_which = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "Which tablet is this?"}).json()
+    assert t_which["nlu"]["intent"] == "ASK_WHICH_MEDICATION"
+    assert first_med_word in t_which["assistant_reply"].lower()
+    assert t_which["adherence_logged"] == []
+
+    t_sched = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "What time is it scheduled?"}).json()
+    assert t_sched["nlu"]["intent"] == "ASK_SCHEDULE_TIME"
+    assert "08:00" in t_sched["assistant_reply"] or "morning" in t_sched["assistant_reply"].lower()
+
+    t_unsure = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "I think so"}).json()
+    assert t_unsure["nlu"]["intent"] == "UNCERTAIN_RESPONSE"
+    assert t_unsure["adherence_logged"][0]["status"] == "UNCERTAIN_NEEDS_FOLLOWUP"
+
+    ov_mid = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_mid["medications"][0]["taken_today"] is False
+    assert ov_mid["medications"][0]["adherence_state"] == "UNCERTAIN"
+    assert ov_mid["medications"][0]["tablets_remaining"] == init_stock
+
+    t_not = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "I haven't taken it yet"}).json()
+    assert t_not["nlu"]["intent"] == "DENY_OR_SKIPPED"
+    assert t_not["adherence_logged"][0]["status"] == "SKIPPED_OR_PENDING"
+
+    ov_not = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_not["medications"][0]["adherence_state"] == "REPORTED_NOT_TAKEN"
+    assert ov_not["medications"][0]["tablets_remaining"] == init_stock
+
+    # Missed dose medical advice guardrail must never mark taken or recommend extra dose
+    t_med_adv = client.post(
+        f"/api/voice/session/{sid1}/turn",
+        json={"transcript": "Should I take the missed dose now or take two pills?"},
+    ).json()
+    assert t_med_adv["nlu"]["intent"] == "MEDICAL_ADVICE_REQUESTED"
+    assert t_med_adv["adherence_logged"] == []
+
+    # Language switch & polite end conversation
+    t_lang = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "Please switch to Hindi"}).json()
+    assert t_lang["reply_language"] == "hi"
+    assert any(0x0900 <= ord(c) <= 0x097F for c in t_lang["assistant_reply"])
+    t_bye = client.post(f"/api/voice/session/{sid1}/turn", json={"transcript": "Goodbye, thank you"}).json()
+    assert t_bye["session"]["status"] == "ENDED"
+
+    # 2. Session isolation: appa_ramaswamy starts separate session unaffected by amma_savithri's language/meds
+    s2 = client.post("/api/voice/session/start", json={"patient_id": "appa_ramaswamy", "language": "ta"}).json()
+    sid2 = s2["session_id"]
+    assert s2["session_id"] != sid1
+    assert s2["language"] == "ta"
+
+    # 3. Low-confidence & cross-script phonetic STT must trigger clarification (never auto-deduct stock)
+    router = get_voice_router()
+    appa_before = client.get("/api/patients/appa_ramaswamy/overview").json()["medications"][0]["tablets_remaining"]
+    monkeypatch.setattr(
+        router.stt_provider,
+        "transcribe",
+        lambda *args, **kwargs: {
+            "transcribed": True,
+            "provider": "faster_whisper",
+            "transcript": "Yes",
+            "confidence": 0.34,
+            "detected_language": "ta",
+        },
+    )
+    fake_wav_b64 = _make_wav_base64(freq_hz=185.0, duration_sec=0.6, sample_rate=16000)
+    low_conf = client.post(
+        f"/api/voice/session/{sid2}/turn",
+        json={"audio_base64": fake_wav_b64, "sample_rate": 16000},
+    ).json()
+    assert low_conf["session"]["current_step"] == "PENDING_CONFIRMATION"
+    assert low_conf["adherence_logged"] == []
+    assert client.get("/api/patients/appa_ramaswamy/overview").json()["medications"][0]["tablets_remaining"] == appa_before
+    assert client.get("/api/patients/appa_ramaswamy/overview").json()["medications"][0]["adherence_state"] == "PENDING_CONFIRMATION"
+
+    # 4. Explicit confirm then correction restores stock cleanly, and replay guard blocks duplicate turn
+    s3 = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    sid3 = s3["session_id"]
+    c1 = client.post(f"/api/voice/session/{sid3}/turn", json={"dtmf_digit": "1"}).json()
+    assert c1["adherence_logged"][0]["status"] == "TAKEN_CONFIRMED"
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == max(0, init_stock - 1)
+
+    corr = client.post(
+        f"/api/voice/session/{sid3}/turn",
+        json={"transcript": "Sorry, I made a mistake, I actually haven't taken it"},
+    ).json()
+    assert corr["nlu"]["intent"] == "CORRECT_PREVIOUS"
+    assert corr["adherence_logged"][0]["status"] == "SKIPPED_OR_PENDING"
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == init_stock
+
+    # Replay protection on same audio bytes
+    monkeypatch.setattr(
+        router.stt_provider,
+        "transcribe",
+        lambda *args, **kwargs: {
+            "transcribed": True,
+            "provider": "faster_whisper",
+            "transcript": "Yes I took my morning Metformin tablet",
+            "confidence": 0.91,
+            "detected_language": "en",
+        },
+    )
+    replay_b64 = _make_wav_base64(freq_hz=210.0, duration_sec=0.7, sample_rate=16000)
+    r_first = client.post(f"/api/voice/session/{sid3}/turn", json={"audio_base64": replay_b64, "sample_rate": 16000}).json()
+    assert r_first["adherence_logged"][0]["status"] == "TAKEN_CONFIRMED"
+    stock_after_first = client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"]
+    r_replay = client.post(f"/api/voice/session/{sid3}/turn", json={"audio_base64": replay_b64, "sample_rate": 16000}).json()
+    assert r_replay.get("replay_prevented") is True
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == stock_after_first
+
+    # 5. Session expiration invalidates stale confirmations
+    import time as _time
+    monkeypatch.setenv("SVARAPRANA_SESSION_TTL_SEC", "5")
+    s_exp = client.post("/api/voice/session/start", json={"patient_id": "appa_ramaswamy", "language": "en"}).json()
+    sid_exp = s_exp["session_id"]
+    real_time = _time.time
+    monkeypatch.setattr(_time, "time", lambda: real_time() + 120.0)
+    exp_res = client.post(f"/api/voice/session/{sid_exp}/turn", json={"transcript": "Yes I took it"}).json()
+    assert exp_res["session_expired"] is True
+    assert exp_res["session"]["status"] == "EXPIRED"
+    assert exp_res["adherence_logged"] == []

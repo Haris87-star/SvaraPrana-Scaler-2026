@@ -51,6 +51,19 @@ def clean_text(value: Optional[str], max_len: int = 240, default: str = "") -> s
     return text[:max_len] if len(text) > max_len else text
 
 
+def map_adherence_state(status: Optional[str], has_pending_confirmation: bool = False) -> str:
+    """Maps internal adherence log status to explicit caregiver dashboard states."""
+    if status == "TAKEN_CONFIRMED":
+        return "CONFIRMED_TAKEN"
+    if status == "SKIPPED_OR_PENDING":
+        return "REPORTED_NOT_TAKEN"
+    if status == "UNCERTAIN_NEEDS_FOLLOWUP":
+        return "UNCERTAIN"
+    if status in ("CLARIFICATION_NEEDED", "TAKEN_NEEDS_FOLLOWUP", "NO_RESPONSE_FOLLOWUP") or has_pending_confirmation:
+        return "PENDING_CONFIRMATION"
+    return "NOT_YET_CHECKED_IN"
+
+
 VALID_ADHERENCE_STATUSES = frozenset({
     "TAKEN_CONFIRMED",
     "TAKEN_NEEDS_FOLLOWUP",
@@ -84,6 +97,7 @@ class DatabaseManager:
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("PRAGMA journal_mode = WAL;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
             try:
                 yield conn
                 conn.commit()
@@ -531,11 +545,12 @@ class DatabaseManager:
                     latest_by_med[mid] = dict(row)
 
             for m in meds:
-                m["today_log"] = latest_by_med.get(m["id"])
+                tlog = latest_by_med.get(m["id"])
+                m["today_log"] = tlog
                 # Safety invariant: only unambiguous explicit confirmation marks medication taken.
-                m["taken_today"] = bool(
-                    m["today_log"] and m["today_log"]["status"] == "TAKEN_CONFIRMED"
-                )
+                m["taken_today"] = bool(tlog and tlog["status"] == "TAKEN_CONFIRMED")
+                m["adherence_state"] = map_adherence_state(tlog["status"] if tlog else None)
+                m["last_recorded_at"] = tlog["timestamp"] if tlog else None
             return meds
 
     def add_medication(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -624,6 +639,7 @@ class DatabaseManager:
         metrics_json = json.dumps(acoustic_metrics or {})
 
         with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE;")
             if medication_id is not None:
                 med_row = conn.execute(
                     "SELECT id, patient_id FROM medications WHERE id = ? AND active = 1",
@@ -1013,7 +1029,7 @@ class DatabaseManager:
         new_step = current_step or existing["current_step"]
         new_status = status or existing["status"]
         new_lang = clean_text(language, 10, existing["language"]).lower() if language else existing["language"]
-        ended_at = utc_now_iso() if new_status in ("COMPLETED", "ENDED", "ESCALATED") else existing["ended_at"]
+        ended_at = utc_now_iso() if new_status in ("COMPLETED", "ENDED", "ESCALATED", "EXPIRED") else existing["ended_at"]
         with self.connection() as conn:
             conn.execute(
                 """
@@ -1024,6 +1040,20 @@ class DatabaseManager:
                 (new_lang, new_step, new_status, json.dumps(ctx), json.dumps(turns), ended_at, session_id),
             )
         return self.get_voice_session(session_id)
+
+    def list_active_voice_sessions(self, patient_id: str) -> List[Dict[str, Any]]:
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM voice_sessions WHERE patient_id = ? AND status = 'ACTIVE' ORDER BY started_at DESC LIMIT 10",
+                (patient_id,),
+            ).fetchall()
+            out = []
+            for row in rows:
+                d = dict(row)
+                d["context"] = json.loads(d.pop("context_json", "{}"))
+                d["turns"] = json.loads(d.pop("turns_json", "[]"))
+                out.append(d)
+            return out
 
     # ------------------------------------------------------------------
     # DPDP Audit & Deletion Controls

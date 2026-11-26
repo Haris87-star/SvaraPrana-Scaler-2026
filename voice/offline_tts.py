@@ -1,11 +1,14 @@
 """
-SvaraPrana (स्वरप्राण) - Local Offline Multilingual TTS Engine
-Synthesizes elderly-friendly speech strictly in:
-- Kannada (kn-IN), Tamil (ta-IN), Telugu (te-IN) via AI4Bharat VITS Rasa 13 ONNX (CC-BY-4.0)
-- Hindi (hi-IN), English (en-IN) via Kokoro-82M Quantized ONNX + zero-GPL G2P (Apache-2.0)
+SvaraPrana (स्वरप्राण) - Local Offline Multilingual TTS Engine (Phase 3 Enhanced)
+Synthesizes calm, consistent, elderly-friendly speech strictly in:
+- Kannada (kn-IN), Tamil (ta-IN), Telugu (te-IN) via AI4Bharat VITS Rasa 13 ONNX (CC-BY-4.0, CONV style)
+- Hindi (hi-IN), English (en-IN) via Kokoro-82M Quantized ONNX + stress-aware zero-GPL G2P (Apache-2.0)
 
-Zero paid APIs, zero Edge TTS, zero mandatory startup downloads, and never silently
-falls back to English for regional languages.
+Phase 3 enhancements:
+- Conversational VITS style (emotion_id=4 CONN/CONV) and warm Kokoro speaker selection (af_bella, hf_beta)
+- Language-specific calibrated speaking rates and cohesive breath phrasing (avoiding mid-turn chop)
+- Speech-gated consistent RMS loudness normalization (-18.5 dBFS), gentle 75Hz HPF, silence trimming,
+  soft-knee peak limiting (zero clipping), smooth fades, and single-waveform WAV/MP3 dual encoding.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import base64
 import io
 import json
 import os
+import re
 import threading
 import time
 import wave
@@ -22,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from scipy import signal
 
 from voice.model_registry import (
     get_kokoro_spec,
@@ -41,26 +46,31 @@ from voice.text_frontend import (
 TTS_SAMPLE_RATE = 24000
 MAX_TTS_CHARS = 900
 MAX_GENERIC_CACHE_ITEMS = 64
+TARGET_SPEECH_RMS_DBFS = -18.5
 
 _UNAVAILABLE_NOTICES: Dict[str, str] = {
     "kn": "ಸ್ಥಳೀಯ ಕನ್ನಡ ಧ್ವನಿ ಮಾದರಿ ಕ್ಯಾಶ್ ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು setup_models ಚಲಾಯಿಸಿ ಅಥವಾ ಸಾಧನದ ಕನ್ನಡ ಧ್ವನಿ ಬಳಸಿ.",
     "ta": "உள்ளூர் தமிழ் குரல் மாதிரி சேமிக்கப்படவில்லை. setup_models இயக்கவும் அல்லது தமிழ் குரலைப் பயன்படுத்தவும்.",
-    "te": "స్థానిక తెలుగు వాయిస్ మోడల్ క్యాష్ కాలేదు. దಯచేసి setup_models రన్ చేయండి లేదా తెలుగు వాయిస్ ఉపయోగించండి.",
+    "te": "స్థానిక తెలుగు వాయిస్ మోడల్ క్యాష్ కాలేదు. దಯచేసి setup_models రన్ చేయండి లేదా తెలుగు వాయిస్ ఉపయోగండి.",
     "hi": "स्थानीय हिंदी वॉइस मॉडल कैश नहीं है। कृपया setup_models चलाएं या डिवाइस की हिंदी आवाज़ का उपयोग करें।",
     "en": "Local offline TTS model weights are not cached yet. Run `python scripts/setup_models.py` or use device voice.",
 }
 
-# Verified speaker metadata for ai4bharat/vits_rasa_13 (CC-BY-4.0) and Kokoro-82M (Apache-2.0)
+# Audited speaker & style selection per language
+# emotion_id=4 corresponds to AI4Bharat Rasa VITS "CONV" conversational style (warmer than ALEXA=0)
 _VITS_VOICE_MAP: Dict[str, Dict[str, Any]] = {
-    "kn": {"speaker_id": 8, "speaker_label": "KAN_F (sid=8)", "emotion_id": 0},
-    "ta": {"speaker_id": 18, "speaker_label": "TAM_F (sid=18)", "emotion_id": 0},
-    "te": {"speaker_id": 19, "speaker_label": "TEL_F (sid=19)", "emotion_id": 0},
+    "kn": {"speaker_id": 8, "speaker_label": "KAN_F (sid=8, CONV)", "emotion_id": 4, "base_length_scale": 1.04},
+    "ta": {"speaker_id": 18, "speaker_label": "TAM_F (sid=18, CONV)", "emotion_id": 4, "base_length_scale": 1.04},
+    "te": {"speaker_id": 19, "speaker_label": "TEL_F (sid=19, CONV)", "emotion_id": 4, "base_length_scale": 1.05},
 }
 
-_KOKORO_VOICE_MAP: Dict[str, Dict[str, str]] = {
-    "hi": {"voice": "hf_alpha", "label": "hf_alpha"},
-    "en": {"voice": "af_heart", "label": "af_heart"},
+# af_bella (Grade A- warm female voice) & hf_beta (clear conversational Hindi female voice)
+_KOKORO_VOICE_MAP: Dict[str, Dict[str, Any]] = {
+    "hi": {"voice": "hf_beta", "label": "hf_beta", "base_speed": 0.96},
+    "en": {"voice": "af_bella", "label": "af_bella", "base_speed": 0.95},
 }
+
+_HPF_SOS = signal.butter(2, 75.0, btype="highpass", fs=TTS_SAMPLE_RATE, output="sos")
 
 
 class OfflineTTSError(Exception):
@@ -98,7 +108,7 @@ class OfflineTTSError(Exception):
 
 
 def _encode_pcm_to_wav_bytes(samples: np.ndarray, sample_rate: int = TTS_SAMPLE_RATE) -> bytes:
-    pcm16 = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
+    pcm16 = (np.clip(samples, -0.999, 0.999) * 32767.0).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
@@ -121,12 +131,12 @@ def _encode_pcm_to_mp3_or_wav(
     try:
         import av
 
-        pcm16 = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).reshape(1, -1)
+        pcm16 = (np.clip(samples, -0.999, 0.999) * 32767.0).astype(np.int16).reshape(1, -1)
         buf = io.BytesIO()
         with av.open(buf, mode="w", format="mp3") as container:
             stream = container.add_stream("libmp3lame", rate=sample_rate)
             stream.layout = "mono"
-            stream.bit_rate = 64000
+            stream.bit_rate = 96000
             frame = av.AudioFrame.from_ndarray(pcm16, format="s16", layout="mono")
             frame.sample_rate = sample_rate
             for packet in stream.encode(frame):
@@ -142,24 +152,109 @@ def _encode_pcm_to_mp3_or_wav(
     return _encode_pcm_to_wav_bytes(samples, sample_rate), "wav", "audio/wav"
 
 
-def _postprocess_waveform(samples: np.ndarray, sample_rate: int = TTS_SAMPLE_RATE) -> np.ndarray:
-    """Safely removes DC offset, limits peak amplitude, and adds smooth edge fades."""
+def postprocess_waveform(
+    samples: np.ndarray,
+    sample_rate: int = TTS_SAMPLE_RATE,
+    target_dbfs: float = TARGET_SPEECH_RMS_DBFS,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """
+    Lightweight, transparent speech postprocessing:
+    1) NaN/DC removal and gentle 75 Hz sub-bass high-pass filter
+    2) Leading/trailing excessive silence trimming (keeping natural 35ms lead, 70ms tail cushion)
+    3) Speech-gated conservative constant-gain RMS loudness normalization (~-18.5 dBFS)
+    4) Smooth soft-knee peak limiting strictly above 0.78 (ceiling 0.89, zero clipping)
+    5) Gentle raised-cosine boundary fades (18ms in / 35ms out)
+    """
+    t0 = time.perf_counter()
     if len(samples) == 0:
-        return samples
-    wav = np.nan_to_num(samples.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
-    wav = wav - float(np.mean(wav))
-    peak = float(np.max(np.abs(wav)))
-    if peak > 0.0:
-        target = 0.92
-        wav = wav * (target / max(peak, target)) if peak > target else wav
-        if peak < 0.15:
-            wav = wav * min(4.0, 0.70 / peak)
-    fade_len = min(int(0.025 * sample_rate), len(wav) // 8)
-    if fade_len > 4:
-        ramp = np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
-        wav[:fade_len] *= ramp
-        wav[-fade_len:] *= ramp[::-1]
-    return np.clip(wav, -1.0, 1.0)
+        return samples.astype(np.float32), {"postprocess_ms": 0.0, "clipped_samples": 0}
+
+    raw = np.nan_to_num(samples.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0)
+    raw = raw - float(np.mean(raw))
+    raw_rms = float(np.sqrt(np.mean(np.square(raw))))
+    raw_dbfs = round(20.0 * float(np.log10(max(raw_rms, 1e-6))), 2)
+    raw_peak = round(float(np.max(np.abs(raw))), 4)
+
+    # Gentle sub-bass cleanup preserving voice warmth above 75 Hz
+    wav = signal.sosfiltfilt(_HPF_SOS, raw).astype(np.float32) if len(raw) > 64 else raw.copy()
+
+    # Trim dead silence only at outer boundaries (internal speech pauses untouched)
+    env_thresh = max(0.004, float(np.max(np.abs(wav))) * 0.012)
+    active_idx = np.where(np.abs(wav) >= env_thresh)[0]
+    lead_keep = int(0.035 * sample_rate)
+    trail_keep = int(0.070 * sample_rate)
+    trimmed_lead_ms = 0.0
+    trimmed_trail_ms = 0.0
+    if len(active_idx) > 0:
+        start_i = max(0, int(active_idx[0]) - lead_keep)
+        end_i = min(len(wav), int(active_idx[-1]) + 1 + trail_keep)
+        trimmed_lead_ms = round((start_i / float(sample_rate)) * 1000.0, 1)
+        trimmed_trail_ms = round(((len(wav) - end_i) / float(sample_rate)) * 1000.0, 1)
+        wav = wav[start_i:end_i]
+
+    # Measure active speech RMS (ignoring silent pauses so gentle pauses do not skew loudness)
+    speech_frames = wav[np.abs(wav) >= 0.012]
+    active_rms = float(np.sqrt(np.mean(np.square(speech_frames)))) if len(speech_frames) >= 100 else float(np.sqrt(np.mean(np.square(wav))))
+    target_linear = 10.0 ** (target_dbfs / 20.0)
+    if active_rms > 1e-5:
+        gain = min(3.8, max(0.45, target_linear / active_rms))
+        wav = wav * np.float32(gain)
+
+    # Soft-knee limiter above 0.78 -> ceiling 0.89 (zero digital clipping, preserves natural dynamics)
+    knee = 0.78
+    ceiling = 0.89
+    over = np.abs(wav) > knee
+    if np.any(over):
+        headroom = ceiling - knee
+        mag = np.abs(wav[over])
+        limited = knee + headroom * np.tanh((mag - knee) / headroom)
+        wav[over] = np.sign(wav[over]) * limited
+
+    # Smooth boundary fades to prevent onset/offset clicks
+    fade_in = min(int(0.018 * sample_rate), len(wav) // 10)
+    fade_out = min(int(0.035 * sample_rate), len(wav) // 8)
+    if fade_in > 4:
+        t_in = np.linspace(0.0, np.pi * 0.5, fade_in, dtype=np.float32)
+        wav[:fade_in] *= np.sin(t_in) ** 2
+    if fade_out > 4:
+        t_out = np.linspace(0.0, np.pi * 0.5, fade_out, dtype=np.float32)
+        wav[-fade_out:] *= np.cos(t_out) ** 2
+
+    wav = np.clip(wav, -0.95, 0.95).astype(np.float32)
+    final_rms = float(np.sqrt(np.mean(np.square(wav)))) if len(wav) else 0.0
+    final_dbfs = round(20.0 * float(np.log10(max(final_rms, 1e-6))), 2)
+    final_peak = round(float(np.max(np.abs(wav))), 4) if len(wav) else 0.0
+    clipped = int(np.sum(np.abs(wav) >= 0.999))
+
+    return wav, {
+        "before_dbfs": raw_dbfs,
+        "after_dbfs": final_dbfs,
+        "before_peak": raw_peak,
+        "after_peak": final_peak,
+        "clipped_samples": clipped,
+        "trimmed_lead_ms": trimmed_lead_ms,
+        "trimmed_trail_ms": trimmed_trail_ms,
+        "postprocess_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+
+
+def _smooth_join_chunks(chunks: List[np.ndarray], sample_rate: int = TTS_SAMPLE_RATE, pause_sec: float = 0.20) -> np.ndarray:
+    """Joins multi-sentence audio chunks with tiny edge tapers and natural breath pause."""
+    if len(chunks) == 1:
+        return chunks[0]
+    pause = np.zeros(int(pause_sec * sample_rate), dtype=np.float32)
+    fade = min(int(0.015 * sample_rate), 360)
+    joined: List[np.ndarray] = []
+    for idx, ch in enumerate(chunks):
+        c = ch.copy()
+        if len(c) > fade * 3:
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            c[:fade] *= ramp
+            c[-fade:] *= ramp[::-1]
+        joined.append(c)
+        if idx + 1 < len(chunks):
+            joined.append(pause)
+    return np.concatenate(joined)
 
 
 class LocalOfflineTTS(BaseTTSProvider):
@@ -172,26 +267,22 @@ class LocalOfflineTTS(BaseTTSProvider):
         self._load_lock = threading.Lock()
         self._infer_semaphore = threading.Semaphore(1)
 
-        # Lazy VITS state
         self._vits_sess: Any = None
         self._vits_tokens: Optional[Dict[str, int]] = None
         self._vits_load_ms: Optional[float] = None
 
-        # Lazy Kokoro state
         self._kokoro_sess: Any = None
         self._kokoro_vocab: Optional[Dict[str, int]] = None
         self._kokoro_voices: Dict[str, np.ndarray] = {}
         self._kokoro_load_ms: Optional[float] = None
 
-        # Volatile RAM cache ONLY for non-personalized generic prompts
-        self._generic_cache: "OrderedDict[Tuple[str, str, float, str], Tuple[bytes, str, str, str, str, float]]" = OrderedDict()
+        self._generic_cache: "OrderedDict[Tuple[str, str, float, str], Tuple[bytes, str, str, str, str, float, Dict[str, Any]]]" = OrderedDict()
         self._cache_lock = threading.Lock()
 
     def _effective_cache_dir(self) -> Path:
         return get_model_cache_dir(self._cache_dir)
 
     def _maybe_evict_other_engine(self, keep: str) -> None:
-        """Optionally unloads idle ONNX engine when SVARAPRANA_MAX_LOADED_TTS=1 on constrained RAM."""
         max_engines = os.getenv("SVARAPRANA_MAX_LOADED_TTS", "2").strip()
         if max_engines != "1":
             return
@@ -225,6 +316,13 @@ class LocalOfflineTTS(BaseTTSProvider):
             "weights_downloaded": bool(vits_ok or kokoro_ok),
             "model_cache_dir": inv["cache_dir"],
             "model": "AI4Bharat VITS Rasa 13 + Kokoro-82M",
+            "speakers": {
+                "kn": _VITS_VOICE_MAP["kn"]["speaker_label"],
+                "ta": _VITS_VOICE_MAP["ta"]["speaker_label"],
+                "te": _VITS_VOICE_MAP["te"]["speaker_label"],
+                "hi": _KOKORO_VOICE_MAP["hi"]["label"],
+                "en": _KOKORO_VOICE_MAP["en"]["label"],
+            },
             "engines": {
                 "vits_rasa_13": {
                     **inv["tts"]["vits_rasa_13"],
@@ -333,16 +431,20 @@ class LocalOfflineTTS(BaseTTSProvider):
         cfg = _VITS_VOICE_MAP[lang]
         sid = int(cfg["speaker_id"])
         emo = int(cfg["emotion_id"])
-        length_scale = float(np.clip(1.0 / max(0.75, min(1.15, pace)), 0.85, 1.35))
+        base_ls = float(cfg["base_length_scale"])
+        # Relative speed adjustment centered around elder default 0.92
+        length_scale = float(np.clip(base_ls * (0.92 / max(0.75, min(1.15, pace))), 0.85, 1.30))
 
         norm = normalize_medication_text(text, lang)
-        chunks = split_tts_sentences(norm, max_chars=210)
+        chunks = split_tts_sentences(norm, max_chars=230)
         pieces: List[np.ndarray] = []
-        pause = np.zeros(int(0.16 * TTS_SAMPLE_RATE), dtype=np.float32)
 
-        for idx, chunk in enumerate(chunks):
-            # Strip sentence-ending ASCII/danda punctuation per sherpa-onnx VITS guidance to prevent tail noise
+        for chunk in chunks:
+            # Convert internal sentence punctuation into natural comma breath pauses within one cohesive VITS contour,
+            # while stripping trailing sentence-ending punctuation that triggers VITS end noise.
             clean_chunk = chunk.rstrip(".!?। ").strip()
+            clean_chunk = re.sub(r"[.!?।]\s*", ", ", clean_chunk)
+            clean_chunk = re.sub(r",\s*,+", ", ", clean_chunk).strip(", ")
             if not clean_chunk:
                 continue
             ids: List[int] = []
@@ -358,16 +460,14 @@ class LocalOfflineTTS(BaseTTSProvider):
                 {
                     "x": np.array([ids], dtype=np.int64),
                     "x_length": np.array([len(ids)], dtype=np.int64),
-                    "noise_scale": np.array(0.667, dtype=np.float32),
+                    "noise_scale": np.array(0.55, dtype=np.float32),
                     "length_scale": np.array(length_scale, dtype=np.float32),
-                    "noise_scale_w": np.array(0.8, dtype=np.float32),
+                    "noise_scale_w": np.array(0.62, dtype=np.float32),
                     "sid": np.array([sid], dtype=np.int64),
                     "emotion_id": np.array([emo], dtype=np.int64),
                 },
             )[0]
             pieces.append(y.squeeze().astype(np.float32))
-            if idx + 1 < len(chunks):
-                pieces.append(pause)
 
         if not pieces:
             raise OfflineTTSError(
@@ -377,19 +477,19 @@ class LocalOfflineTTS(BaseTTSProvider):
                 http_status=422,
                 allow_native_fallback=True,
             )
-        return np.concatenate(pieces), "ai4bharat/vits_rasa_13", cfg["speaker_label"]
+        return _smooth_join_chunks(pieces, TTS_SAMPLE_RATE, pause_sec=0.22), "ai4bharat/vits_rasa_13", cfg["speaker_label"]
 
     def _synth_kokoro_waveform(self, text: str, lang: str, pace: float) -> Tuple[np.ndarray, str, str]:
         sess, vocab, voice_table = self._get_kokoro_engine(lang)
         cfg = _KOKORO_VOICE_MAP[lang]
-        speed = float(np.clip(pace, 0.75, 1.15))
+        base_speed = float(cfg["base_speed"])
+        speed = float(np.clip(base_speed * (max(0.75, min(1.15, pace)) / 0.92), 0.78, 1.15))
 
         norm = normalize_medication_text(text, lang)
-        chunks = split_tts_sentences(norm, max_chars=220)
+        chunks = split_tts_sentences(norm, max_chars=240)
         pieces: List[np.ndarray] = []
-        pause = np.zeros(int(0.18 * TTS_SAMPLE_RATE), dtype=np.float32)
 
-        for idx, chunk in enumerate(chunks):
+        for chunk in chunks:
             ipa = hindi_to_kokoro_ipa(chunk, vocab) if lang == "hi" else english_to_kokoro_ipa(chunk, vocab)
             token_ids = [vocab[ch] for ch in ipa if ch in vocab][:508]
             if not token_ids:
@@ -406,8 +506,6 @@ class LocalOfflineTTS(BaseTTSProvider):
                 },
             )[0]
             pieces.append(y.squeeze().astype(np.float32))
-            if idx + 1 < len(chunks):
-                pieces.append(pause)
 
         if not pieces:
             raise OfflineTTSError(
@@ -417,7 +515,64 @@ class LocalOfflineTTS(BaseTTSProvider):
                 http_status=422,
                 allow_native_fallback=True,
             )
-        return np.concatenate(pieces), "hexgrad/Kokoro-82M", cfg["label"]
+        return _smooth_join_chunks(pieces, TTS_SAMPLE_RATE, pause_sec=0.22), "hexgrad/Kokoro-82M", cfg["label"]
+
+    def synthesize_waveform_dual(
+        self,
+        *,
+        text: str,
+        language: str,
+        pace: float = 0.92,
+    ) -> Dict[str, Any]:
+        """Synthesizes ONE postprocessed waveform and exports both WAV and MP3 from identical audio."""
+        lang = normalize_language_code(language)
+        clean_text = (text or "").strip()
+        if not clean_text:
+            raise OfflineTTSError(
+                error_code="TTS_EMPTY_TEXT",
+                message="TTS text cannot be empty.",
+                language=lang,
+                http_status=400,
+                allow_native_fallback=False,
+            )
+        if len(clean_text) > MAX_TTS_CHARS:
+            clean_text = clean_text[:MAX_TTS_CHARS].rsplit(" ", 1)[0]
+
+        rounded_pace = round(float(max(0.75, min(1.15, pace))), 2)
+        t0 = time.perf_counter()
+        with self._infer_semaphore:
+            if lang in _VITS_VOICE_MAP:
+                raw_wav, model_name, speaker_label = self._synth_vits_waveform(clean_text, lang, rounded_pace)
+            else:
+                raw_wav, model_name, speaker_label = self._synth_kokoro_waveform(clean_text, lang, rounded_pace)
+
+        wav, audio_metrics = postprocess_waveform(raw_wav, TTS_SAMPLE_RATE)
+        dur_sec = round(len(wav) / float(TTS_SAMPLE_RATE), 3)
+        if len(wav) < 120 or float(np.sqrt(np.mean(np.square(wav)))) < 1e-4:
+            raise OfflineTTSError(
+                error_code="TTS_EMPTY_WAVEFORM",
+                message=f"Offline synthesizer produced silent waveform for '{lang}'.",
+                language=lang,
+                http_status=500,
+                allow_native_fallback=True,
+            )
+
+        wav_bytes = _encode_pcm_to_wav_bytes(wav, TTS_SAMPLE_RATE)
+        mp3_bytes, mp3_codec, mp3_mime = _encode_pcm_to_mp3_or_wav(wav, "mp3", TTS_SAMPLE_RATE)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "language": lang,
+            "model": model_name,
+            "speaker": speaker_label,
+            "pace": rounded_pace,
+            "duration_sec": dur_sec,
+            "inference_ms": elapsed_ms,
+            "audio_metrics": audio_metrics,
+            "wav_bytes": wav_bytes,
+            "mp3_bytes": mp3_bytes,
+            "mp3_codec": mp3_codec,
+            "mp3_mime": mp3_mime,
+        }
 
     def synthesize(
         self,
@@ -438,20 +593,18 @@ class LocalOfflineTTS(BaseTTSProvider):
                 http_status=400,
                 allow_native_fallback=False,
             )
-        if len(clean_text) > MAX_TTS_CHARS:
-            clean_text = clean_text[:MAX_TTS_CHARS].rsplit(" ", 1)[0]
 
         rounded_pace = round(float(max(0.75, min(1.15, pace))), 2)
         pref_codec = "wav" if str(codec).strip().lower() == "wav" else "mp3"
         bcp47 = PHASE_2_TTS_CANDIDATES[lang]["bcp47"]
-
         cache_key = (lang, clean_text, rounded_pace, pref_codec)
+
         if not is_personalized:
             with self._cache_lock:
                 hit = self._generic_cache.get(cache_key)
                 if hit is not None:
                     self._generic_cache.move_to_end(cache_key)
-                    raw_bytes, actual_codec, mime_type, model_name, speaker_label, dur_sec = hit
+                    raw_bytes, actual_codec, mime_type, model_name, speaker_label, dur_sec, audio_metrics = hit
                     return {
                         "ok": True,
                         "provider": self.name,
@@ -464,6 +617,7 @@ class LocalOfflineTTS(BaseTTSProvider):
                         "sample_rate": TTS_SAMPLE_RATE,
                         "pace": rounded_pace,
                         "duration_sec": dur_sec,
+                        "audio_metrics": audio_metrics,
                         "cached": True,
                         "personalized_cached": False,
                         "allow_native_fallback": True,
@@ -472,30 +626,27 @@ class LocalOfflineTTS(BaseTTSProvider):
                         "audio_base64": base64.b64encode(raw_bytes).decode("ascii"),
                     }
 
-        t0 = time.perf_counter()
-        with self._infer_semaphore:
-            if lang in _VITS_VOICE_MAP:
-                wav, model_name, speaker_label = self._synth_vits_waveform(clean_text, lang, rounded_pace)
-            else:
-                wav, model_name, speaker_label = self._synth_kokoro_waveform(clean_text, lang, rounded_pace)
-
-        wav = _postprocess_waveform(wav, TTS_SAMPLE_RATE)
-        dur_sec = round(len(wav) / float(TTS_SAMPLE_RATE), 3)
-        if len(wav) < 120 or float(np.sqrt(np.mean(np.square(wav)))) < 1e-4:
-            raise OfflineTTSError(
-                error_code="TTS_EMPTY_WAVEFORM",
-                message=f"Offline synthesizer produced silent waveform for '{lang}'.",
-                language=lang,
-                http_status=500,
-                allow_native_fallback=True,
-            )
-
-        audio_bytes, actual_codec, mime_type = _encode_pcm_to_mp3_or_wav(wav, pref_codec, TTS_SAMPLE_RATE)
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        synth = self.synthesize_waveform_dual(text=clean_text, language=lang, pace=rounded_pace)
+        if pref_codec == "wav":
+            audio_bytes = synth["wav_bytes"]
+            actual_codec = "wav"
+            mime_type = "audio/wav"
+        else:
+            audio_bytes = synth["mp3_bytes"]
+            actual_codec = synth["mp3_codec"]
+            mime_type = synth["mp3_mime"]
 
         if not is_personalized:
             with self._cache_lock:
-                self._generic_cache[cache_key] = (audio_bytes, actual_codec, mime_type, model_name, speaker_label, dur_sec)
+                self._generic_cache[cache_key] = (
+                    audio_bytes,
+                    actual_codec,
+                    mime_type,
+                    synth["model"],
+                    synth["speaker"],
+                    synth["duration_sec"],
+                    synth["audio_metrics"],
+                )
                 self._generic_cache.move_to_end(cache_key)
                 while len(self._generic_cache) > MAX_GENERIC_CACHE_ITEMS:
                     self._generic_cache.popitem(last=False)
@@ -503,16 +654,17 @@ class LocalOfflineTTS(BaseTTSProvider):
         return {
             "ok": True,
             "provider": self.name,
-            "model": model_name,
-            "speaker": speaker_label,
+            "model": synth["model"],
+            "speaker": synth["speaker"],
             "language": lang,
             "language_code": bcp47,
             "codec": actual_codec,
             "mime_type": mime_type,
             "sample_rate": TTS_SAMPLE_RATE,
-            "pace": rounded_pace,
-            "duration_sec": dur_sec,
-            "inference_ms": elapsed_ms,
+            "pace": synth["pace"],
+            "duration_sec": synth["duration_sec"],
+            "inference_ms": synth["inference_ms"],
+            "audio_metrics": synth["audio_metrics"],
             "cached": False,
             "personalized_cached": False,
             "allow_native_fallback": True,

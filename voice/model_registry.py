@@ -120,6 +120,7 @@ def get_kokoro_spec(variant: Optional[str] = None) -> ModelArtifactSpec:
             "tokenizer.json": 500,
             onnx_file: onnx_min,
             "voices/af_heart.bin": 100_000,
+            "voices/af_bella.bin": 100_000,
             "voices/bf_emma.bin": 100_000,
             "voices/hf_alpha.bin": 100_000,
             "voices/hf_beta.bin": 100_000,

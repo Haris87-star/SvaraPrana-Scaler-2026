@@ -1,10 +1,9 @@
 """
 SvaraPrana (स्वरप्राण) - Zero-GPL Multilingual Text & Phoneme Frontend
-Provides:
-- Healthcare dosage/time text normalization across kn, ta, te, hi, en
-- Sentence chunking for bounded VITS / Kokoro inference without rushing
-- Zero-GPL English -> Kokoro IPA converter (Apache-2.0 Misaki JSON lexicons + pure-Python rules)
-- Zero-GPL Hindi Devanagari -> Kokoro IPA converter with schwa-deletion rules
+Provides language-specific normalization, natural sentence boundary phrasing,
+zero-GPL English -> Kokoro IPA conversion (Apache-2.0 Misaki lexicons + rules),
+and stress-aware Hindi Devanagari -> Kokoro IPA conversion across strictly 5 languages:
+Kannada (kn), Tamil (ta), Telugu (te), Hindi (hi), English (en).
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from typing import Dict, List, Optional, Tuple
 _LEXICON_LOCK = threading.Lock()
 _EN_LEXICON: Optional[Dict[str, str]] = None
 
-# Pure-Python number expansion (zero LGPL dependencies)
 _EN_ONES = (
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
@@ -29,7 +27,7 @@ _EN_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "e
 
 
 def int_to_english_words(n: int) -> str:
-    """Converts an integer (0..999999) into plain English words without external dependencies."""
+    """Converts integer (0..999999) to spoken English words without LGPL dependencies."""
     if n < 0:
         return "minus " + int_to_english_words(-n)
     if n < 20:
@@ -46,6 +44,106 @@ def int_to_english_words(n: int) -> str:
     return " ".join(_EN_ONES[int(d)] for d in str(n))
 
 
+_KN_0_19 = (
+    "ಸೊನ್ನೆ", "ಒಂದು", "ಎರಡು", "ಮೂರು", "ನಾಲ್ಕು", "ಐದು", "ಆರು", "ಏಳು", "ಎಂಟು", "ಒಂಬತ್ತು",
+    "ಹತ್ತು", "ಹನ್ನೊಂದು", "ಹನ್ನೆರಡು", "ಹದಿಮೂರು", "ಹದಿನಾಲ್ಕು", "ಹದಿನೈದು", "ಹದಿನಾರು",
+    "ಹದಿನೇಳು", "ಹದಿನೆಂಟು", "ಹತ್ತೊಂಬತ್ತು",
+)
+_KN_TENS = {20: "ಇಪ್ಪತ್ತು", 30: "ಮೂವತ್ತು", 40: "ನಲವತ್ತು", 50: "ಐವತ್ತು", 60: "ಅರವತ್ತು", 70: "ಎಪ್ಪತ್ತು", 80: "ಎಂಬತ್ತು", 90: "ತೊಂಬತ್ತು"}
+_KN_TENS_JOIN = {20: "ಇಪ್ಪತ್ತ", 30: "ಮೂವತ್ತ", 40: "ನಲವತ್ತ", 50: "ಐವತ್ತ", 60: "ಅರವತ್ತ", 70: "ಎಪ್ಪತ್ತ", 80: "ಎಂಬತ್ತ", 90: "ತೊಂಬತ್ತ"}
+_KN_HUNDREDS = {1: "ನೂರು", 2: "ಇನ್ನೂರು", 3: "ಮುನ್ನೂರು", 4: "ನಾಲ್ಕು ನೂರು", 5: "ಐನೂರು", 6: "ಆರು ನೂರು", 7: "ಏಳು ನೂರು", 8: "ಎಂಟು ನೂರು", 9: "ಒಂಬತ್ತು ನೂರು"}
+_KN_HUNDREDS_JOIN = {1: "ನೂರಾ", 2: "ಇನ್ನೂರ", 3: "ಮುನ್ನೂರ", 4: "ನಾಲ್ಕು ನೂರ", 5: "ಐನೂರ", 6: "ಆರು ನೂರ", 7: "ಏಳು ನೂರ", 8: "ಎಂಟು ನೂರ", 9: "ಒಂಬತ್ತು ನೂರ"}
+
+_TA_0_19 = (
+    "பூஜ்ஜியம்", "ஒன்று", "இரண்டு", "மூன்று", "நான்கு", "ஐந்து", "ஆறு", "ஏழு", "எட்டு", "ஒன்பது",
+    "பத்து", "பதினொன்று", "பன்னிரண்டு", "பதிமூன்று", "பதினான்கு", "பதினைந்து", "பதினாறு",
+    "பதினேழு", "பதினெட்டு", "பத்தொன்பது",
+)
+_TA_TENS = {20: "இருபது", 30: "முப்பது", 40: "நாற்பது", 50: "ஐம்பது", 60: "அறுபது", 70: "எழுபது", 80: "எண்பது", 90: "தொண்ணூறு"}
+_TA_TENS_JOIN = {20: "இருபத்து", 30: "முப்பத்து", 40: "நாற்பத்து", 50: "ஐம்பத்து", 60: "அறுபத்து", 70: "எழுபத்து", 80: "எண்பத்து", 90: "தொண்ணூற்று"}
+_TA_HUNDREDS = {1: "நூறு", 2: "இருநூறு", 3: "முந்நூறு", 4: "நானூறு", 5: "ஐந்நூறு", 6: "அறுநூறு", 7: "எழுநூறு", 8: "எண்ணூறு", 9: "தொள்ளாயிரம்"}
+_TA_HUNDREDS_JOIN = {1: "நூற்று", 2: "இருநூற்று", 3: "முந்நூற்று", 4: "நானூற்று", 5: "ஐந்நூற்று", 6: "அறுநூற்று", 7: "எழுநூற்று", 8: "எண்ணூற்று", 9: "தொள்ளாயிரத்து"}
+
+_TE_0_19 = (
+    "సున్నా", "ఒకటి", "రెండు", "మూడు", "నాలుగు", "ఐదు", "ఆరు", "ఏడు", "ఎనిమిది", "తొమ్మిది",
+    "పది", "పదకొండు", "పన్నెండు", "పదమూడు", "పద్నాలుగు", "పదిహేను", "పదహారు",
+    "పదిహేడు", "పద్దెనిమిది", "పంతొమ్మిది",
+)
+_TE_TENS = {20: "ఇరవై", 30: "ముప్పై", 40: "నలభై", 50: "యాభై", 60: "అరవై", 70: "డెబ్బై", 80: "ఎనభై", 90: "తొంభై"}
+_TE_HUNDREDS = {1: "వంద", 2: "రెండు వందలు", 3: "మూడు వందలు", 4: "నాలుగు వందలు", 5: "ఐదు వందలు", 6: "ఆరు వందలు", 7: "ఏడు వందలు", 8: "ఎనిమిది వందలు", 9: "తొమ్మిది వందలు"}
+_TE_HUNDREDS_JOIN = {1: "నూట", 2: "రెండు వందల", 3: "మూడు వందల", 4: "నాలుగు వందల", 5: "ఐదు వందల", 6: "ఆరు వందల", 7: "ఏడు వందల", 8: "ఎనిమిది వందల", 9: "తొమ్మిది వందల"}
+
+_HI_0_99: Dict[int, str] = {
+    0: "शून्य", 1: "एक", 2: "दो", 3: "तीन", 4: "चार", 5: "पांच", 6: "छह", 7: "सात", 8: "आठ", 9: "नौ",
+    10: "दस", 11: "ग्यारह", 12: "बारह", 13: "तेरह", 14: "चौदह", 15: "पंद्रह", 16: "सोलह", 17: "सत्रह", 18: "अठारह", 19: "उन्नीस",
+    20: "बीस", 21: "इक्कीस", 22: "बाईस", 23: "तेईस", 24: "चौबीस", 25: "पच्चीस", 26: "छब्बीस", 27: "सत्ताईस", 28: "अट्ठाईस", 29: "उनतीस",
+    30: "तीस", 31: "इकतीस", 32: "बत्तीस", 33: "तैंतीस", 34: "चौंतीस", 35: "पैंतीस", 36: "छत्तीस", 37: "सैंतीस", 38: "अड़तीस", 39: "उनतालीस",
+    40: "चालीस", 45: "पैंतालीस", 50: "पचास", 55: "पचपन", 60: "साठ", 65: "पैंसठ", 70: "सत्तर", 75: "पचहत्तर", 80: "अस्सी", 85: "पचासी", 90: "नब्बे", 95: "पचानवे",
+}
+
+
+def number_to_language_words(num_str: str, lang: str) -> str:
+    """Converts numbers (0..999 cleanly, arbitrary integer digit fallback) into spoken language words."""
+    try:
+        val = int(num_str)
+    except ValueError:
+        return num_str
+
+    if lang == "en":
+        return int_to_english_words(val)
+
+    if val < 0:
+        return number_to_language_words(str(-val), lang)
+
+    if lang == "hi":
+        if val in _HI_0_99:
+            return _HI_0_99[val]
+        if 20 < val < 100:
+            t, r = divmod(val, 10)
+            tens_name = _HI_0_99.get(t * 10, "")
+            return f"{tens_name} {_HI_0_99[r]}".strip()
+        if 100 <= val < 1000:
+            h, r = divmod(val, 100)
+            base = f"{_HI_0_99[h]} सौ"
+            return f"{base} {number_to_language_words(str(r), 'hi')}" if r else base
+        return " ".join(_HI_0_99[int(ch)] for ch in str(val))
+
+    if lang == "kn":
+        if val < 20:
+            return _KN_0_19[val]
+        if val < 100:
+            t, r = divmod(val, 10)
+            return _KN_TENS[t * 10] if r == 0 else f"{_KN_TENS_JOIN[t * 10]} {_KN_0_19[r]}"
+        if val < 1000:
+            h, r = divmod(val, 100)
+            return _KN_HUNDREDS[h] if r == 0 else f"{_KN_HUNDREDS_JOIN[h]} {number_to_language_words(str(r), 'kn')}"
+        return " ".join(_KN_0_19[int(ch)] for ch in str(val))
+
+    if lang == "ta":
+        if val < 20:
+            return _TA_0_19[val]
+        if val < 100:
+            t, r = divmod(val, 10)
+            return _TA_TENS[t * 10] if r == 0 else f"{_TA_TENS_JOIN[t * 10]} {_TA_0_19[r]}"
+        if val < 1000:
+            h, r = divmod(val, 100)
+            return _TA_HUNDREDS[h] if r == 0 else f"{_TA_HUNDREDS_JOIN[h]} {number_to_language_words(str(r), 'ta')}"
+        return " ".join(_TA_0_19[int(ch)] for ch in str(val))
+
+    if lang == "te":
+        if val < 20:
+            return _TE_0_19[val]
+        if val < 100:
+            t, r = divmod(val, 10)
+            return _TE_TENS[t * 10] if r == 0 else f"{_TE_TENS[t * 10]} {_TE_0_19[r]}"
+        if val < 1000:
+            h, r = divmod(val, 100)
+            return _TE_HUNDREDS[h] if r == 0 else f"{_TE_HUNDREDS_JOIN[h]} {number_to_language_words(str(r), 'te')}"
+        return " ".join(_TE_0_19[int(ch)] for ch in str(val))
+
+    return num_str
+
+
 _UNIT_MAP: Dict[str, Dict[str, str]] = {
     "en": {"mg": "milligrams", "ml": "milliliters", "mcg": "micrograms", "iu": "units"},
     "hi": {"mg": "मिलीग्राम", "ml": "मिलीलीटर", "mcg": "माइक्रोग्राम", "iu": "यूनिट"},
@@ -54,205 +152,184 @@ _UNIT_MAP: Dict[str, Dict[str, str]] = {
     "te": {"mg": "మిల్లీగ్రామ్", "ml": "మిల్లీలీటర్", "mcg": "మైక్రోగ్రామ్", "iu": "యూనిట్"},
 }
 
-# Phonetic localized renderings for common medicine names so Indic TTS models
-# (which do not speak native English orthography well) pronounce them naturally.
+_ABBR_EXPANSIONS: Dict[str, Dict[str, str]] = {
+    "en": {"dr": "Doctor", "bp": "blood pressure", "tab": "tablet", "tabs": "tablets", "cap": "capsule", "od": "once daily", "bd": "twice daily"},
+    "hi": {"dr": "डॉक्टर", "bp": "ब्लड प्रेशर", "tab": "गोली", "tabs": "गोलियां", "cap": "कैप्सूल"},
+    "kn": {"dr": "ಡಾಕ್ಟರ್", "bp": "ರಕ್ತದೊತ್ತಡ", "tab": "ಮಾತ್ರೆ", "tabs": "ಮಾತ್ರೆಗಳು", "cap": "ಕ್ಯಾಪ್ಸೂಲ್"},
+    "ta": {"dr": "டாக்டர்", "bp": "இரத்த அழுத்தம்", "tab": "மாத்திரை", "tabs": "மாத்திரைகள்", "cap": "கேப்சூல்"},
+    "te": {"dr": "డాక్టర్", "bp": "రక్తపోటు", "tab": "మాత్ర", "tabs": "మాత్రలు", "cap": "క్యాప్సూల్"},
+}
+
 _INDIC_MEDICINE_PHONETICS: Dict[str, Dict[str, str]] = {
-    "metformin": {
-        "kn": "ಮೆಟ್‌ಫಾರ್ಮಿನ್",
-        "ta": "மெட்ஃபார்மின்",
-        "te": "మెట్‌ఫార్మిన్",
-        "hi": "मेटफ़ॉर्मिन",
-    },
-    "amlodipine": {
-        "kn": "ಆಮ್ಲೋಡಿಪಿನ್",
-        "ta": "ஆம்லோடிபின்",
-        "te": "ఆమ్లోడిపిన్",
-        "hi": "एम्लोडिपिन",
-    },
-    "atorvastatin": {
-        "kn": "ಅಟೋರ್ವಾಸ್ಟಾಟಿನ್",
-        "ta": "அடோர்வாஸ்டாடின்",
-        "te": "అటోర్వాస్టాటిನ್",
-        "hi": "एटोरवास्टेटिन",
-    },
-    "glimepiride": {
-        "kn": "ಗ್ಲಿಮೆಪಿರೈಡ್",
-        "ta": "கிளிமெபிரைட்",
-        "te": "గ్లిమెపిరైడ్",
-        "hi": "ग्लिमेपिराइड",
-    },
-    "paracetamol": {
-        "kn": "ಪ್ಯಾರಾಸಿಟಮಾಲ್",
-        "ta": "பாராசிட்டமால்",
-        "te": "పారాసిటమాల్",
-        "hi": "पैरासिटामोल",
-    },
-    "losartan": {
-        "kn": "ಲೋಸಾರ್ಟನ್",
-        "ta": "லோசார்டன்",
-        "te": "లోసార్టన్",
-        "hi": "लोसार्टन",
-    },
-    "aspirin": {
-        "kn": "ಆಸ್ಪಿರಿನ್",
-        "ta": "ஆஸ்பிரின்",
-        "te": "ఆస్పిరిన్",
-        "hi": "एस्पिरिन",
-    },
-    "insulin": {
-        "kn": "ಇನ್ಸುಲಿನ್",
-        "ta": "இன்சுலின்",
-        "te": "ఇన్సులిన్",
-        "hi": "इंसुलिन",
-    },
-    "telmisartan": {
-        "kn": "ಟೆಲ್ಮಿಸಾರ್ಟನ್",
-        "ta": "டெல்மிசார்டன்",
-        "te": "టెల్మిసార్టన్",
-        "hi": "टेल्मिसार्टन",
-    },
-    "pantoprazole": {
-        "kn": "ಪ್ಯಾಂಟೋಪ್ರಜೋಲ್",
-        "ta": "பான்டோபிரசோல்",
-        "te": "పాంటోప్రజోల్",
-        "hi": "पैंटोप्राजोल",
-    },
-    "amoxicillin": {
-        "kn": "ಅಮೋಕ್ಸಿಸಿಲಿನ್",
-        "ta": "அமாக்சிசிலின்",
-        "te": "అమోక్సిసిలిన్",
-        "hi": "अमोक्सिसिलिन",
-    },
-    "thyroxine": {
-        "kn": "ಥೈರಾಕ್ಸಿನ್",
-        "ta": "தைராக்சின்",
-        "te": "థైరాక్సిన్",
-        "hi": "थायरोक्सिन",
-    },
-    "svaraprana": {
-        "kn": "ಸ್ವರಪ್ರಾಣ",
-        "ta": "ஸ்வரபிராண",
-        "te": "స్వరప్రాణ",
-        "hi": "स्वरप्राण",
-    },
-    "jan aushadhi": {
-        "kn": "ಜನ್ ಔಷಧಿ",
-        "ta": "ஜன் ஔஷதி",
-        "te": "జన్ ఔషధి",
-        "hi": "जन औषधि",
-    },
-}
-
-_SMALL_NUM_WORDS: Dict[str, Dict[int, str]] = {
-    "hi": {
-        0: "शून्य", 1: "एक", 2: "दो", 3: "तीन", 4: "चार", 5: "पांच",
-        6: "छह", 7: "सात", 8: "आठ", 9: "नौ", 10: "दस", 20: "बीस",
-        30: "तीस", 40: "चालीस", 50: "पचास", 100: "सौ", 250: "दो सौ पचास", 500: "पांच सौ",
-    },
-    "kn": {
-        0: "ಸೊನ್ನೆ", 1: "ಒಂದು", 2: "ಎರಡು", 3: "ಮೂರು", 4: "ನಾಲ್ಕು", 5: "ಐದು",
-        6: "ಆರು", 7: "ಏಳು", 8: "ಎಂಟು", 9: "ಒಂಬತ್ತು", 10: "ಹತ್ತು", 20: "ಇಪ್ಪತ್ತು",
-        50: "ಐವತ್ತು", 100: "ನೂರು", 250: "ಇನ್ನೂರ ಐವತ್ತು", 500: "ಐನೂರು",
-    },
-    "ta": {
-        0: "பூஜ்ஜியம்", 1: "ஒன்று", 2: "இரண்டு", 3: "மூன்று", 4: "நான்கு", 5: "ஐந்து",
-        6: "ஆறு", 7: "ஏழு", 8: "எட்டு", 9: "ஒன்பது", 10: "பத்து", 20: "இருபது",
-        50: "ஐம்பது", 100: "நூறு", 250: "இருநூற்று ஐம்பது", 500: "ஐந்நூறு",
-    },
-    "te": {
-        0: "సున్నా", 1: "ఒకటి", 2: "రెండు", 3: "మూడు", 4: "నాలుగు", 5: "ఐదు",
-        6: "ఆరు", 7: "ఏడు", 8: "ఎనిమిది", 9: "తొమ్మిది", 10: "పది", 20: "ఇరవై",
-        50: "యాభై", 100: "వంద", 250: "రెండు వందల యాభై", 500: "ఐదు వందలు",
-    },
+    "metformin": {"kn": "ಮೆಟ್‌ಫಾರ್ಮಿನ್", "ta": "மெட்ஃபார்மின்", "te": "మెట్‌ఫార్మిన్", "hi": "मेटफ़ॉर्मिन"},
+    "amlodipine": {"kn": "ಆಮ್ಲೋಡಿಪಿನ್", "ta": "ஆம்லோடிபின்", "te": "ఆమ్లోడిపిన్", "hi": "एम्लोडिपिन"},
+    "atorvastatin": {"kn": "ಅಟೋರ್ವಾಸ್ಟಾಟಿನ್", "ta": "அடோர்வாஸ்டாடின்", "te": "అటోర్వాస్టాటిన్", "hi": "एटोरवास्टेटिन"},
+    "glimepiride": {"kn": "ಗ್ಲಿಮೆಪಿರೈಡ್", "ta": "கிளிமெபிரைட்", "te": "గ్లిమెపిరైడ్", "hi": "ग्लिमेपिराइड"},
+    "paracetamol": {"kn": "ಪ್ಯಾರಾಸಿಟಮಾಲ್", "ta": "பாராசிட்டமால்", "te": "పారాసిటమాల్", "hi": "पैरासिटामोल"},
+    "losartan": {"kn": "ಲೋಸಾರ್ಟನ್", "ta": "லோசார்டன்", "te": "లోసార్టన్", "hi": "लोसार्टन"},
+    "aspirin": {"kn": "ಆಸ್ಪಿರಿನ್", "ta": "ஆஸ்பிரின்", "te": "ఆస్పిరిన్", "hi": "एस्पिरिन"},
+    "insulin": {"kn": "ಇನ್ಸುಲಿನ್", "ta": "இன்சுலின்", "te": "ఇన్సులిన్", "hi": "इंसुलिन"},
+    "telmisartan": {"kn": "ಟೆಲ್ಮಿಸಾರ್ಟನ್", "ta": "டெல்மிசார்டன்", "te": "టెల్మిసార్టన్", "hi": "टेल्मिसार्टन"},
+    "pantoprazole": {"kn": "ಪ್ಯಾಂಟೋಪ್ರಜೋಲ್", "ta": "பான்டோபிரசோல்", "te": "పాంటోప్రజోల్", "hi": "पैंटोप्राजोल"},
+    "amoxicillin": {"kn": "ಅಮೋಕ್ಸಿಸಿಲಿನ್", "ta": "அமாக்சிசிலின்", "te": "అమోక్సిసిలిన్", "hi": "अमोक्सिसिलिन"},
+    "thyroxine": {"kn": "ಥೈರಾಕ್ಸಿನ್", "ta": "தைராக்சின்", "te": "థైరాక్సిన్", "hi": "थायरोक्सिन"},
+    "calcium": {"kn": "ಕ್ಯಾಲ್ಸಿಯಂ", "ta": "கால்சியம்", "te": "కాల్షియం", "hi": "कैल्शियम"},
+    "shelcal": {"kn": "ಶೆಲ್‌ಕ್ಯಾಲ್", "ta": "ஷெல்கால்", "te": "షెల్‌కాల్", "hi": "शेलकैल"},
+    "vitamin": {"kn": "ವಿಟಮಿನ್", "ta": "வைட்டமின்", "te": "విటమిన్", "hi": "विटामिन"},
+    "svaraprana": {"kn": "ಸ್ವರಪ್ರಾಣ", "ta": "ஸ்வரபிராண", "te": "స్వరప్రాణ", "hi": "स्वरप्राण"},
+    "jan aushadhi": {"kn": "ಜನ್ ಔಷಧಿ", "ta": "ஜன் ஔஷதி", "te": "జన్ ఔషధి", "hi": "जन औषधि"},
 }
 
 
-def _indic_number_to_words(num_str: str, lang: str) -> str:
-    try:
-        val = int(num_str)
-    except ValueError:
-        return num_str
+def _format_spoken_time(hour_s: str, min_s: str, ampm: str, lang: str) -> str:
+    h = int(hour_s)
+    m = int(min_s)
+    period = ampm.upper() if ampm else ("AM" if 4 <= h < 12 else ("PM" if h >= 12 else ""))
+    h12 = h if 1 <= h <= 12 else (12 if h % 12 == 0 else h % 12)
+    hw = number_to_language_words(str(h12), lang)
+    mw = number_to_language_words(str(m), lang) if m > 0 else ""
+
     if lang == "en":
-        return int_to_english_words(val)
-    table = _SMALL_NUM_WORDS.get(lang, {})
-    if val in table:
-        return table[val]
-    # Digit-by-digit spoken fallback for arbitrary multi-digit numbers (safe & natural for phone/PIN/unlisted doses)
-    return " ".join(table.get(int(ch), ch) for ch in str(val))
+        tag = "a.m." if period == "AM" else ("p.m." if period == "PM" else "")
+        return f"{hw} {mw} {tag}".replace("  ", " ").strip()
+
+    if lang == "hi":
+        slot = "सुबह" if period == "AM" or (5 <= h < 12) else ("दोपहर" if 12 <= h < 16 else ("शाम" if 16 <= h < 20 else "रात"))
+        return f"{slot} {hw} बजकर {mw} मिनट" if m > 0 else f"{slot} {hw} बजे"
+
+    if lang == "kn":
+        slot = "ಬೆಳಗ್ಗೆ" if period == "AM" or (5 <= h < 12) else ("ಮಧ್ಯಾಹ್ನ" if 12 <= h < 16 else ("ಸಂಜೆ" if 16 <= h < 20 else "ರಾತ್ರಿ"))
+        return f"{slot} {hw} ಗಂಟೆ {mw} ನಿಮಿಷ" if m > 0 else f"{slot} {hw} ಗಂಟೆಗೆ"
+
+    if lang == "ta":
+        slot = "காலை" if period == "AM" or (5 <= h < 12) else ("மதியம்" if 12 <= h < 16 else ("மாலை" if 16 <= h < 20 else "இரவு"))
+        return f"{slot} {hw} மணி {mw} நிமிடம்" if m > 0 else f"{slot} {hw} மணிக்கு"
+
+    if lang == "te":
+        slot = "ఉదయం" if period == "AM" or (5 <= h < 12) else ("మధ్యాహ్నం" if 12 <= h < 16 else ("సాయంత్రం" if 16 <= h < 20 else "రాత్రి"))
+        return f"{slot} {hw} గంటల {mw} నిమిషాలకు" if m > 0 else f"{slot} {hw} గంటలకు"
+
+    return f"{hw} {mw}".strip()
+
+
+_DECIMAL_WORD = {"en": "point", "hi": "दशमलव", "kn": "ಪಾಯಿಂಟ್", "ta": "புள்ளி", "te": "పాయింట్"}
 
 
 def normalize_medication_text(text: str, lang: str) -> str:
-    """Normalizes healthcare dosages, units, times, and mixed-script terms per language."""
+    """Applies rich language-specific healthcare text normalization while keeping native expressions intact."""
     clean = unicodedata.normalize("NFC", text or "").strip()
     if not clean:
         return ""
 
-    # Expand 500mg -> 500 mg first so spacing is consistent
-    clean = re.sub(r"(\d+(?:\.\d+)?)\s*(mg|ml|mcg|iu)\b", lambda m: f"{m.group(1)} {m.group(2).lower()}", clean, flags=re.IGNORECASE)
+    # Preserve pause cues cleanly before stripping extraneous UI symbols
+    clean = clean.replace("•", ", ").replace("·", ", ").replace("—", ", ").replace("–", ", ")
+    clean = re.sub(r"[()\[\]]", " ", clean)
+    clean = re.sub(r"\b(\d+(?:\.\d+)?)\s*(mg|ml|mcg|iu)\b", lambda m: f"{m.group(1)} {m.group(2).lower()}", clean, flags=re.IGNORECASE)
 
+    # Spoken time normalization (08:00 AM, 20:30, 8:15 pm)
+    clean = re.sub(
+        r"\b(\d{1,2}):(\d{2})\s*(AM|PM|am|pm|a\.m\.|p\.m\.)?\b",
+        lambda m: _format_spoken_time(m.group(1), m.group(2), (m.group(3) or "").replace(".", ""), lang),
+        clean,
+    )
+
+    # Expand medical abbreviations carefully
+    abbr_map = _ABBR_EXPANSIONS.get(lang, _ABBR_EXPANSIONS["en"])
+    for abbr, expansion in abbr_map.items():
+        clean = re.sub(rf"\b{re.escape(abbr)}\.?\b", expansion, clean, flags=re.IGNORECASE)
+
+    # Expand units
     unit_table = _UNIT_MAP.get(lang, _UNIT_MAP["en"])
     for unit_key, spoken_unit in unit_table.items():
         clean = re.sub(rf"\b{unit_key}\b", spoken_unit, clean, flags=re.IGNORECASE)
 
-    # Expand 08:00 AM / 8:30 -> spoken time without colon distortion
+    # Spoken decimal dosages (e.g. 2.5 -> two point five / ढाई-style decimal readout)
+    dec_word = _DECIMAL_WORD.get(lang, "point")
     clean = re.sub(
-        r"\b(\d{1,2}):00\s*(AM|PM|am|pm)?\b",
-        lambda m: f"{_indic_number_to_words(m.group(1), lang)} {m.group(2) or ''}".strip(),
-        clean,
-    )
-    clean = re.sub(
-        r"\b(\d{1,2}):(\d{2})\b",
-        lambda m: f"{_indic_number_to_words(m.group(1), lang)} {_indic_number_to_words(m.group(2), lang)}",
+        r"\b(\d+)\.(\d+)\b",
+        lambda m: f"{number_to_language_words(m.group(1), lang)} {dec_word} "
+        + " ".join(number_to_language_words(ch, lang) for ch in m.group(2)),
         clean,
     )
 
-    # Transliterate common medicine names in Indic languages before number expansion
+    # Localized phonetic medicine spellings for Indic speech synthesis
     if lang in ("kn", "ta", "te", "hi"):
         for eng_name, variants in _INDIC_MEDICINE_PHONETICS.items():
             repl = variants.get(lang)
             if repl:
                 clean = re.sub(rf"\b{re.escape(eng_name)}\b", repl, clean, flags=re.IGNORECASE)
 
-    # Normalize standalone integers
-    clean = re.sub(r"\b\d{1,6}\b", lambda m: _indic_number_to_words(m.group(0), lang), clean)
-    clean = clean.replace("•", ", ").replace("·", ", ").replace("/", " ")
-    clean = re.sub(r"[()\[\]]", " ", clean)
+    # Standalone integers to spoken words
+    clean = re.sub(r"\b\d{1,6}\b", lambda m: number_to_language_words(m.group(0), lang), clean)
+
+    # Keep natural English acronyms if spoken standalone
+    if lang == "en":
+        clean = re.sub(r"\bA\.?\s*M\.?\b", "a.m.", clean, flags=re.IGNORECASE)
+        clean = re.sub(r"\bP\.?\s*M\.?\b", "p.m.", clean, flags=re.IGNORECASE)
+
+    clean = clean.replace("/", " ")
+    clean = re.sub(r"\s+([,.;!?।])", r"\1", clean)
     clean = re.sub(r"\s+", " ", clean).strip()
     return clean
 
 
-def split_tts_sentences(text: str, max_chars: int = 180) -> List[str]:
-    """Splits text on sentence/clause boundaries into calm bounded chunks."""
+def split_tts_sentences(text: str, max_chars: int = 230) -> List[str]:
+    """
+    Groups short companion replies into continuous natural breath units so the TTS engine
+    preserves coarticulation instead of chopping two-word greetings from follow-up sentences.
+    Splits only when surpassing max_chars or around explicit multi-question boundaries.
+    """
     if not text:
         return []
     raw_parts = [p.strip() for p in re.split(r"(?<=[।.!?])\s+|\n+", text) if p.strip()]
+    if not raw_parts:
+        return []
+
     chunks: List[str] = []
+    cur = ""
     for part in raw_parts:
-        if len(part) <= max_chars:
-            chunks.append(part)
+        if not cur:
+            cur = part
             continue
-        words = part.split()
-        cur: List[str] = []
-        cur_len = 0
+        # Merge brief companion acknowledgment + follow-up up to max_chars for cohesive prosody
+        if len(cur) + 1 + len(part) <= max_chars:
+            cur = f"{cur} {part}"
+        else:
+            chunks.append(cur)
+            cur = part
+    if cur:
+        chunks.append(cur)
+
+    # Final safety guard on unusually long run-on sentences
+    final_chunks: List[str] = []
+    for ch in chunks:
+        if len(ch) <= max_chars + 40:
+            final_chunks.append(ch)
+            continue
+        words = ch.split()
+        buf: List[str] = []
+        blen = 0
         for w in words:
-            if cur and cur_len + 1 + len(w) > max_chars:
-                chunks.append(" ".join(cur))
-                cur = [w]
-                cur_len = len(w)
+            if buf and blen + 1 + len(w) > max_chars:
+                final_chunks.append(" ".join(buf))
+                buf = [w]
+                blen = len(w)
             else:
-                cur.append(w)
-                cur_len += len(w) + (1 if cur else 0)
-        if cur:
-            chunks.append(" ".join(cur))
-    return chunks
+                buf.append(w)
+                blen += len(w) + (1 if buf else 0)
+        if buf:
+            final_chunks.append(" ".join(buf))
+    return final_chunks
 
 
 # ---------------------------------------------------------------------------
-# Zero-GPL English -> Kokoro IPA G2P (Misaki Apache-2.0 JSON lexicons + rules)
+# Zero-GPL English -> Kokoro IPA G2P (Apache-2.0 Misaki JSON lexicons + rules)
 # ---------------------------------------------------------------------------
 _EXTRA_EN_IPA: Dict[str, str] = {
-    "metformin": "mˌɛtfˈɔɹmɪn",
-    "amlodipine": "ˌæmlˈɑdəpˌin",
+    "a.m.": "ˌA ˈɛm",
+    "p.m.": "ˌpi ˈɛm",
+    "metformin": "mɛtfˈɔɹmɪn",
+    "amlodipine": "æmlˈɑdəpˌin",
     "atorvastatin": "ətˈɔɹvəstˌætɪn",
     "glimepiride": "ɡlˈɪməpˌIɹId",
     "paracetamol": "pˌæɹəsˈitəmˌɑl",
@@ -271,8 +348,9 @@ _EXTRA_EN_IPA: Dict[str, str] = {
     "micrograms": "mˈIkɹəɡɹˌæmz",
     "svaraprana": "svˌɑɹəpɹˈɑnə",
     "namaste": "nəmˈʌsteɪ",
-    "amma": "ˈʌmə",
-    "appa": "ˈʌpə",
+    "amma": "ˈɑmə",
+    "appa": "ˈɑpə",
+    "ji": "ʤˈi",
     "aushadhi": "Wʃˈʌdi",
 }
 
@@ -283,7 +361,6 @@ def _load_en_lexicon() -> Dict[str, str]:
         if _EN_LEXICON is not None:
             return _EN_LEXICON
         lex: Dict[str, str] = {}
-        # Apache-2.0 Misaki lexicon JSONs bundled inside misaki.data
         for fname in ("us_silver.json", "gb_gold.json", "us_gold.json"):
             try:
                 with importlib.resources.open_text("misaki.data", fname, encoding="utf-8") as f:
@@ -304,7 +381,6 @@ def _load_en_lexicon() -> Dict[str, str]:
 
 
 def _fallback_en_word_to_ipa(word: str) -> str:
-    """Rule-based pure-Python English grapheme -> Kokoro IPA fallback for rare OOV words."""
     w = re.sub(r"[^a-z]", "", word.lower())
     if not w:
         return ""
@@ -339,7 +415,7 @@ def _fallback_en_word_to_ipa(word: str) -> str:
         elif ch == "g" and i + 1 < len(w) and w[i + 1] in "eiy":
             out.append("ʤ")
         elif ch == "e" and i == len(w) - 1 and len(w) > 2:
-            pass  # Silent trailing 'e'
+            pass
         else:
             out.append(char_map.get(ch, ""))
         i += 1
@@ -349,7 +425,7 @@ def _fallback_en_word_to_ipa(word: str) -> str:
 def english_to_kokoro_ipa(text: str, vocab: Dict[str, int]) -> str:
     """Converts normalized English text into Kokoro IPA symbols present in vocab."""
     lex = _load_en_lexicon()
-    tokens = re.findall(r"[A-Za-z0-9']+|[.,!?;:—…\"()]", text)
+    tokens = re.findall(r"a\.m\.|p\.m\.|[A-Za-z0-9']+|[.,!?;:—…\"()]", text, flags=re.IGNORECASE)
     out: List[str] = []
     for tok in tokens:
         if re.fullmatch(r"[.,!?;:—…\"()]", tok):
@@ -377,7 +453,7 @@ def english_to_kokoro_ipa(text: str, vocab: Dict[str, int]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Zero-GPL Hindi Devanagari -> Kokoro IPA G2P
+# Stress-Aware Zero-GPL Hindi Devanagari -> Kokoro IPA G2P
 # ---------------------------------------------------------------------------
 _HI_INDEP_VOWELS: Dict[str, str] = {
     "अ": "ə", "आ": "ɑː", "इ": "ɪ", "ई": "iː", "उ": "ʊ", "ऊ": "uː",
@@ -395,17 +471,52 @@ _HI_CONSONANTS: Dict[str, str] = {
     "प": "p", "फ": "pʰ", "ब": "b", "भ": "bʰ", "म": "m",
     "य": "j", "र": "ɾ", "ल": "l", "व": "ʋ",
     "श": "ʃ", "ष": "ʂ", "स": "s", "ह": "h",
-    # Nukta forms
     "क़": "q", "ख़": "χ", "ग़": "ɣ", "ज़": "z", "ड़": "ɽ", "ढ़": "ɽʰ", "फ़": "f", "य़": "j",
 }
 _HI_VIRAMA = "्"
 _HI_NUKTA = "़"
 
+# Verified high-frequency conversational overrides ensuring crisp stress & vowel length
+_HI_IPA_OVERRIDES: Dict[str, str] = {
+    "नमस्ते": "nəˈməsteː",
+    "अम्मा": "ˈəmmɑː",
+    "अप्पा": "ˈəppɑː",
+    "बाबूजी": "bɑːˈbuːʤiː",
+    "धन्यवाद": "dʰənjəˈʋɑːd",
+    "आपने": "ˈɑːpneː",
+    "आप": "ˈɑːp",
+    "आज": "ˈɑːʤ",
+    "सुबह": "ˈsʊbəh",
+    "दोपहर": "doːˈpəhəɾ",
+    "शाम": "ˈʃɑːm",
+    "रात": "ˈɾɑːt",
+    "दवाई": "dəˈʋɑːiː",
+    "गोली": "ˈɡoːliː",
+    "दर्ज": "ˈdəɾʤ",
+    "नोट": "ˈnoːʈ",
+    "नहीं": "nəˈhiː̃",
+    "हैं": "hɛ̃ː",
+    "है": "hɛː",
+    "हूँ": "huː̃",
+    "मैंने": "ˈmɛ̃ːneː",
+    "अभी": "əˈbʰiː",
+    "कृपया": "ˈkɾɪpjɑː",
+    "शायद": "ˈʃɑːjəd",
+    "माफ़": "ˈmɑːf",
+    "कीजिए": "ˈkiːʤɪeː",
+    "चिंता": "ˈʧɪntɑː",
+    "मेटफ़ॉर्मिन": "meːʈˈfɔɾmɪn",
+    "एम्लोडिपिन": "ɛmloːˈɖɪpɪn",
+    "मिलीग्राम": "ˈmɪliːɡɾɑːm",
+}
+
 
 def _hindi_word_to_ipa(word: str) -> str:
-    """Converts a single Devanagari word into Kokoro-compatible IPA with Hindi schwa deletion."""
-    # Group consonant + optional nukta into base glyphs
-    units: List[Tuple[str, str]] = []  # (kind, text) kind: C, V, SIGN
+    """Converts a Devanagari word to Kokoro IPA with Hindi schwa deletion and primary stress."""
+    if word in _HI_IPA_OVERRIDES:
+        return _HI_IPA_OVERRIDES[word]
+
+    units: List[Tuple[str, str]] = []
     i = 0
     while i < len(word):
         ch = word[i]
@@ -425,48 +536,61 @@ def _hindi_word_to_ipa(word: str) -> str:
             units.append(("NASAL", ch))
         i += 1
 
-    # Walk units tracking syllable positions so final inherent 'a' deletes naturally
-    phonemes: List[str] = []
+    # Syllable-grouped extraction to accurately place Hindi weight-sensitive stress
+    syllables: List[str] = []
+    cur_syl: List[str] = []
     n = len(units)
     idx = 0
     consonant_count = sum(1 for k, _ in units if k == "C")
     seen_vowels_or_schwa = 0
 
+    def _flush_syl() -> None:
+        nonlocal cur_syl
+        if cur_syl:
+            syllables.append("".join(cur_syl))
+            cur_syl = []
+
     while idx < n:
         kind, val = units[idx]
         if kind == "V":
-            phonemes.append(val)
+            _flush_syl()
+            cur_syl.append(val)
             seen_vowels_or_schwa += 1
             idx += 1
             continue
         if kind == "NASAL":
             if val in ("ँ", "ं"):
-                phonemes.append("̃")
+                cur_syl.append("̃")
             elif val == "ः":
-                phonemes.append("h")
+                cur_syl.append("h")
             idx += 1
             continue
         if kind == "C":
-            phonemes.append(_HI_CONSONANTS[val])
+            c_ipa = _HI_CONSONANTS[val]
             next_kind = units[idx + 1][0] if idx + 1 < n else None
             if next_kind == "VIRAMA":
-                # Explicit virama drops inherent vowel
+                cur_syl.append(c_ipa)
                 idx += 2
                 continue
+            if cur_syl and any(v in "".join(cur_syl) for v in ("ə", "ɑ", "ɪ", "i", "ʊ", "u", "e", "ɛ", "o", "ɔ", "æ")):
+                _flush_syl()
+            cur_syl.append(c_ipa)
             if next_kind == "M":
-                phonemes.append(units[idx + 1][1])
+                cur_syl.append(units[idx + 1][1])
                 seen_vowels_or_schwa += 1
                 idx += 2
                 continue
-            # Inherent schwa decision: delete at word end unless single-consonant word
             is_word_end = idx + 1 >= n or (idx + 1 == n - 1 and units[idx + 1][0] == "NASAL")
             prev_was_virama = idx > 0 and units[idx - 1][0] == "VIRAMA"
-            if is_word_end and not prev_was_virama and consonant_count > 1:
-                pass  # Final Hindi schwa deletion (e.g., आज -> ɑːʤ, नाम -> nɑːm)
+            # Preserve schwa ONLY for final post-liquids/semivowels (e.g. C+र/य) — NOT r-first conjuncts like दर्द/दर्ज
+            prev_char = units[idx - 2][1] if (prev_was_virama and idx >= 2) else ""
+            prev_was_repha_r = prev_was_virama and prev_char == "र"
+            keep_cluster_schwa = prev_was_virama and not prev_was_repha_r and val in ("र", "ल", "य", "व")
+            if is_word_end and not keep_cluster_schwa and consonant_count > 1:
+                pass  # Standard Hindi final schwa deletion (including र-conjuncts like दर्ज -> dəɾʤ)
             elif is_word_end and consonant_count == 1 and seen_vowels_or_schwa > 0:
                 pass
             else:
-                # Check simple medial schwa syncope: CVCV + vowel (e.g. आपका a-pa-ka -> ɑːpkɑː)
                 nxt2 = units[idx + 2][0] if idx + 2 < n else None
                 if (
                     idx + 2 < n
@@ -477,14 +601,30 @@ def _hindi_word_to_ipa(word: str) -> str:
                 ):
                     pass
                 else:
-                    phonemes.append("ə")
+                    cur_syl.append("ə")
                     seen_vowels_or_schwa += 1
             idx += 1
             continue
         idx += 1
+    _flush_syl()
 
-    # Convert explicit nasalization cleanly / map anusvara before oral stops (never double n/m)
-    res = "".join(phonemes)
+    # Place primary stress before vowel of heaviest non-final (or final long) syllable in polysyllabic words
+    if len(syllables) >= 2:
+        heavy_idx = 0
+        best_score = -1
+        for s_i, syl in enumerate(syllables):
+            is_long = "ː" in syl
+            score = (3 if is_long else 1) + (1 if s_i < len(syllables) - 1 else 0)
+            if score > best_score:
+                best_score = score
+                heavy_idx = s_i
+        target = syllables[heavy_idx]
+        m = re.search(r"[əɑɪiʊueɛoɔæ]", target)
+        if m:
+            pos = m.start()
+            syllables[heavy_idx] = target[:pos] + "ˈ" + target[pos:]
+
+    res = "".join(syllables)
     res = re.sub(r"̃([pb])", r"m\1", res)
     res = re.sub(r"̃([tdʈɖ])", r"n\1", res)
     res = re.sub(r"̃([kɡ])", r"ŋ\1", res)
@@ -492,8 +632,8 @@ def _hindi_word_to_ipa(word: str) -> str:
 
 
 def hindi_to_kokoro_ipa(text: str, vocab: Dict[str, int]) -> str:
-    """Converts normalized Hindi (with optional English words) into Kokoro IPA symbols."""
-    tokens = re.findall(r"[\u0900-\u097F]+|[A-Za-z0-9']+|[।.,!?;:—…\"()]", text)
+    """Converts normalized Hindi (with optional English medicine words) into Kokoro IPA."""
+    tokens = re.findall(r"[\u0900-\u097F]+|[A-Za-z0-9'.]+|[।.,!?;:—…\"()]", text)
     out: List[str] = []
     for tok in tokens:
         if tok == "।":

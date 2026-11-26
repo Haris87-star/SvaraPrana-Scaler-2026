@@ -1,29 +1,24 @@
 """
-SvaraPrana (स्वरप्राण) - Genuine Multilingual Voice NLU, Intent & Conversation Engine
-Scaler × Wispr Flow Hackathon 2026
+SvaraPrana (स्वरप्राण) - Contextual Multilingual Voice NLU & Conversation Engine (Phase 3)
 Supports Kannada (kn), Tamil (ta), Telugu (te), Hindi (hi), English (en),
-and code-mixed Indic conversations.
+and code-mixed utterances with deterministic state transitions and zero LLM dependency.
 
-Key principles:
-- Never fabricates affirmative transcripts or synthetic confidence scores.
-- Evaluates negation BEFORE affirmation so "I did not take it" is never misread.
-- Recognizes explicit emergency phrases immediately across all 5 languages.
-- Supports silence, unclear speech, repetition/interruption, and gentle clarification.
-- Optionally transcribes audio via OpenAI Whisper or Gemini API ONLY when API keys
-  are configured; otherwise relies honestly on client speech capture or prompts retry.
+Safety & Healthcare Guarantees:
+- Never fabricates affirmative transcripts or uses Whisper confidence alone as correctness.
+- Evaluates emergency, medical-advice boundaries, corrections, ambiguity, and negation
+  strictly before affirmation; requires explicit confirmation to record intake.
+- Invalidates stale pending confirmations on session expiration and guards audio replays.
+- Maintains strict per-session/per-patient state isolation in SQLite.
 """
 
 from __future__ import annotations
 
-import base64
-import io
 import os
 import re
 import time
-import wave
 from typing import Any, Dict, List, Optional
 
-import httpx
+DEFAULT_SESSION_TTL_SEC = 1800
 
 SUPPORTED_LANGUAGES: Dict[str, Dict[str, str]] = {
     "kn": {"name": "Kannada (ಕನ್ನಡ)", "bcp47": "kn-IN", "twilio_lang": "kn-IN"},
@@ -33,7 +28,6 @@ SUPPORTED_LANGUAGES: Dict[str, Dict[str, str]] = {
     "en": {"name": "English (India)", "bcp47": "en-IN", "twilio_lang": "en-IN"},
 }
 
-# Unicode script ranges to auto-detect spoken language in mixed utterances
 SCRIPT_RANGES = {
     "kn": (0x0C80, 0x0CFF),
     "ta": (0x0B80, 0x0BFF),
@@ -42,43 +36,97 @@ SCRIPT_RANGES = {
 }
 
 EMERGENCY_PATTERNS = [
-    # English & Hinglish/mixed
     r"\bchest\s*pain\b", r"\bheart\s*(pain|attack)\b", r"\bcan'?t\s*breathe?\b",
     r"\bshortness\s*of\s*breath\b", r"\bbreathless\b", r"\bfell\s*down\b",
     r"\bi\s*fell\b", r"\bfalling\b", r"\bambulance\b", r"\bcall\s*108\b",
     r"\bemergency\b", r"\bsos\b", r"\bdizzy\b", r"\bfainting\b", r"\bbleeding\b",
     r"\bsevere\s*pain\b", r"\bhelp\s*me\b",
-    # Hindi & Romanized Hindi
     r"\bbachao\b", r"\bmadad\b", r"\bseene\s*mein\s*dard\b", r"\bsaans\s*nahi\b",
     r"\bgir\s*gay[aei]\b", r"\bchakkar\b", r"बचाओ", r"सीने\s*में\s*दर्द",
-    r"सांस\s*नहीं", r"गिर\s*गय", r"एम्बुलेंस", r"चक्कर",
-    # Kannada & Romanized Kannada
+    r"सांस\s*नहीं", r"गिर\s*गय", r"एम्बुलेंस", r"चक्कर", r"छाती\s*में\s*दर्द",
     r"\bede\s*novu\b", r"\bbiddu\s*hode\b", r"\busirata\b", r"\bsahaya\b",
     r"ಎದೆ\s*ನೋವು", r"ಬಿದ್ದು", r"ಉಸಿರಾಟ", r"ಸಹಾಯ", r"ಆಂಬ್ಯುಲೆನ್ಸ್",
-    # Tamil & Romanized Tamil
     r"\bnenju\s*vali\b", r"\bvizhundhutten\b", r"\bmoochu\b", r"\budhavi\b",
     r"நெஞ்சு\s*வலி", r"விழுந்த", r"மூச்சு", r"உதவி", r"ஆம்புலன்ஸ்",
-    # Telugu & Romanized Telugu
     r"\bgunde\s*noppi\b", r"\bpadipoyanu\b", r"\boopiri\b", r"\bsahayam\b",
-    r"గుండె\s*నొప్పి", r"పడిపోయాను", r"ఊపిరి", r"సహాయం", r"అంబులెన్స్",
-]
-
-BARGE_IN_OR_REPEAT_PATTERNS = [
-    r"\brepeat\b", r"\bpardon\b", r"\bsay\s*again\b", r"\bdidn'?t\s*hear\b",
-    r"\bwait\b", r"\bstop\b", r"\bslow\s*down\b",
-    r"\bruko\b", r"\bphir\s*se\b", r"\bdobara\b", r"\bkya\s*bola\b",
-    r"फिर\s*से", r"रुको", r"समझ\s*नहीं",
-    r"\bmattomme\b", r"\benu\b", r"ಮತ್ತೊಮ್ಮೆ", r"ನಿಲ್ಲಿ",
-    r"\bmarupadiyum\b", r"\bpuriya?lai?\b", r"மறுபடியும்", r"நில்லுங்க",
-    r"\bmalli\s*cheppu\b", r"\baagu\b", r"మళ్ళీ\s*చెప్పు", r"ఆగండి",
+    r"గుండె\s*నొప్పి", r"పడిపోయాను", r"ఊపిరి", r"సహాయం", r"అంబులెన్స్", r"ఛాతీ\s*నొప్పి",
 ]
 
 MEDICAL_ADVICE_PATTERNS = [
     r"\bchange\s*(?:my|the)?\s*dose\b", r"\bdouble\s*(?:my|the)?\s*dose\b",
     r"\bincrease\s*(?:my|the)?\s*dose\b", r"\breduce\s*(?:my|the)?\s*dose\b",
-    r"\bstop\s*(?:taking)?\s*medicine\b", r"\bdiagnos", r"\bprescrib",
-    r"मात्रा\s*बदल", r"डबल\s*डोज", r"ಡೋಸ್\s*ಬದಲ", r"ಅಳತೆ\s*ಹೆಚ್ಚು",
-    r"அளவு\s*மாற்ற", r"மருந்து\s*நிறுத்த", r"మోతాదు\s*మార్చ",
+    r"\bstop\s*(?:taking)?\s*(?:my\s*)?medicine\b", r"\bdiagnos", r"\bprescrib",
+    r"\bshould\s+i\s+take\s+(?:the\s*)?(?:missed|skipped|two|extra)\b",
+    r"\btake\s+(?:two|double)\s+(?:pills?|tablets?|doses?)\b",
+    r"\bwhat\s+(?:disease|illness|condition)\b",
+    r"मात्रा\s*बदल", r"डबल\s*डोज", r"मिस\s*हुई\s*(?:गोली|दवाई)", r"दवाई\s*बंद\s*कर", r"बिमारी\s*क्या",
+    r"ಡೋಸ್\s*ಬದಲ", r"ಅಳತೆ\s*ಹೆಚ್ಚು", r"ಮಾತ್ರೆ\s*ನಿಲ್ಲಿಸ", r"ಬಿಟ್ಟ\s*ಮಾತ್ರೆ",
+    r"அளவு\s*மாற்ற", r"மருந்து\s*நிறுத்த", r"விட்ட\s*மாத்திரை",
+    r"మోతాదు\s*మార్చ", r"మందులు\s*ఆప", r"తప్పిన\s*మాత్ర",
+]
+
+CORRECTION_PATTERNS = [
+    r"\bactually\b", r"\bi\s*made\s*a\s*mistake\b", r"\bwrongly\b", r"\bmy\s*mistake\b",
+    r"\bsorry[,\s]+(?:i|no|not)\b", r"\bwait[,\s]+(?:no|actually)\b", r"\bchange\s*(?:that|it)\b",
+    r"\bcorrection\b", r"\bi\s*misspoke\b",
+    r"\bgalati\b", r"\bgalti\b", r"\bmaaf\s*kijiye.*nahi\b", r"गलती\s*से", r"बदल\s*दीजिए", r"अरे\s*नहीं",
+    r"ತಪ್ಪಾಗಿ", r"ಕ್ಷಮಿಸಿ.*ಇಲ್ಲ", r"ಬದಲಾಯಿಸಿ",
+    r"தவறாக", r"மன்னிக்கவும்.*இல்லை", r"மாற்றுங்கள்",
+    r"తప్పుగా", r"క్షమించండి.*లేదు", r"మార్చండి",
+]
+
+END_CONVERSATION_PATTERNS = [
+    r"\b(?:good)?bye\b", r"\bend\s*(?:call|chat|session|conversation)\b", r"\bhang\s*up\b",
+    r"\bthat'?s\s*all\b", r"\bno\s*more\s*questions?\b", r"\btalk\s*(?:to\s*you\s*)?later\b",
+    r"\bbas\s+dhanyavaad\b", r"\bbaad\s+mein\s+baat\b", r"बस\s*धन्यवाद", r"कॉल\s*बंद", r"फोन\s*रख",
+    r"ಸಾಕು\s*ಧನ್ಯವಾದ", r"ಕರೆ\s*ಮುಗಿಸಿ",
+    r"போதும்\s*நன்றி", r"அழைப்பை\s*முடி",
+    r"చాలు\s*ధన్యవాదాలు", r"కాల్\s*ఆపండి",
+]
+
+ASK_WHICH_MED_PATTERNS = [
+    r"\bwhich\s+(?:medicine|medication|tablet|pill|drug)\b",
+    r"\bwhat\s+(?:medicine|medication|tablet|pill)\b",
+    r"\bkaun\s*si\s+(?:dawai|dawa|goli)\b", r"कौन\s*सी\s*(?:दवाई|गोली)",
+    r"\byaava\s+(?:maatre|oushadhi)\b", r"ಯಾವ\s*(?:ಮಾತ್ರೆ|ಔಷಧಿ)",
+    r"\bentha\s+(?:maathirai|marundhu)\b", r"எந்த\s*(?:மாத்திரை|மருந்து)",
+    r"\bye\s+(?:matra|mandu)\b", r"ఏ\s*(?:మాత్ర|మందు)",
+]
+
+ASK_SCHEDULE_PATTERNS = [
+    r"\bwhen\s+(?:should\s+i|do\s+i|to)\s+take\b", r"\bwhat\s+time\b",
+    r"\bwhich\s+(?:time|slot)\b", r"\bschedule\b",
+    r"\bkab\s+(?:leni|khani|lूं|लेनी)\b", r"कब\s*(?:लेनी|खानी|लूँ)", r"किस\s*समय",
+    r"\byaavaga\s+(?:tagobeku|tegedukollabeku)\b", r"ಯಾವಾಗ\s*(?:ತೆಗೆದುಕೊಳ್ಳಬೇಕು|ತಗೋಬೇಕು)", r"ಎಷ್ಟು\s*ಗಂಟೆಗೆ",
+    r"\beppo\s+(?:edukkanum|saapidanum)\b", r"எப்போது\s*(?:எடுக்க|சாப்பிட)", r"எத்தனை\s*மணிக்கு",
+    r"\beppudu\s+(?:vesukovali|teesukovali)\b", r"ఎప్పుడు\s*(?:వేసుకోవాలి|తీసుకోవాలి)", r"ఎన్ని\s*గంటలకు",
+]
+
+CHANGE_LANGUAGE_CUE = [
+    r"\b(?:speak|talk|switch|change)\s*(?:to|in)?\s*(kannada|tamil|telugu|hindi|english)\b",
+    r"\b(kannada|tamil|telugu|hindi|english)\s*(?:please|mein|nalli|la|lo)\b",
+    r"(कन्नड़|तमिल|तेलुगु|हिंदी|हिन्दी|अंग्रेज़ी)\s*में",
+    r"(ಕನ್ನಡ|ತಮಿಳು|ತೆಲುಗು|ಹಿಂದಿ|ಇಂಗ್ಲಿಷ್)(?:ದಲ್ಲಿ|ನಲ್ಲಿ)?\s*(?:ಮಾತನಾಡಿ|ಹೇಳಿ|ಬದಲಿಸಿ)?",
+    r"(தமிழ்|கன்னடம்|தெலுங்கு|இந்தி|ஆங்கிலம்)(?:ல்|இல்)?\s*(?:பேசுங்கள்|மாற்றுங்கள்)?",
+    r"(తెలుగు|కన్నడ|తమిళం|హిందీ|ఇంగ్లీష్)(?:లో)?\s*(?:మాట్లాడండి|మార్చండి)?",
+]
+
+_LANG_NAME_TO_CODE = {
+    "kannada": "kn", "ಕನ್ನಡ": "kn", "कन्नड़": "kn", "கன்னடம்": "kn", "కన్నడ": "kn",
+    "tamil": "ta", "தமிழ்": "ta", "तमिल": "ta", "ತಮಿಳು": "ta", "తమిళం": "ta",
+    "telugu": "te", "తెలుగు": "te", "तेलुगु": "te", "ತೆಲುಗು": "te", "தெலுங்கு": "te",
+    "hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi", "ಹಿಂದಿ": "hi", "இந்தி": "hi", "హిందీ": "hi",
+    "english": "en", "अंग्रेज़ी": "en", "ಇಂಗ್ಲಿಷ್": "en", "ஆங்கிலம்": "en", "ఇంగ్లీష్": "en",
+}
+
+BARGE_IN_OR_REPEAT_PATTERNS = [
+    r"\brepeat\b", r"\bpardon\b", r"\bsay\s*again\b", r"\bdidn'?t\s*hear\b",
+    r"\bdidn'?t\s*understand\b", r"\bcan'?t\s*understand\b", r"\bwait\b", r"\bstop\b", r"\bslow\s*down\b",
+    r"\bruko\b", r"\bphir\s*se\b", r"\bdobara\b", r"\bkya\s*bola\b", r"\bsamajh\s*nahi\b",
+    r"फिर\s*से", r"रुको", r"समझ\s*नहीं", r"दोबारा", r"साफ़\s*नहीं",
+    r"\bmattomme\b", r"\benu\b", r"ಮತ್ತೊಮ್ಮೆ", r"ನಿಲ್ಲಿ", r"ಅರ್ಥವಾಗಲಿಲ್ಲ", r"ಕೇಳಿಸಲಿಲ್ಲ",
+    r"\bmarupadiyum\b", r"\bpuriya?lai?\b", r"மறுபடியும்", r"நில்லுங்க", r"புரியவில்லை", r"கேட்கவில்லை",
+    r"\bmalli\s*cheppu\b", r"\baagu\b", r"మళ్ళీ\s*చెప్పు", r"ఆగండి", r"అర్థం\s*కాలేదు", r"వినిపించలేదు",
 ]
 
 REFILL_PATTERNS = [
@@ -91,46 +139,46 @@ REFILL_PATTERNS = [
     r"\bayipoyindi\b", r"అయిపోయింది", r"అయిపోయ", r"రీఫిల్", r"మందులు\s*కావాలి", r"మాత్రలు\s*కావాలి",
 ]
 
+DOUBLE_NEG_AMBIGUITY_PATTERNS = [
+    r"\bdon'?t\s+think\s+i\s+(?:didn'?t|missed|forgot)\b",
+    r"\bnot\s+that\s+i\s+(?:didn'?t|forgot)\b",
+    r"\bdidn'?t\s+not\s+take\b",
+    r"\bcannot\s+say\s+for\s+sure\b",
+]
+
 NEGATION_PATTERNS = [
     r"\bno\b", r"\bnope\b", r"\bnot\s+yet\b", r"\bdid\s*not\b", r"\bdidn'?t\b",
-    r"\bhaven'?t\b", r"\bhave\s*not\b", r"\bskip(?:ped)?\b", r"\bmissed\b",
-    r"\bforgot\b", r"\bforget\b", r"\bwill\s+take\s+later\b",
-    # Hindi / Hinglish
+    r"\bhaven'?t\b", r"\bhave\s*not\b", r"\bskip(?:ped)?\b", r"\bmissed\b", r"\bnever\s*took\b",
+    r"\bnot\s*taken\b", r"\bforgot\b", r"\bforget\b", r"\bwill\s+take\s+later\b",
     r"\bnahi\b", r"\bnahin\b", r"\bna\b", r"\bmat\b", r"\bbhool\b", r"\bbaad\s*mein\b",
-    r"नहीं", r"नही", r"भूल", r"बाकी\s*है",
-    # Kannada (native + Roman + Whisper Devanagari phonetics)
-    r"\billa\b", r"\bbeda\b", r"\btegollilla\b", r"\bmaretubitte\b", r"\bmaretu\b",
-    r"ಇಲ್ಲ", r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ", r"इल्ल", r"तगोंडिल्ल", r"बेडा",
-    # Tamil (native + Roman + Whisper Devanagari phonetics)
-    r"\billai\b", r"\billa\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
-    r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
-    # Telugu (native + Roman + Whisper Devanagari phonetics)
-    r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bmarchipoyanu\b",
-    r"లేదు", r"వేసుకోలేదు", r"మర్చిపోయాను", r"लेदु", r"कादु",
+    r"नहीं\s*(?:ली|खाई|लिया|खाया)?", r"नही", r"भूल", r"बाकी\s*है", r"अभी\s*नहीं",
+    r"\billa\b", r"\bbeda\b", r"\btegollilla\b", r"\btegedukondilla\b", r"\bmaretubitte\b", r"\bmaretu\b",
+    r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ತಗೊಂಡಿಲ್ಲ", r"ಇಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ", r"इल्ल", r"तगोंडिल्ल", r"बेडा",
+    r"\billai\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bedukkavillai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
+    r"எடுக்கவில்லை", r"சாப்பிடவில்லை", r"போடவில்லை", r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
+    r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bteesukoledu\b", r"\bmarchipoyanu\b",
+    r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను", r"लेदु", r"कादु",
 ]
 
 UNCERTAIN_PATTERNS = [
-    r"\bmaybe\b", r"\bnot\s*sure\b", r"\bi\s*think\b", r"\bdon'?t\s*remember\b", r"\bdon'?t\s*know\b",
-    r"\bi\s*guess\b", r"\bconfused\b", r"\bum+\b", r"\buh+\b", r"\bperhaps\b",
-    r"\bshayad\b", r"\byaad\s*nahi\b", r"\bpata\s*nahi\b", r"शायद", r"याद\s*नहीं", r"पता\s*नहीं",
-    r"\bgottilla\b", r"\bnenapilla\b", r"ಗೊತ್ತಿಲ್ಲ", r"ನೆನಪಿಲ್ಲ",
-    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"நியாபகம்",
-    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తులేదు",
+    r"\bmaybe\b", r"\bnot\s*sure\b", r"\bunsure\b", r"\bi\s*think\b", r"\bdon'?t\s*remember\b", r"\bdon'?t\s*know\b",
+    r"\bi\s*guess\b", r"\bconfused\b", r"\bum+\b", r"\buh+\b", r"\bperhaps\b", r"\bmight\s+have\b", r"\bprobably\b",
+    r"\bshayad\b", r"\byaad\s*nahi\b", r"\bpata\s*nahi\b", r"\bli\s*hogi\b", r"\blagta\s*hai\b",
+    r"शायद", r"याद\s*नहीं", r"पता\s*नहीं", r"ली\s*होगी", r"लगता\s*है",
+    r"\bgottilla\b", r"\bnenapilla\b", r"\banisutte\b", r"ಗೊತ್ತಿಲ್ಲ", r"ನೆನಪಿಲ್ಲ", r"ಅನಿಸುತ್ತೆ", r"ಅನ್ಸುತ್ತೆ", r"ಅನ್ನಿಸುತ್ತೆ", r"ಇರಬಹುದು",
+    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நியாபகம்", r"எடுத்தேனா",
+    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తులేదు", r"లేదో", r"వేసుకున్నట్టు",
 ]
 
 AFFIRMATIVE_PATTERNS = [
     r"\byes\b", r"\byeah\b", r"\byep\b", r"\btaken\b", r"\btook\b", r"\bhad\s+it\b",
     r"\bdone\b", r"\bconfirmed\b", r"\bpress\s*1\b", r"\bdtmf\s*1\b",
-    # Hindi / Hinglish
     r"\bhaan\b", r"\bha\b", r"\bji\b", r"\ble\s*li\b", r"\bkha\s*li\b", r"\bli\s*hai\b", r"\bli\s*thi\b",
     r"हाँ", r"हां", r"ले\s*ली", r"खा\s*ली", r"हो\s*गया",
-    # Kannada (native + Roman + Whisper Devanagari phonetics)
     r"\bhaudu\b", r"\bhoudu\b", r"\btagonde\b", r"\btegedukonde\b", r"\btegondidini\b", r"\baytu\b",
     r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"तगोंडे", r"तगोंदे", r"आय्तु", r"आइत्तु",
-    # Tamil (native + Roman + Whisper Devanagari phonetics)
     r"\baam\b", r"\baama\b", r"\beduthuten\b", r"\bsaapten\b", r"\bsaapittachu\b", r"\bpotten\b",
-    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
-    # Telugu (native + Roman + Whisper Devanagari phonetics)
+    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"சாப்பிட்டாச்சு", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
     r"\bavunu\b", r"\bveskunna\b", r"\bvesukunnanu\b", r"\bteesukunna\b", r"\bayindi\b",
     r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"वेस्कुन्ना",
 ]
@@ -146,11 +194,20 @@ SLOT_KEYWORDS = {
     "evening": ["evening", "night", "dinner", "milk", "raat", "shaam", "ratri", "sanje", "iravu", "raatri", "ರಾತ್ರಿ", "ಸಂಜೆ", "रात", "இரவு", "రాత్రి"],
 }
 
+_PHONETIC_MED_HINTS = {
+    "metformin": ("ಮೆಟ್", "மெட்", "మెట్", "मेट", "मेटफार्मिन"),
+    "amlodipine": ("ಆಮ್ಲೋ", "ஆம்லோ", "ఆమ్లో", "एम्लो"),
+    "atorvastatin": ("ಅಟೋರ್", "அடோர்", "అటోర్", "एटोर"),
+    "glimepiride": ("ಗ್ಲಿಮೆ", "கிளிமெ", "గ్లిమె", "ग्लिमे"),
+    "telmisartan": ("ಟೆಲ್ಮಿ", "டெல்மி", "టెల్మి", "टेल्मि"),
+    "paracetamol": ("ಪ್ಯಾರಾ", "பாரா", "పారా", "पैरा"),
+    "calcium": ("ಕ್ಯಾಲ್ಸಿ", "கால்சியம்", "కాల్షియం", "कैल्शियम"),
+}
+
 
 def detect_script_language(text: str, fallback: str = "en") -> str:
-    """Detects Indic script or Romanized cues in text; falls back cleanly."""
     if not text:
-        return fallback
+        return fallback if fallback in SUPPORTED_LANGUAGES else "en"
     counts = {lang: 0 for lang in SCRIPT_RANGES}
     for ch in text:
         cp = ord(ch)
@@ -172,6 +229,16 @@ def detect_script_language(text: str, fallback: str = "en") -> str:
     return fallback if fallback in SUPPORTED_LANGUAGES else "en"
 
 
+def _has_cross_script_phonetic_devanagari(text: str, expected_lang: str) -> bool:
+    """True when kn/ta/te audio was transcribed phonetically into Devanagari script without native script."""
+    if expected_lang not in ("kn", "ta", "te") or not text:
+        return False
+    lo_exp, hi_exp = SCRIPT_RANGES[expected_lang]
+    has_native = any(lo_exp <= ord(c) <= hi_exp for c in text)
+    has_deva = any(0x0900 <= ord(c) <= 0x097F for c in text)
+    return (not has_native) and has_deva
+
+
 def _match_any(patterns: List[str], text: str) -> List[str]:
     hits = []
     for pat in patterns:
@@ -184,7 +251,7 @@ def match_medications_from_text(
     text_lower: str,
     medications: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """Matches specific patient medications mentioned directly, by therapeutic hint, or by meal slot."""
+    """Matches medications directly, phonetically across scripts, by therapeutic hint, or slot."""
     if not medications:
         return []
 
@@ -199,6 +266,11 @@ def match_medications_from_text(
         tokens = [t for t in re.split(r"[^a-z0-9]+", name) if len(t) >= 3]
 
         is_hit = any(tok in text_lower for tok in tokens)
+        if not is_hit:
+            for med_key, prefixes in _PHONETIC_MED_HINTS.items():
+                if med_key in name and any(pref in text_lower for pref in prefixes):
+                    is_hit = True
+                    break
         if not is_hit and ("telmisartan" in name or "amlodipine" in name or "bp" in name):
             if any(k in text_lower for k in ("bp", "blood pressure", "pressure", "ಬಿಪಿ", "बीपी", "ரத்த அழுத்த", "బీపీ")):
                 is_hit = True
@@ -230,63 +302,37 @@ def classify_multilingual_intent(
     active_medication: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Classifies intent deterministically across Kannada, Tamil, Telugu, Hindi, English,
-    and code-mixed utterances. Never fabricates affirmative intent on empty/unclear input.
+    Classifies intent safely across kn, ta, te, hi, en, and mixed utterances.
+    Never treats negation, uncertainty, contradictions, or ambiguous phrasing as confirmation.
     """
     meds = medications or []
     clean_transcript = (transcript or "").strip()
     detected_lang = detect_script_language(clean_transcript, fallback=language)
+    cross_phonetic = _has_cross_script_phonetic_devanagari(clean_transcript, language)
 
-    # 1. Explicit DTMF input (only if genuine digit provided)
     if dtmf_digit is not None and str(dtmf_digit).strip():
         digit = str(dtmf_digit).strip()
         target_meds = [active_medication] if active_medication else meds[:1]
-        if digit == "1":
+        dtmf_map = {
+            "1": ("CONFIRM_TAKEN", False, False, "dtmf_keypad"),
+            "2": ("DENY_OR_SKIPPED", False, False, "dtmf_keypad"),
+            "0": ("REPEAT_OR_CLARIFY", True, False, "dtmf_keypad"),
+            "9": ("EMERGENCY_SOS", False, True, "dtmf_keypad"),
+        }
+        if digit in dtmf_map:
+            intent_val, clarify, emerg, src = dtmf_map[digit]
             return {
-                "intent": "CONFIRM_TAKEN",
+                "intent": intent_val,
                 "confidence": 1.0,
-                "confidence_source": "dtmf_keypad",
+                "confidence_source": src,
                 "detected_language": detected_lang,
-                "matched_medications": target_meds,
-                "needs_clarification": False,
-                "emergency_detected": False,
+                "matched_medications": [] if digit in ("0", "9") else target_meds,
+                "needs_clarification": clarify,
+                "emergency_detected": emerg,
                 "hesitation_cue": False,
-            }
-        if digit == "2":
-            return {
-                "intent": "DENY_OR_SKIPPED",
-                "confidence": 1.0,
-                "confidence_source": "dtmf_keypad",
-                "detected_language": detected_lang,
-                "matched_medications": target_meds,
-                "needs_clarification": False,
-                "emergency_detected": False,
-                "hesitation_cue": False,
-            }
-        if digit == "0":
-            return {
-                "intent": "REPEAT_OR_CLARIFY",
-                "confidence": 1.0,
-                "confidence_source": "dtmf_keypad",
-                "detected_language": detected_lang,
-                "matched_medications": [],
-                "needs_clarification": True,
-                "emergency_detected": False,
-                "hesitation_cue": False,
-            }
-        if digit == "9":
-            return {
-                "intent": "EMERGENCY_SOS",
-                "confidence": 1.0,
-                "confidence_source": "dtmf_keypad",
-                "detected_language": detected_lang,
-                "matched_medications": [],
-                "needs_clarification": False,
-                "emergency_detected": True,
-                "hesitation_cue": False,
+                "cross_script_phonetic": False,
             }
 
-    # 2. Silence / empty speech
     if not clean_transcript:
         return {
             "intent": "SILENCE_OR_EMPTY",
@@ -297,11 +343,11 @@ def classify_multilingual_intent(
             "needs_clarification": True,
             "emergency_detected": False,
             "hesitation_cue": False,
+            "cross_script_phonetic": False,
         }
 
     text_lower = clean_transcript.lower()
 
-    # 3. Highest priority: explicit emergency request
     if _match_any(EMERGENCY_PATTERNS, clean_transcript):
         return {
             "intent": "EMERGENCY_SOS",
@@ -312,22 +358,9 @@ def classify_multilingual_intent(
             "needs_clarification": False,
             "emergency_detected": True,
             "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
         }
 
-    # 4. Barge-in / repeat / slow down
-    if _match_any(BARGE_IN_OR_REPEAT_PATTERNS, clean_transcript):
-        return {
-            "intent": "REPEAT_OR_CLARIFY",
-            "confidence": 0.9,
-            "confidence_source": "rule_barge_in_lexicon",
-            "detected_language": detected_lang,
-            "matched_medications": [],
-            "needs_clarification": True,
-            "emergency_detected": False,
-            "hesitation_cue": False,
-        }
-
-    # 4b. Non-diagnostic safety guardrail (never prescribe or change dosage)
     if _match_any(MEDICAL_ADVICE_PATTERNS, clean_transcript):
         return {
             "intent": "MEDICAL_ADVICE_REQUESTED",
@@ -338,15 +371,90 @@ def classify_multilingual_intent(
             "needs_clarification": True,
             "emergency_detected": False,
             "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
         }
 
-    # 5. Medication entity extraction
     matched_meds = match_medications_from_text(text_lower, meds)
-    if not matched_meds and active_medication is not None:
-        # Context-bound turn: user is answering about the active medication prompt
-        matched_meds = [active_medication]
+    context_bound_meds = matched_meds if matched_meds else ([active_medication] if active_medication else [])
 
-    # 6. Refill request
+    # Explicit correction of an earlier statement ("Sorry, I actually haven't taken it")
+    if _match_any(CORRECTION_PATTERNS, clean_transcript):
+        neg_c = _match_any(NEGATION_PATTERNS, clean_transcript)
+        pos_c = _match_any(AFFIRMATIVE_PATTERNS, clean_transcript)
+        direction = "TO_NOT_TAKEN" if (neg_c or not pos_c) else "TO_TAKEN"
+        return {
+            "intent": "CORRECT_PREVIOUS",
+            "correction_direction": direction,
+            "confidence": 0.88,
+            "confidence_source": "rule_correction",
+            "detected_language": detected_lang,
+            "matched_medications": context_bound_meds,
+            "needs_clarification": direction == "TO_TAKEN" and not bool(pos_c),
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
+    # Explicit language switch request during live session
+    for pat in CHANGE_LANGUAGE_CUE:
+        m = re.search(pat, clean_transcript, flags=re.IGNORECASE | re.UNICODE)
+        if m:
+            target_tok = (m.group(1) or "").lower()
+            target_code = _LANG_NAME_TO_CODE.get(target_tok)
+            if target_code:
+                return {
+                    "intent": "CHANGE_LANGUAGE",
+                    "target_language": target_code,
+                    "confidence": 0.92,
+                    "confidence_source": "rule_language_switch",
+                    "detected_language": detected_lang,
+                    "matched_medications": [],
+                    "needs_clarification": False,
+                    "emergency_detected": False,
+                    "hesitation_cue": False,
+                    "cross_script_phonetic": False,
+                }
+
+    # Medication identification or schedule inquiry
+    if _match_any(ASK_WHICH_MED_PATTERNS, clean_transcript):
+        return {
+            "intent": "ASK_WHICH_MEDICATION",
+            "confidence": 0.9,
+            "confidence_source": "rule_which_medication",
+            "detected_language": detected_lang,
+            "matched_medications": context_bound_meds,
+            "needs_clarification": True,
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
+    if _match_any(ASK_SCHEDULE_PATTERNS, clean_transcript):
+        return {
+            "intent": "ASK_SCHEDULE_TIME",
+            "confidence": 0.9,
+            "confidence_source": "rule_schedule_inquiry",
+            "detected_language": detected_lang,
+            "matched_medications": context_bound_meds,
+            "needs_clarification": True,
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
+    if _match_any(BARGE_IN_OR_REPEAT_PATTERNS, clean_transcript):
+        return {
+            "intent": "REPEAT_OR_CLARIFY",
+            "confidence": 0.9,
+            "confidence_source": "rule_barge_in_lexicon",
+            "detected_language": detected_lang,
+            "matched_medications": [],
+            "needs_clarification": True,
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
     if _match_any(REFILL_PATTERNS, clean_transcript):
         return {
             "intent": "REFILL_REQUEST",
@@ -357,15 +465,28 @@ def classify_multilingual_intent(
             "needs_clarification": False,
             "emergency_detected": False,
             "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
         }
 
     neg_hits = _match_any(NEGATION_PATTERNS, clean_transcript)
     uncertain_hits = _match_any(UNCERTAIN_PATTERNS, clean_transcript)
     pos_hits = _match_any(AFFIRMATIVE_PATTERNS, clean_transcript)
 
-    # 7. Mixed confirmation + negation in the same sentence (e.g. "Took BP but forgot Calcium")
+    if _match_any(END_CONVERSATION_PATTERNS, clean_transcript) and not (pos_hits or neg_hits):
+        return {
+            "intent": "USER_END_CONVERSATION",
+            "confidence": 0.9,
+            "confidence_source": "rule_end_conversation",
+            "detected_language": detected_lang,
+            "matched_medications": [],
+            "needs_clarification": False,
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
+    # Multi-medication split contrast ("Took BP but forgot Calcium")
     if pos_hits and neg_hits and len(meds) > 1:
-        # Check clauses split by "but / lekin / aadre / aanaal / kaani / and"
         clauses = re.split(r"\b(?:but|lekin|par|magar|aadre|aanaal|kaani|however)\b|[,;]", clean_transcript, flags=re.IGNORECASE)
         if len(clauses) >= 2:
             confirmed_part: List[Dict[str, Any]] = []
@@ -376,49 +497,62 @@ def classify_multilingual_intent(
                     skipped_part.extend(cl_meds)
                 elif _match_any(AFFIRMATIVE_PATTERNS, cl):
                     confirmed_part.extend(cl_meds)
-            if confirmed_part or skipped_part:
+            if confirmed_part and skipped_part:
                 return {
                     "intent": "MIXED_ADHERENCE",
                     "confidence": 0.85,
                     "confidence_source": "clause_negation_parser",
                     "detected_language": detected_lang,
-                    "matched_medications": confirmed_part or matched_meds,
+                    "matched_medications": confirmed_part,
                     "skipped_medications": skipped_part,
-                    "needs_clarification": len(skipped_part) > 0,
+                    "needs_clarification": True,
                     "emergency_detected": False,
                     "hesitation_cue": False,
+                    "cross_script_phonetic": cross_phonetic,
                 }
 
-    # 8. Uncertainty / hesitation markers ("maybe", "don't remember", "पता नहीं", "గుర్తులేదు")
-    # Evaluated before plain negation because many regional uncertainty phrases include "nahi"/"ledu"
+    # Double negatives & ambiguous doubt ALWAYS force clarification
+    if _match_any(DOUBLE_NEG_AMBIGUITY_PATTERNS, clean_transcript):
+        return {
+            "intent": "UNCERTAIN_RESPONSE",
+            "confidence": 0.75,
+            "confidence_source": "rule_double_negative_guard",
+            "detected_language": detected_lang,
+            "matched_medications": context_bound_meds,
+            "needs_clarification": True,
+            "emergency_detected": False,
+            "hesitation_cue": True,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
     if uncertain_hits:
         return {
             "intent": "UNCERTAIN_RESPONSE",
             "confidence": 0.78,
             "confidence_source": "rule_uncertainty_lexicon",
             "detected_language": detected_lang,
-            "matched_medications": matched_meds,
+            "matched_medications": context_bound_meds,
             "needs_clarification": True,
             "emergency_detected": False,
             "hesitation_cue": True,
+            "cross_script_phonetic": cross_phonetic,
         }
 
-    # 9. Negation ALWAYS takes precedence over affirmation ("I didn't take it", "Nahi li")
+    # Negation ALWAYS takes precedence over affirmation for single-medication contradictions
     if neg_hits:
         return {
             "intent": "DENY_OR_SKIPPED",
             "confidence": 0.9,
             "confidence_source": "rule_negation_lexicon",
             "detected_language": detected_lang,
-            "matched_medications": matched_meds,
+            "matched_medications": context_bound_meds,
             "needs_clarification": False,
             "emergency_detected": False,
             "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
         }
 
-    # 10. Clear affirmative
     if pos_hits:
-        # Short direct answer vs hedged long answer
         word_count = len(clean_transcript.split())
         conf = 0.91 if word_count <= 8 else 0.84
         return {
@@ -426,22 +560,23 @@ def classify_multilingual_intent(
             "confidence": conf,
             "confidence_source": "rule_affirmative_lexicon",
             "detected_language": detected_lang,
-            "matched_medications": matched_meds,
-            "needs_clarification": len(matched_meds) == 0 and len(meds) > 1,
+            "matched_medications": context_bound_meds if context_bound_meds else matched_meds,
+            "needs_clarification": len(matched_meds) == 0 and active_medication is None and len(meds) > 1,
             "emergency_detected": False,
             "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
         }
 
-    # 11. Unclear / unrecognized speech -> ask for gentle clarification
     return {
         "intent": "UNCLEAR",
         "confidence": 0.35,
         "confidence_source": "no_intent_match",
         "detected_language": detected_lang,
-        "matched_medications": matched_meds,
+        "matched_medications": context_bound_meds,
         "needs_clarification": True,
         "emergency_detected": False,
         "hesitation_cue": False,
+        "cross_script_phonetic": cross_phonetic,
     }
 
 
@@ -450,77 +585,182 @@ def transcribe_audio_if_configured(
     language: str = "kn",
     sample_rate: int = 16000,
 ) -> Dict[str, Any]:
-    """
-    Runs local offline Faster-Whisper speech recognition cleanly without paid APIs.
-    Never fabricates transcripts or confidence scores on silence or uncached models.
-    """
+    """Runs local offline Faster-Whisper recognition cleanly; never fabricates transcripts."""
     from voice.providers import get_voice_router
 
     router = get_voice_router()
     return router.stt_provider.transcribe(audio_bytes, language=language, sample_rate=sample_rate)
 
 
-# Multilingual natural spoken prompts & clarifications (pure regional phrasing, elder-friendly pace)
+# Backward-compatible primary prompt map plus warm, respectful natural variants (Task 8)
 PROMPTS: Dict[str, Dict[str, str]] = {
     "en": {
-        "med_check": "Good morning. Have you taken your {med} today?",
-        "clarify_unclear": "Sorry, I did not hear you clearly. Did you take your {med} today?",
-        "clarify_hesitation": "Take your time. Did you take your {med} after {anchor}, or should I remind you shortly?",
-        "confirmed": "Thank you. I have recorded that you took your {med}. Have a calm day.",
-        "skipped": "No problem at all. I will set a gentle reminder for your {med} and let {caregiver} know.",
-        "refill_noted": "Got it. I have asked {caregiver} to approve a refill for your {med}.",
-        "emergency": "I understand you may need urgent help. I am notifying {caregiver} right away. Please dial 108 if this is a medical emergency.",
-        "silence_retry": "Are you still there? Please let me know when ready if you took your {med}.",
-        "silence_followup": "I could not hear a response right now. I will ask {caregiver} to check in with you gently.",
-        "medical_guardrail": "I can only remind and record whether you took your scheduled {med}. Please ask your doctor or {caregiver} before changing any dose.",
+        "med_check": "Hello {salutation}, have you taken your {med} for the {slot} schedule?",
+        "clarify_unclear": "Sorry {salutation}, I did not catch that clearly. Have you taken your {med} yet?",
+        "clarify_hesitation": "Just to be sure, {salutation}, have you already taken your {med} after {anchor}, or are you unsure?",
+        "confirmed": "Thank you {salutation}. I have recorded that you took your {med}.",
+        "skipped": "Thank you for letting me know, {salutation}. I have noted that your {med} has not been taken yet, and {caregiver} can see this update.",
+        "corrected": "Thank you for clarifying, {salutation}. I have updated your record so {med} is marked as not taken yet.",
+        "which_med": "{salutation}, this check-in is for your {slot} {med}. Have you taken it today?",
+        "schedule_info": "{salutation}, your {med} is scheduled for {slot} at {time}, usually with {anchor}. Have you taken it yet?",
+        "low_conf_clarify": "Sorry {salutation}, the microphone sounded faint. Please confirm if you took your {med}, or press 1 if taken and 2 if not yet.",
+        "manual_fallback_offer": "{salutation}, I am still having trouble hearing clearly. Please tap Speak Now once more, or tap button 1 for Taken or 2 for Not Taken.",
+        "session_expired": "{salutation}, this check-in timed out to keep your schedule accurate. Please start a fresh check-in.",
+        "goodbye": "Thank you for checking in today, {salutation}. Take care.",
+        "refill_noted": "Got it {salutation}. I have asked {caregiver} to approve a refill for your {med}.",
+        "emergency": "{salutation}, it sounds like you may need urgent help. Please dial 108 if this is an emergency. I have notified {caregiver}.",
+        "silence_retry": "{salutation}, I did not hear anything yet. Please let me know whenever you are ready if you took your {med}.",
+        "silence_followup": "I could not hear a reply right now, {salutation}. I will let {caregiver} know to check in with you.",
+        "medical_guardrail": "I can only remind and record your scheduled doses, {salutation}. Please speak with your doctor, pharmacist, or {caregiver} before changing or making up a dose.",
     },
     "kn": {
-        "med_check": "ನಮಸ್ಕಾರ {salutation}, ಇವತ್ತು ನಿಮ್ಮ {med} ತಗೊಂಡ್ರಾ?",
+        "med_check": "ನಮಸ್ಕಾರ {salutation}, ಇಂದು ಬೆಳಗಿನ ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
         "clarify_unclear": "ಕ್ಷಮಿಸಿ {salutation}, ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
-        "clarify_hesitation": "ನಿಧಾನವಾಗಿ ಯೋಚಿಸಿ {salutation}. {anchor} ನಂತರ ನಿಮ್ಮ {med} ತಗೊಂಡ್ರಾ, ಅಥವಾ ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ನೆನಪಿಸಲೇ?",
-        "confirmed": "ಧನ್ಯವಾದಗಳು {salutation}. ನಿಮ್ಮ {med} ಸೇವನೆ ದಾಖಲಾಗಿದೆ. ಆರೋಗ್ಯವಾಗಿರಿ.",
-        "skipped": "ಪರವಾಗಿಲ್ಲ {salutation}. ನಿಮ್ಮ {med} ನೆನಪಿಸುವ ಸೂಚನೆ ಇಟ್ಟಿದ್ದೇನೆ ಮತ್ತು {caregiver} ಅವರಿಗೆ ತಿಳಿಸುತ್ತೇನೆ.",
-        "refill_noted": "ಸರಿ {salutation}. ನಿಮ್ಮ {med} ತರಿಸಲು {caregiver} ಅವರ ಅನುಮೋದನೆಗೆ ವಿನಂತಿ ಕಳುಹಿಸಿದ್ದೇನೆ.",
-        "emergency": "{salutation}, ನಿಮಗೆ ತುರ್ತು ಸಹಾಯ ಬೇಕೆಂದು ಕೇಳಿಸಿತು. ತಕ್ಷಣ {caregiver} ಅವರಿಗೆ ತಿಳಿಸುತ್ತಿದ್ದೇನೆ. ತುರ್ತು ಇದ್ದರೆ ದಯವಿಟ್ಟು ನೂರಾ ಎಂಟಕ್ಕೆ ಕರೆ ಮಾಡಿ.",
+        "clarify_hesitation": "ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಲು ಕೇಳುತ್ತಿದ್ದೇನೆ {salutation}, {anchor} ನಂತರ ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ ಅಥವಾ ಇನ್ನೂ ಅನುಮಾನವಿದೆಯೇ?",
+        "confirmed": "ಧನ್ಯವಾದಗಳು {salutation}. ನಿಮ್ಮ {med} ಸೇವನೆ ದಾಖಲಾಗಿದೆ.",
+        "skipped": "ಸರಿ {salutation}, ಚಿಂತೆ ಬೇಡ. ನಿಮ್ಮ {med} ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ ಮತ್ತು {caregiver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
+        "corrected": "ಸರಿಪಡಿಸಿದಕ್ಕೆ ಧನ್ಯವಾದಗಳು {salutation}. ನಿಮ್ಮ {med} ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದು ದಾಖಲೆಯನ್ನು ನವೀಕರಿಸಿದ್ದೇನೆ.",
+        "which_med": "{salutation}, ಇದು ನಿಮ್ಮ {slot} {med} ಬಗೆಗಿನ ವಿಚಾರಣೆ. ಇದನ್ನು ಇಂದು ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
+        "schedule_info": "{salutation}, ನಿಮ್ಮ {med} ಮಾತ್ರೆ {slot} ವೇಳೆ {time} ಕ್ಕೆ, ಸಾಮಾನ್ಯವಾಗಿ {anchor} ಜೊತೆ ನಿಗದಿಯಾಗಿದೆ. ಈಗ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
+        "low_conf_clarify": "ಕ್ಷಮಿಸಿ {salutation}, ಧ್ವನಿ ಸ್ವಲ್ಪ ಕ್ಷೀಣವಾಗಿತ್ತು. ದಯವಿಟ್ಟು ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ ಎಂದು ಖಚಿತಪಡಿಸಿ, ಅಥವಾ 1 ಒತ್ತಿ.",
+        "manual_fallback_offer": "{salutation}, ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಲು ತೊಂದರೆಯಾಗುತ್ತಿದೆ. ಮತ್ತೊಮ್ಮೆ ಮಾತನಾಡಿ ಅಥವಾ ತೆಗೆದುಕೊಂಡಿದ್ದರೆ 1, ಇಲ್ಲದಿದ್ದರೆ 2 ಒತ್ತಿ.",
+        "session_expired": "ಸಮಯ ಮೀರಿದ ಕಾರಣ ಈ ಚೆಕ್-ಇನ್ ಮುಗಿದಿದೆ {salutation}. ದಯವಿಟ್ಟು ಹೊಸ ಚೆಕ್-ಇನ್ ಪ್ರಾರಂಭಿಸಿ.",
+        "goodbye": "ಮಾತನಾಡಿದಕ್ಕೆ ಧನ್ಯವಾದಗಳು {salutation}. ಆರೋಗ್ಯದಿಂದಿರಿ.",
+        "refill_noted": "ಸರಿ {salutation}. ನಿಮ್ಮ {med} ತರಿಸಲು {caregiver} ಅವರ ಅನುಮೋದನೆಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ.",
+        "emergency": "{salutation}, ನಿಮಗೆ ತುರ್ತು ಸಹಾಯ ಬೇಕೆಂದು ಕೇಳಿಸಿತು. ತುರ್ತು ಇದ್ದರೆ ದಯವಿಟ್ಟು ನೂರಾ ಎಂಟಕ್ಕೆ ಕರೆ ಮಾಡಿ. {caregiver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
         "silence_retry": "{salutation}, ಕೇಳಿಸುತ್ತಿದೆಯೇ? ಸಿದ್ಧವಾದಾಗ ನಿಮ್ಮ {med} ತಗೊಂಡ್ರಾ ಎಂದು ಹೇಳಿ.",
-        "silence_followup": "ಈಗ ಉತ್ತರ ಕೇಳಿಸಲಿಲ್ಲ {salutation}. ಚಿಂತಿಸಬೇಡಿ, {caregiver} ಅವರಿಗೆ ನಿಧಾನವಾಗಿ ವಿಚಾರಿಸಲು ತಿಳಿಸುತ್ತೇನೆ.",
-        "medical_guardrail": "ನಾನು ಕೇವಲ ನಿಮ್ಮ ನಿಗದಿತ {med} ನೆನಪಿಸಲು ಮಾತ್ರ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ {salutation}. ದಯವಿಟ್ಟು ಔಷಧಿಯ ಪ್ರಮಾಣ ಬದಲಿಸುವ ಮೊದಲು ವೈದ್ಯರು ಅಥವಾ {caregiver} ಅವರನ್ನು ಕೇಳಿ.",
+        "silence_followup": "ಈಗ ಉತ್ತರ ಕೇಳಿಸಲಿಲ್ಲ {salutation}. {caregiver} ಅವರಿಗೆ ವಿಚಾರಿಸಲು ತಿಳಿಸುತ್ತೇನೆ.",
+        "medical_guardrail": "ನಾನು ಕೇವಲ ನಿಮ್ಮ ನಿಗದಿತ {med} ನೆನಪಿಸಲು ಮತ್ತು ದಾಖಲಿಸಲು ಮಾತ್ರ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ {salutation}. ಡೋಸ್ ಬದಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ವೈದ್ಯರು ಅಥವಾ {caregiver} ಅವರನ್ನು ಕೇಳಿ.",
     },
     "ta": {
-        "med_check": "வணக்கம் {salutation}, இன்று உங்கள் {med} எடுத்துக்கொண்டீர்களா?",
-        "clarify_unclear": "மன்னிக்கவும் {salutation}, தெளிவாக கேட்கவில்லை. உங்கள் {med} எடுத்துக்கொண்டீர்களா?",
-        "clarify_hesitation": "அவசரம் இல்லை {salutation}. {anchor} பிறகு உங்கள் {med} சாப்பிட்டீர்களா, அல்லது சிறிது நேரத்தில் நினைவூட்டட்டுமா?",
-        "confirmed": "நன்றி {salutation}. உங்கள் {med} பதிவு செய்யப்பட்டது. நலமுடன் இருங்கள்.",
-        "skipped": "பரவாயில்லை {salutation}. உங்கள் {med} நினைவூட்டல் அமைத்து {caregiver} அவர்களுக்கு தெரிவிக்கிறேன்.",
+        "med_check": "வணக்கம் {salutation}, இன்று உங்கள் {med} சாப்பிட்டீர்களா?",
+        "clarify_unclear": "மன்னிக்கவும் {salutation}, தெளிவாகக் கேட்கவில்லை. உங்கள் {med} எடுத்துக்கொண்டீர்களா?",
+        "clarify_hesitation": "உறுதிப்படுத்தக் கேட்கிறேன் {salutation}, {anchor} பிறகு {med} எடுத்துவிட்டீர்களா அல்லது உறுதியாகத் தெரியவில்லையா?",
+        "confirmed": "நன்றி {salutation}. உங்கள் {med} எடுத்ததாகப் பதிவு செய்யப்பட்டது.",
+        "skipped": "பரவாயில்லை {salutation}. நீங்கள் இன்னும் {med} எடுக்கவில்லை என்று பதிவு செய்து {caregiver} அவர்களுக்குத் தெரிவிக்கிறேன்.",
+        "corrected": "தெளிவுபடுத்தியதற்கு நன்றி {salutation}. உங்கள் {med} இன்னும் எடுக்கவில்லை என்று மாற்றியுள்ளேன்.",
+        "which_med": "{salutation}, இது உங்கள் {slot} {med} பற்றிய கேள்வி. இன்று இதை எடுத்துக்கொண்டீர்களா?",
+        "schedule_info": "{salutation}, உங்கள் {med} நேரம் {slot} {time}, பொதுவாக {anchor} நேரத்தில் எடுக்க வேண்டும். எடுத்துவிட்டீர்களா?",
+        "low_conf_clarify": "மன்னிக்கவும் {salutation}, குரல் தெளிவாகக் கேட்கவில்லை. உங்கள் {med} எடுத்துக்கொண்டீர்களா என மீண்டும் சொல்லுங்கள் அல்லது 1 அழுத்தவும்.",
+        "manual_fallback_offer": "{salutation}, தெளிவாகக் கேட்க சிரமமாக உள்ளது. மீண்டும் பேசவும் அல்லது எடுத்திருந்தால் 1, இல்லையெனில் 2 அழுத்தவும்.",
+        "session_expired": "நேரம் முடிந்ததால் இந்தச் சரிபார்ப்பு நிறைவடைந்தது {salutation}. தயவுசெய்து புதிய சரிபார்ப்பைத் தொடங்கவும்.",
+        "goodbye": "பேசினதற்கு நன்றி {salutation}. நலமுடன் இருங்கள்.",
         "refill_noted": "சரி {salutation}. உங்கள் {med} மீண்டும் வாங்க {caregiver} ஒப்புதலுக்கு அனுப்பியுள்ளேன்.",
-        "emergency": "{salutation}, உங்களுக்கு அவசர உதவி தேவை எனத் தெரிகிறது. உடனடியாக {caregiver} அவர்களுக்குத் தெரிவிக்கிறேன். அவசரமெனில் நூற்றி எட்டு அழைக்கவும்.",
+        "emergency": "{salutation}, உங்களுக்கு அவசர உதவி தேவைப்படலாம். அவசரமெனில் நூற்றி எட்டு அழைக்கவும். {caregiver} அவர்களுக்குத் தெரிவித்துள்ளேன்.",
         "silence_retry": "{salutation}, கேட்கிறதா? தயாராகும்போது உங்கள் {med} எடுத்துக்கொண்டீர்களா என்று சொல்லுங்கள்.",
-        "silence_followup": "இப்போது பதில் கேட்கவில்லை {salutation}. கவலை வேண்டாம், {caregiver} பிறகு மெதுவாக விசாரிப்பார்.",
-        "medical_guardrail": "நான் உங்கள் பரிந்துரைக்கப்பட்ட {med} நினைவூட்ட மட்டுமே உதவுவேன் {salutation}. அளவை மாற்றும் முன் மருத்துவர் அல்லது {caregiver} அவர்களிடம் கேளுங்கள்.",
+        "silence_followup": "இப்போது பதில் கேட்கவில்லை {salutation}. {caregiver} பிறகு மெதுவாக விசாரிப்பார்.",
+        "medical_guardrail": "பரிந்துரைக்கப்பட்ட {med} நினைவூட்ட மட்டுமே என்னால் உதவ முடியும் {salutation}. அளவை மாற்றும் முன் மருத்துவர் அல்லது {caregiver} அவர்களிடம் கேளுங்கள்.",
     },
     "te": {
         "med_check": "నమస్కారం {salutation}, ఈరోజు మీ {med} వేసుకున్నారా?",
         "clarify_unclear": "క్షమించండి {salutation}, స్పష్టంగా వినిపించలేదు. మీరు {med} వేసుకున్నారా?",
-        "clarify_hesitation": "నెమ్మదిగా చెప్పండి {salutation}. {anchor} తర్వాత మీ {med} వేసుకున్నారా, లేక కాసేపట్లో మళ్ళీ గుర్తు చేయమంటారా?",
-        "confirmed": "ధన్యవాదాలు {salutation}. మీ {med} నమోదైంది. జాగ్రత్తగా ఉండండి.",
-        "skipped": "పర్వాలేదు {salutation}. మీ {med} కోసం గుర్తు చేసి {caregiver} గారికి తెలియజేస్తాను.",
+        "clarify_hesitation": "నిర్ధారించుకోవడానికి అడుగుతున్నాను {salutation}, {anchor} తర్వాత {med} వేసుకున్నారా లేక సందేహంగా ఉందా?",
+        "confirmed": "ధన్యవాదాలు {salutation}. మీ {med} నమోదైంది.",
+        "skipped": "పర్వాలేదు {salutation}. మీరు ఇంకా {med} వేసుకోలేదని నమోదు చేసి {caregiver} గారికి తెలియజేశాను.",
+        "corrected": "చెప్పినందుకు ధన్యవాదాలు {salutation}. మీ {med} ఇంకా వేసుకోలేదని మార్చి నమోదు చేశాను.",
+        "which_med": "{salutation}, ఇది మీ {slot} {med} గురించిన ప్రశ్న. ఈరోజు దీనిని వేసుకున్నారా?",
+        "schedule_info": "{salutation}, మీ {med} సమయం {slot} {time} గంటలకు, సాధారణంగా {anchor} తర్వాత వేసుకోవాలి. వేసుకున్నారా?",
+        "low_conf_clarify": "క్షమించండి {salutation}, గొంతు స్పష్టంగా వినిపించలేదు. దయచేసి మీ {med} వేసుకున్నారా అని నిర్ధారించండి లేదా 1 నొక్కండి.",
+        "manual_fallback_offer": "{salutation}, స్పష్టంగా వినలేకపోతున్నాను. దయచేసి మళ్ళీ మాట్లాడండి లేదా వేసుకుంటే 1, లేకుంటే 2 నొక్కండి.",
+        "session_expired": "సమయం ముగియడంతో ఈ చెక్-ఇన్ ముగిసింది {salutation}. దయచేసి కొత్త చెక్-ఇన్ ప్రారంభించండి.",
+        "goodbye": "మాట్లాడినందుకు ధన్యవాదాలు {salutation}. జాగ్రత్తగా ఉండండి.",
         "refill_noted": "సరే {salutation}. మీ {med} మళ్ళీ తెప్పించడానికి {caregiver} అనుమతికి పంపాను.",
-        "emergency": "{salutation}, మీకు అత్యవర సహాయం అవసరమనిపించింది. వెంటనే {caregiver} గారికి తెలియజేస్తున్నాను. అత్యవసరమైతే దయచేసి నూట ఎనిమిది కి కాల్ చేయండి.",
+        "emergency": "{salutation}, మీకు అత్యవసర సహాయం అవసరమనిపించింది. అత్యవసరమైతే నూట ఎనిమిది కి కాల్ చేయండి. {caregiver} గారికి తెలియజేశాను.",
         "silence_retry": "{salutation}, వినిపిస్తోందా? సిద్ధమైనప్పుడు మీ {med} వేసుకున్నారా చెప్పండి.",
-        "silence_followup": "ప్రస్తుతం సమాధానం రాలేదు {salutation}. పర్వాలేదు, {caregiver} తర్వాత నెమ్మదిగా మాట్లాడతారు.",
-        "medical_guardrail": "నేను మీ సూచించిన {med} గుర్తుచేయడానికి మాత్రమే సహాయపడతాను {salutation}. దయచేసి మోతాదు మార్చే ముందు వైద్యుడిని లేదా {caregiver} గారిని అడగండి.",
+        "silence_followup": "ప్రస్తుతం సమాధానం రాలేదు {salutation}. {caregiver} తర్వాత మాట్లాడతారు.",
+        "medical_guardrail": "సూచించిన {med} గుర్తుచేయడానికి మాత్రమే నేను సహాయపడగలను {salutation}. మోతాదు మార్చే ముందు దయచేసి వైద్యుడిని లేదా {caregiver} గారిని అడగండి.",
     },
     "hi": {
         "med_check": "नमस्ते {salutation}, क्या आपने आज अपनी {med} ली है?",
-        "clarify_unclear": "माफ़ कीजिए {salutation}, आवाज़ साफ़ नहीं आई। क्या आपने आज अपनी {med} ली है?",
-        "clarify_hesitation": "आराम से सोचिए {salutation}। क्या आपने {anchor} के बाद {med} ली थी, या मैं थोड़ी देर में फिर याद दिलाऊँ?",
-        "confirmed": "धन्यवाद {salutation}। आपकी {med} दर्ज हो गई है। अपना ध्यान रखिए।",
-        "skipped": "कोई बात नहीं {salutation}। मैंने {med} का ध्यान दिलाने के लिए लिख लिया है और {caregiver} को बता दिया है।",
+        "clarify_unclear": "माफ़ कीजिए {salutation}, आवाज़ साफ़ नहीं सुनाई दी। क्या आपने अपनी {med} ली है?",
+        "clarify_hesitation": "पक्का करने के लिए पूछ रहा हूँ {salutation}, क्या आपने {anchor} के बाद {med} ली है या अभी तय नहीं है?",
+        "confirmed": "धन्यवाद {salutation}। आपकी {med} दर्ज हो गई है।",
+        "skipped": "कोई बात नहीं {salutation}। मैंने नोट कर लिया है कि आपने अभी {med} नहीं ली है, और {caregiver} को सूचित कर दिया है।",
+        "corrected": "बताने के लिए धन्यवाद {salutation}। मैंने आपका रिकॉर्ड बदलकर {med} को अभी नहीं ली गई में अपडेट कर दिया है।",
+        "which_med": "{salutation}, यह जांच आपकी {slot} की {med} के बारे में है। क्या आपने आज यह ले ली है?",
+        "schedule_info": "{salutation}, आपकी {med} का समय {slot} {time} है, आमतौर पर {anchor} के बाद। क्या आपने इसे ले लिया है?",
+        "low_conf_clarify": "माफ़ कीजिए {salutation}, आवाज़ बहुत धीमी सुनाई दी। कृपया दोबारा बताएं कि आपने {med} ली है, या 1 दबाएं।",
+        "manual_fallback_offer": "{salutation}, मुझे साफ़ सुनने में कठिनाई हो रही है। कृपया फिर से बोलें, या ली हो तो 1 और न ली हो तो 2 दबाएं।",
+        "session_expired": "समय समाप्त होने के कारण यह सत्र बंद हो गया है {salutation}। कृपया नया चेक-इन शुरू करें।",
+        "goodbye": "बात करने के लिए धन्यवाद {salutation}। अपना ध्यान रखिए।",
         "refill_noted": "ठीक है {salutation}। मैंने {med} मँगवाने के लिए {caregiver} की मंज़ूरी का अनुरोध भेजा है।",
-        "emergency": "{salutation}, मुझे लगा आपको तुरंत मदद चाहिए। मैं अभी {caregiver} को बता रहा हूँ। यदि आपातकाल है तो कृपया एक सौ आठ पर कॉल करें।",
-        "silence_retry": "{salutation}, क्या आप सुन पा रहे हैं? जब तैयार हों, कृपया बताएं कि आपने {med} ली या नहीं।",
-        "silence_followup": "अभी जवाब नहीं मिला {salutation}। कोई बात नहीं, मैं {caregiver} को बाद में बात करने के लिए कह दूँगा।",
-        "medical_guardrail": "मैं केवल आपकी निर्धारित {med} की याद दिला सकता हूँ {salutation}। किसी भी खुराक में बदलाव के लिए कृपया डॉक्टर या {caregiver} से पूछें।",
+        "emergency": "{salutation}, आपको तुरंत मदद की ज़रूरत हो सकती है। आपातकाल में कृपया एक सौ आठ पर कॉल करें। मैंने {caregiver} को बता दिया है।",
+        "silence_retry": "{salutation}, क्या आप सुन पा रहे हैं? जब तैयार हों, बताएं कि आपने {med} ली है या नहीं।",
+        "silence_followup": "अभी जवाब नहीं मिला {salutation}। मैं {caregiver} को बाद में बात करने के लिए कह दूँगा।",
+        "medical_guardrail": "मैं केवल आपकी तय {med} की याद दिला सकता हूँ {salutation}। खुराक बदलने या छूटी गोली लेने से पहले कृपया डॉक्टर या {caregiver} से सलाह लें।",
+    },
+}
+
+PROMPT_VARIANTS: Dict[str, Dict[str, List[str]]] = {
+    "en": {
+        "med_check": [
+            "Hello {salutation}, have you taken your {med} for your {slot} routine?",
+            "Good day {salutation}. Just checking in, did you take your {med} today?",
+        ],
+        "confirmed": [
+            "Thank you {salutation}. I have recorded that you took your {med}.",
+            "Noted cleanly, {salutation}. Your {med} intake has been saved.",
+        ],
+        "skipped": [
+            "Thank you for letting me know, {salutation}. I have recorded that {med} has not been taken yet.",
+            "Understood, {salutation}. Your {med} is marked as not taken yet, and tablet count was not changed.",
+        ],
+    },
+    "kn": {
+        "med_check": [
+            "ನಮಸ್ಕಾರ {salutation}, ಇಂದು ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
+            "ನಮಸ್ತೆ {salutation}, ನಿಮ್ಮ {slot} ವೇಳೆಯ {med} ಸೇವನೆ ಆಯಿತೇ?",
+        ],
+        "confirmed": [
+            "ಧನ್ಯವಾದಗಳು {salutation}. ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಿ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ.",
+            "ಸರಿ {salutation}, ನಿಮ್ಮ {med} ಸೇವನೆ ಯಶಸ್ವಿಯಾಗಿ ದಾಖಲಾಗಿದೆ.",
+        ],
+        "skipped": [
+            "ಸರಿ {salutation}, ಚಿಂತೆ ಬೇಡ. ನೀವು ಇನ್ನೂ {med} ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದು ದಾಖಲಿಸಿದ್ದೇನೆ.",
+            "ತಿಳಿಸಿದಕ್ಕೆ ಧನ್ಯವಾದಗಳು {salutation}. {med} ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದು ಗುರುತಿಸಲಾಗಿದೆ.",
+        ],
+    },
+    "ta": {
+        "med_check": [
+            "வணக்கம் {salutation}, இன்று உங்கள் {med} சாப்பிட்டீர்களா?",
+            "நலமா {salutation}, உங்கள் {slot} நேர {med} எடுத்துக்கொண்டீர்களா?",
+        ],
+        "confirmed": [
+            "நன்றி {salutation}. உங்கள் {med} எடுத்ததாகப் பதிவு செய்துவிட்டேன்.",
+            "சரி {salutation}, உங்கள் {med} பதிவு செய்யப்பட்டது.",
+        ],
+        "skipped": [
+            "பரவாயில்லை {salutation}. நீங்கள் இன்னும் {med} எடுக்கவில்லை என்று பதிவு செய்துள்ளேன்.",
+            "தெரிவித்ததற்கு நன்றி {salutation}. {med} இன்னும் எடுக்கவில்லை எனப் பதிவானது.",
+        ],
+    },
+    "te": {
+        "med_check": [
+            "నమస్కారం {salutation}, ఈరోజు మీ {med} వేసుకున్నారా?",
+            "నమస్తే {salutation}, మీ {slot} సమయం {med} తీసుకున్నారా?",
+        ],
+        "confirmed": [
+            "ధన్యవాదాలు {salutation}. మీరు {med} వేసుకున్నారని నమోదు చేశాను.",
+            "మంచిది {salutation}, మీ {med} నమోదైంది.",
+        ],
+        "skipped": [
+            "పర్వాలేదు {salutation}. మీరు ఇంకా {med} వేసుకోలేదని నమోదు చేశాను.",
+            "చెప్పినందుకు ధన్యవాదాలు {salutation}. {med} ఇంకా వేసుకోలేదని గుర్తుంచుకున్నాను.",
+        ],
+    },
+    "hi": {
+        "med_check": [
+            "नमस्ते {salutation}, क्या आपने आज अपनी {med} ली है?",
+            "प्रणाम {salutation}, आपकी {slot} की {med} हो गई है क्या?",
+        ],
+        "confirmed": [
+            "धन्यवाद {salutation}। मैंने दर्ज कर लिया है कि आपने {med} ले ली है।",
+            "ठीक है {salutation}। आपकी {med} की पुष्टि सहेज ली गई है।",
+        ],
+        "skipped": [
+            "कोई बात नहीं {salutation}। मैंने नोट कर लिया है कि आपने अभी {med} नहीं ली है।",
+            "बताने के लिए धन्यवाद {salutation}। {med} को अभी नहीं ली गई के रूप में दर्ज किया गया है।",
+        ],
     },
 }
 
@@ -561,7 +801,7 @@ LOCALIZED_SYSTEM_MESSAGES: Dict[str, Dict[str, str]] = {
     },
     "te": {
         "mic_denied": "మైక్రోఫోన్ అనుమతి నిరాకరించబడింది. దయచేసి అనుమతి ఇవ్వండి లేదా టైప్ చేయండి.",
-        "speech_unclear": "స్పష్టంగా వినిపించలేదు. దయచేసి మళ్ళీ చెప్పండి లేదా కీప్యాడ్ ఉపయోగించండి.",
+        "speech_unclear": "స్పష్టంగా వినిపించలేదు. దయచేసి మళ్ళీ చెప్పండి లేదా కీప್ಯಾడ్ ఉపయోగించండి.",
         "tts_unavailable": "ఈ భాషకు వాయిస్ సేவை ప్రస్తుతం అందుబాటులో లేదు.",
         "network_error": "వాయిస్ సేవ కనెక్షన్ నిలిచిపోయింది. దయచేసి మళ్ళీ ప్రయత్నించండి.",
     },
@@ -589,10 +829,17 @@ LOCALIZED_SLOTS: Dict[str, Dict[str, str]] = {
 
 
 class VoiceConversationEngine:
-    """Stateful voice-first conversation manager backed by SQLite."""
+    """Stateful, isolated, expiration-aware conversation manager backed by SQLite."""
 
     def __init__(self, db) -> None:
         self.db = db
+
+    @staticmethod
+    def _session_ttl_sec() -> int:
+        try:
+            return max(5, int(os.getenv("SVARAPRANA_SESSION_TTL_SEC", str(DEFAULT_SESSION_TTL_SEC))))
+        except ValueError:
+            return DEFAULT_SESSION_TTL_SEC
 
     def _localize_slot(self, lang: str, slot: str) -> str:
         lang_key = lang if lang in LOCALIZED_SLOTS else "en"
@@ -621,32 +868,32 @@ class VoiceConversationEngine:
                 "ta": "இரத்த அழுத்த மாத்திரையை",
                 "te": "రక్తపోటు మందు",
                 "hi": "ब्लड प्रेशर की दवाई",
-                "en": "blood pressure medication",
-            }.get(lang, "blood pressure medication")
+                "en": med_label or "blood pressure medication",
+            }.get(lang, med_label or "blood pressure medication")
         if any(k in low for k in ("metformin", "glimepiride", "sugar", "diabet", "insulin")):
             return {
                 "kn": "ಸಕ್ಕರೆ ಕಾಯಿಲೆಯ ಮಾತ್ರೆ",
                 "ta": "சர்க்கரை மாத்திரையை",
                 "te": "మధుమేహం మందు",
                 "hi": "शुगर की दवाई",
-                "en": "diabetes medication",
-            }.get(lang, "diabetes medication")
+                "en": med_label or "diabetes medication",
+            }.get(lang, med_label or "diabetes medication")
         if any(k in low for k in ("calcium", "vitamin", "d3", "shelcal")):
             return {
                 "kn": "ಕ್ಯಾಲ್ಸಿಯಂ ಮಾತ್ರೆ",
                 "ta": "கால்சியம் மாத்திரையை",
                 "te": "కాల్షియం మందు",
                 "hi": "कैल्शियम की दवाई",
-                "en": "calcium supplement",
-            }.get(lang, "calcium supplement")
+                "en": med_label or "calcium supplement",
+            }.get(lang, med_label or "calcium supplement")
         if any(k in low for k in ("atorvastatin", "rosuvastatin", "cholesterol")):
             return {
                 "kn": "ಕೊಲೆಸ್ಟ್ರಾಲ್ ಮಾತ್ರೆ",
                 "ta": "கொலஸ்ட்ரால் மாத்திரையை",
                 "te": "కొలెస్ట్రాల్ మందు",
                 "hi": "कोलेस्ट्रॉल की दवाई",
-                "en": "cholesterol medication",
-            }.get(lang, "cholesterol medication")
+                "en": med_label or "cholesterol medication",
+            }.get(lang, med_label or "cholesterol medication")
         return {
             "kn": "ದೈನಂದಿನ ಮಾತ್ರೆ",
             "ta": "தினசரி மாத்திரையை",
@@ -660,7 +907,6 @@ class VoiceConversationEngine:
             return LOCALIZED_CAREGIVER_DEFAULT.get(lang, "your caregiver")
         if lang == "en":
             return caregiver_name
-        # Keep pure regional script wording unless the caregiver name is already written in Indic script
         if any(lo <= ord(ch) <= hi for ch in caregiver_name for lo, hi in SCRIPT_RANGES.values()):
             return caregiver_name
         return LOCALIZED_CAREGIVER_DEFAULT.get(lang, "your caregiver")
@@ -686,6 +932,8 @@ class VoiceConversationEngine:
         caregiver: str = "",
         anchor: str = "",
         slot: str = "daily",
+        scheduled_time: str = "08:00 AM",
+        variant_idx: int = 0,
         **_: Any,
     ) -> str:
         lang_key = lang if lang in PROMPTS else "en"
@@ -694,7 +942,11 @@ class VoiceConversationEngine:
         spoken_caregiver = self._localize_caregiver(lang_key, caregiver)
         spoken_anchor = self._localize_anchor(lang_key, anchor)
         localized_slot = self._localize_slot(lang_key, slot)
-        template = PROMPTS[lang_key].get(key, PROMPTS["en"][key])
+        variants = PROMPT_VARIANTS.get(lang_key, {}).get(key)
+        if variants:
+            template = variants[variant_idx % len(variants)]
+        else:
+            template = PROMPTS[lang_key].get(key, PROMPTS["en"][key])
         return template.format(
             salutation=salutation,
             name=salutation,
@@ -702,6 +954,7 @@ class VoiceConversationEngine:
             caregiver=spoken_caregiver,
             anchor=spoken_anchor,
             slot=localized_slot,
+            time=scheduled_time or "08:00 AM",
         )
 
     def start_session(
@@ -728,16 +981,31 @@ class VoiceConversationEngine:
 
         med_label = f"{active_med['name']} {active_med['dosage']}".strip() if active_med else "daily medication"
         slot_label = active_med["slot"] if active_med else "daily"
-        prompt = self._render(lang, "med_check", patient=patient, med=med_label, slot=slot_label)
+        sched_time = active_med.get("scheduled_time", "08:00 AM") if active_med else "08:00 AM"
+        anchor = active_med.get("routine_anchor", "") if active_med else ""
+        prompt = self._render(lang, "med_check", patient=patient, med=med_label, slot=slot_label, scheduled_time=sched_time)
 
+        now_epoch = time.time()
         ctx = {
+            "patient_id": patient_id,
             "active_medication_id": active_med["id"] if active_med else None,
             "active_medication_name": med_label,
             "active_slot": slot_label,
-            "routine_anchor": active_med.get("routine_anchor", "") if active_med else "",
+            "active_scheduled_time": sched_time,
+            "routine_anchor": anchor,
             "caregiver_name": caregiver_name,
+            "pending_question": "MEDICATION_CHECK",
+            "previous_assistant_reply": prompt,
+            "previous_user_intent": None,
+            "pending_confirmation": None,
+            "clarification_attempts": 0,
             "silence_retries": 0,
             "clarify_retries": 0,
+            "expires_at_epoch": now_epoch + self._session_ttl_sec(),
+            "confirmed_adherence_state": {
+                str(m["id"]): m.get("adherence_state", "NOT_YET_CHECKED_IN") for m in meds
+            },
+            "recent_audio_hashes": [],
         }
         session = self.db.create_voice_session(patient_id, mode=mode, language=lang, context=ctx)
         self.db.update_voice_session(
@@ -770,9 +1038,12 @@ class VoiceConversationEngine:
         med_label = ctx.get("active_medication_name", "daily medication")
         slot_label = ctx.get("active_slot", "daily")
         prompt = self._render(lang, "med_check", patient=patient, med=med_label, slot=slot_label)
+        ctx["previous_assistant_reply"] = prompt
+        ctx["expires_at_epoch"] = time.time() + self._session_ttl_sec()
         updated = self.db.update_voice_session(
             session_id,
             language=lang,
+            context=ctx,
             append_turn={
                 "role": "assistant",
                 "text": prompt,
@@ -797,6 +1068,8 @@ class VoiceConversationEngine:
         acoustic_summary: Optional[Dict[str, Any]] = None,
         hesitation_assessment: Optional[Dict[str, Any]] = None,
         override_language: Optional[str] = None,
+        stt_info: Optional[Dict[str, Any]] = None,
+        audio_sha256: Optional[str] = None,
     ) -> Dict[str, Any]:
         session = self.db.get_voice_session(session_id)
         if not session:
@@ -807,16 +1080,69 @@ class VoiceConversationEngine:
         if not patient.get("consent_voice"):
             raise PermissionError("Voice consent was revoked.")
 
-        meds = self.db.list_medications(patient["id"])
         ctx = dict(session["context"])
+        # Cross-patient leakage invariant
+        if ctx.get("patient_id") and ctx["patient_id"] != patient["id"]:
+            raise PermissionError("Conversation context patient mismatch.")
+
         lang = (override_language or session["language"] or "kn").lower()
         if lang not in SUPPORTED_LANGUAGES:
             lang = "kn"
+        reply_lang = lang if lang in PROMPTS else "en"
+
+        meds = self.db.list_medications(patient["id"])
         caregiver_name = ctx.get("caregiver_name", "")
         active_med_id = ctx.get("active_medication_id")
         active_med = next((m for m in meds if m["id"] == active_med_id), meds[0] if meds else None)
         med_label = ctx.get("active_medication_name") or (f"{active_med['name']} {active_med['dosage']}".strip() if active_med else "daily medication")
-        anchor = ctx.get("routine_anchor", "")
+        slot_label = ctx.get("active_slot") or (active_med["slot"] if active_med else "daily")
+        sched_time = ctx.get("active_scheduled_time") or (active_med.get("scheduled_time", "08:00 AM") if active_med else "08:00 AM")
+        anchor = ctx.get("routine_anchor") or (active_med.get("routine_anchor", "") if active_med else "")
+
+        # 1. Conversation expiration check invalidating stale pending confirmations (Task 7 & Task 12)
+        now_epoch = time.time()
+        exp_epoch = ctx.get("expires_at_epoch")
+        if session["status"] == "EXPIRED" or (isinstance(exp_epoch, (int, float)) and now_epoch > float(exp_epoch)):
+            ctx["pending_confirmation"] = None
+            ctx["pending_question"] = "EXPIRED"
+            expired_reply = self._render(reply_lang, "session_expired", patient=patient, med=med_label)
+            updated = self.db.update_voice_session(
+                session_id,
+                current_step="EXPIRED",
+                status="EXPIRED",
+                context=ctx,
+                append_turn={"role": "assistant", "text": expired_reply, "language": reply_lang},
+            )
+            return {
+                "session": updated,
+                "session_expired": True,
+                "nlu": {"intent": "SESSION_EXPIRED", "confidence": 1.0, "detected_language": reply_lang, "needs_clarification": True},
+                "assistant_reply": expired_reply,
+                "reply_language": reply_lang,
+                "bcp47": SUPPORTED_LANGUAGES[reply_lang]["bcp47"],
+                "adherence_logged": [],
+                "escalation": None,
+                "refill_request": None,
+            }
+
+        # 2. Replayed audio hash guard preventing accidental duplicate stock deduction (Task 12)
+        recent_hashes: List[str] = list(ctx.get("recent_audio_hashes", []))
+        if audio_sha256 and audio_sha256 in recent_hashes and session["current_step"] in ("COMPLETED", "MEDICATION_CHECK"):
+            prev_reply = ctx.get("previous_assistant_reply") or self._render(reply_lang, "confirmed", patient=patient, med=med_label)
+            return {
+                "session": session,
+                "replay_prevented": True,
+                "nlu": {"intent": "AUDIO_REPLAY_IGNORED", "confidence": 1.0, "detected_language": reply_lang, "needs_clarification": False},
+                "assistant_reply": prev_reply,
+                "reply_language": reply_lang,
+                "bcp47": SUPPORTED_LANGUAGES[reply_lang]["bcp47"],
+                "adherence_logged": [],
+                "escalation": None,
+                "refill_request": None,
+            }
+        if audio_sha256:
+            recent_hashes.append(audio_sha256)
+            ctx["recent_audio_hashes"] = recent_hashes[-8:]
 
         nlu = classify_multilingual_intent(
             transcript=transcript,
@@ -825,11 +1151,21 @@ class VoiceConversationEngine:
             dtmf_digit=dtmf_digit,
             active_medication=active_med,
         )
-        # Keep spoken reply anchored cleanly to the selected elder language unless user explicitly changed it
-        reply_lang = lang if lang in PROMPTS else "en"
         intent = nlu["intent"]
         hesitant_acoustic = bool(hesitation_assessment and hesitation_assessment.get("needs_clarification"))
         latency_sec = round(response_latency_ms / 1000.0, 2) if response_latency_ms is not None else None
+        turn_idx = len(session.get("turns", []))
+
+        # 3. ASR confidence + phonetic cross-script safety gate (Task 11)
+        stt_low_confidence = False
+        if stt_info and stt_info.get("transcribed") and not dtmf_digit:
+            asr_conf = float(stt_info.get("confidence", 1.0) or 0.0)
+            nlu["asr_confidence"] = round(asr_conf, 3)
+            if intent == "CONFIRM_TAKEN":
+                if asr_conf < 0.45 or (nlu.get("cross_script_phonetic") and asr_conf < 0.58):
+                    stt_low_confidence = True
+                    nlu["needs_clarification"] = True
+                    nlu["confidence_gated"] = True
 
         user_turn = {
             "role": "user",
@@ -846,11 +1182,13 @@ class VoiceConversationEngine:
         logged_records: List[Dict[str, Any]] = []
         escalation_record: Optional[Dict[str, Any]] = None
         refill_record: Optional[Dict[str, Any]] = None
+        state_map = dict(ctx.get("confirmed_adherence_state") or {})
 
         if intent == "EMERGENCY_SOS":
             assistant_reply = self._render(reply_lang, "emergency", patient=patient, caregiver=caregiver_name)
             next_step = "EMERGENCY_ESCALATED"
             next_status = "ESCALATED"
+            ctx["pending_confirmation"] = None
             escalation_record = self.db.record_escalation(
                 patient_id=patient["id"],
                 tier=3,
@@ -863,6 +1201,71 @@ class VoiceConversationEngine:
                 caregiver_notified=True,
                 notes="Immediate caregiver escalation initiated from voice session.",
             )
+
+        elif intent == "MEDICAL_ADVICE_REQUESTED":
+            assistant_reply = self._render(reply_lang, "medical_guardrail", patient=patient, med=med_label, caregiver=caregiver_name)
+            next_step = "SAFETY_GUARDRAIL"
+            ctx["pending_question"] = "MEDICAL_GUARDRAIL"
+
+        elif intent == "CHANGE_LANGUAGE":
+            new_lang = nlu.get("target_language") or reply_lang
+            if new_lang in SUPPORTED_LANGUAGES:
+                reply_lang = new_lang
+                self.db.update_patient_languages(patient["id"], elder_language=new_lang)
+            assistant_reply = self._render(reply_lang, "med_check", patient=patient, med=med_label, slot=slot_label, variant_idx=turn_idx)
+            ctx["pending_question"] = "MEDICATION_CHECK"
+            next_step = "MEDICATION_CHECK"
+
+        elif intent == "ASK_WHICH_MEDICATION":
+            assistant_reply = self._render(reply_lang, "which_med", patient=patient, med=med_label, slot=slot_label, scheduled_time=sched_time)
+            ctx["pending_question"] = "MEDICATION_CHECK"
+            next_step = "MEDICATION_CHECK"
+
+        elif intent == "ASK_SCHEDULE_TIME":
+            assistant_reply = self._render(reply_lang, "schedule_info", patient=patient, med=med_label, slot=slot_label, scheduled_time=sched_time, anchor=anchor)
+            ctx["pending_question"] = "MEDICATION_CHECK"
+            next_step = "MEDICATION_CHECK"
+
+        elif intent == "USER_END_CONVERSATION":
+            ctx["pending_confirmation"] = None
+            ctx["pending_question"] = "ENDED"
+            assistant_reply = self._render(reply_lang, "goodbye", patient=patient)
+            next_step = "COMPLETED"
+            next_status = "ENDED"
+
+        elif intent == "CORRECT_PREVIOUS":
+            targets = nlu["matched_medications"] or ([active_med] if active_med else [])
+            if nlu.get("correction_direction") == "TO_NOT_TAKEN":
+                for m in targets:
+                    m_name = f"{m['name']} {m['dosage']}".strip()
+                    rec = self.db.record_adherence(
+                        patient_id=patient["id"],
+                        medication_id=m["id"],
+                        slot_name=m["slot"],
+                        medication_name=m_name,
+                        status="SKIPPED_OR_PENDING",
+                        confirmation_method=session["mode"],
+                        transcript=transcript or "",
+                        detected_language=nlu["detected_language"],
+                        intent="CORRECT_PREVIOUS",
+                        latency_sec=latency_sec,
+                        hesitation_flagged=False,
+                        acoustic_metrics=acoustic_summary,
+                        allow_daily_update=True,
+                    )
+                    logged_records.append(rec)
+                    state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
+                ctx["pending_confirmation"] = None
+                assistant_reply = self._render(reply_lang, "corrected", patient=patient, med=med_label, caregiver=caregiver_name)
+                next_step = "REMINDER_SCHEDULED"
+            else:
+                assistant_reply = self._render(reply_lang, "clarify_hesitation", patient=patient, med=med_label, anchor=anchor)
+                ctx["pending_confirmation"] = {
+                    "medication_id": active_med["id"] if active_med else None,
+                    "medication_name": med_label,
+                    "slot": slot_label,
+                }
+                next_step = "PENDING_CONFIRMATION"
 
         elif intent == "SILENCE_OR_EMPTY":
             retries = int(ctx.get("silence_retries", 0))
@@ -891,33 +1294,53 @@ class VoiceConversationEngine:
                             acoustic_metrics=acoustic_summary,
                         )
                     )
+                    state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
 
-        elif intent == "MEDICAL_ADVICE_REQUESTED":
-            assistant_reply = self._render(reply_lang, "medical_guardrail", patient=patient, med=med_label, caregiver=caregiver_name)
-            next_step = "SAFETY_GUARDRAIL"
-
-        elif intent in ("UNCLEAR", "REPEAT_OR_CLARIFY"):
+        elif intent == "REPEAT_OR_CLARIFY":
             retries = int(ctx.get("clarify_retries", 0))
-            if retries < 2:
-                ctx["clarify_retries"] = retries + 1
+            ctx["clarify_retries"] = retries + 1
+            if retries >= 2:
+                assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
+                next_step = "MANUAL_FALLBACK_OFFERED"
+            else:
+                prev_q = ctx.get("previous_assistant_reply")
+                assistant_reply = prev_q or self._render(reply_lang, "med_check", patient=patient, med=med_label, slot=slot_label)
+                next_step = "CLARIFICATION"
+
+        elif stt_low_confidence or intent == "UNCLEAR":
+            attempts = int(ctx.get("clarification_attempts", 0)) + 1
+            ctx["clarification_attempts"] = attempts
+            if attempts >= 2:
+                assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
+                next_step = "MANUAL_FALLBACK_OFFERED"
+            elif stt_low_confidence:
+                assistant_reply = self._render(reply_lang, "low_conf_clarify", patient=patient, med=med_label)
+                ctx["pending_confirmation"] = {
+                    "medication_id": active_med["id"] if active_med else None,
+                    "medication_name": med_label,
+                    "slot": slot_label,
+                }
+                next_step = "PENDING_CONFIRMATION"
+            else:
                 assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
                 next_step = "CLARIFICATION"
-            else:
-                assistant_reply = self._render(reply_lang, "silence_followup", patient=patient, caregiver=caregiver_name)
-                next_step = "CAREGIVER_FOLLOWUP"
-                next_status = "ENDED"
 
-        elif intent == "UNCERTAIN_RESPONSE" or (intent == "CONFIRM_TAKEN" and hesitant_acoustic and session["current_step"] != "GENTLE_CLARIFICATION"):
+        elif intent == "UNCERTAIN_RESPONSE" or (intent == "CONFIRM_TAKEN" and hesitant_acoustic and session["current_step"] not in ("GENTLE_CLARIFICATION", "PENDING_CONFIRMATION")):
             assistant_reply = self._render(reply_lang, "clarify_hesitation", patient=patient, med=med_label, anchor=anchor)
-            next_step = "GENTLE_CLARIFICATION"
+            next_step = "PENDING_CONFIRMATION"
+            ctx["pending_question"] = "CONFIRM_AMBIGUOUS_INTAKE"
             if active_med:
+                ctx["pending_confirmation"] = {
+                    "medication_id": active_med["id"],
+                    "medication_name": med_label,
+                    "slot": active_med["slot"],
+                }
                 logged_records.append(
                     self.db.record_adherence(
                         patient_id=patient["id"],
                         medication_id=active_med["id"],
                         slot_name=active_med["slot"],
                         medication_name=med_label,
-                        # Safety invariant: ambiguous or hesitant speech never marks dose taken.
                         status="UNCERTAIN_NEEDS_FOLLOWUP",
                         confirmation_method=session["mode"],
                         transcript=transcript or "",
@@ -928,18 +1351,20 @@ class VoiceConversationEngine:
                         acoustic_metrics=acoustic_summary,
                     )
                 )
+                state_map[str(active_med["id"])] = "UNCERTAIN"
 
         elif intent == "CONFIRM_TAKEN":
             targets = nlu["matched_medications"] or ([active_med] if active_med else [])
             for m in targets:
                 m_name = f"{m['name']} {m['dosage']}".strip()
+                status_val = "TAKEN_NEEDS_FOLLOWUP" if (hesitant_acoustic and session["current_step"] not in ("GENTLE_CLARIFICATION", "PENDING_CONFIRMATION")) else "TAKEN_CONFIRMED"
                 logged_records.append(
                     self.db.record_adherence(
                         patient_id=patient["id"],
                         medication_id=m["id"],
                         slot_name=m["slot"],
                         medication_name=m_name,
-                        status="TAKEN_NEEDS_FOLLOWUP" if hesitant_acoustic else "TAKEN_CONFIRMED",
+                        status=status_val,
                         confirmation_method="dtmf" if dtmf_digit else session["mode"],
                         transcript=transcript or f"DTMF {dtmf_digit}",
                         detected_language=nlu["detected_language"],
@@ -949,6 +1374,8 @@ class VoiceConversationEngine:
                         acoustic_metrics=acoustic_summary,
                     )
                 )
+                state_map[str(m["id"])] = "CONFIRMED_TAKEN" if status_val == "TAKEN_CONFIRMED" else "PENDING_CONFIRMATION"
+            ctx["pending_confirmation"] = None
             refreshed_meds = self.db.list_medications(patient["id"])
             remaining = [m for m in refreshed_meds if not m.get("taken_today")]
             if remaining and not dtmf_digit and len(targets) == 1:
@@ -957,13 +1384,15 @@ class VoiceConversationEngine:
                 ctx["active_medication_id"] = nxt["id"]
                 ctx["active_medication_name"] = nxt_label
                 ctx["active_slot"] = nxt["slot"]
+                ctx["active_scheduled_time"] = nxt.get("scheduled_time", "08:00 AM")
                 ctx["routine_anchor"] = nxt.get("routine_anchor", "")
-                confirm_part = self._render(reply_lang, "confirmed", patient=patient, med=med_label)
-                next_q = self._render(reply_lang, "med_check", patient=patient, med=nxt_label, slot=nxt["slot"])
+                ctx["pending_question"] = "MEDICATION_CHECK"
+                confirm_part = self._render(reply_lang, "confirmed", patient=patient, med=med_label, variant_idx=turn_idx)
+                next_q = self._render(reply_lang, "med_check", patient=patient, med=nxt_label, slot=nxt["slot"], variant_idx=turn_idx + 1)
                 assistant_reply = f"{confirm_part} {next_q}"
                 next_step = "MEDICATION_CHECK"
             else:
-                assistant_reply = self._render(reply_lang, "confirmed", patient=patient, med=med_label)
+                assistant_reply = self._render(reply_lang, "confirmed", patient=patient, med=med_label, variant_idx=turn_idx)
                 next_step = "COMPLETED"
                 next_status = "COMPLETED"
 
@@ -986,6 +1415,7 @@ class VoiceConversationEngine:
                         acoustic_metrics=acoustic_summary,
                     )
                 )
+                state_map[str(m["id"])] = "CONFIRMED_TAKEN"
             skipped_names = []
             for m in nlu.get("skipped_medications", []):
                 m_name = f"{m['name']} {m['dosage']}".strip()
@@ -1006,8 +1436,10 @@ class VoiceConversationEngine:
                         acoustic_metrics=acoustic_summary,
                     )
                 )
+                state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
+            ctx["pending_confirmation"] = None
             skipped_str = ", ".join(skipped_names) or med_label
-            assistant_reply = self._render(reply_lang, "skipped", patient=patient, med=skipped_str, caregiver=caregiver_name)
+            assistant_reply = self._render(reply_lang, "skipped", patient=patient, med=skipped_str, caregiver=caregiver_name, variant_idx=turn_idx)
             next_step = "REMINDER_SCHEDULED"
             next_status = "COMPLETED"
 
@@ -1029,8 +1461,11 @@ class VoiceConversationEngine:
                         latency_sec=latency_sec,
                         hesitation_flagged=False,
                         acoustic_metrics=acoustic_summary,
+                        allow_daily_update=True,
                     )
                 )
+                state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
+            ctx["pending_confirmation"] = None
             self.db.create_reminder(
                 {
                     "patient_id": patient["id"],
@@ -1040,7 +1475,7 @@ class VoiceConversationEngine:
                     "channel": session["mode"],
                 }
             )
-            assistant_reply = self._render(reply_lang, "skipped", patient=patient, med=med_label, caregiver=caregiver_name)
+            assistant_reply = self._render(reply_lang, "skipped", patient=patient, med=med_label, caregiver=caregiver_name, variant_idx=turn_idx)
             next_step = "REMINDER_SCHEDULED"
             next_status = "COMPLETED"
 
@@ -1071,6 +1506,11 @@ class VoiceConversationEngine:
             assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
             next_step = "CLARIFICATION"
 
+        ctx["previous_assistant_reply"] = assistant_reply
+        ctx["previous_user_intent"] = intent
+        ctx["confirmed_adherence_state"] = state_map
+        ctx["expires_at_epoch"] = time.time() + self._session_ttl_sec()
+
         self.db.update_voice_session(session_id, current_step=next_step, context=ctx, append_turn=user_turn, language=reply_lang)
         updated = self.db.update_voice_session(
             session_id,
@@ -1082,6 +1522,7 @@ class VoiceConversationEngine:
         )
         return {
             "session": updated,
+            "session_expired": False,
             "nlu": nlu,
             "assistant_reply": assistant_reply,
             "reply_language": reply_lang,

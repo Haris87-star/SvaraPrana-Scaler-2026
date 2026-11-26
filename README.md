@@ -3,38 +3,37 @@
 **Multilingual Voice-First Medication Adherence & Caregiver Coordination Assistant**  
 Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by **Harish Hari**.
 
-> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phase 1 & Phase 2)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), explicit confirmation safety invariants, and zero paid API expenditure.
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phases 1–3)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & enhanced conversational speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), context-aware multi-turn safety state machines, and zero paid API expenditure.
 
 ---
 
-## Language Scope (Five Languages Only)
+## Language Scope & Voice Configuration (Five Languages Only)
 
-- **Kannada (`kn` / `kn-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `KAN_F sid=8`)
-- **Tamil (`ta` / `ta-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `TAM_F sid=18`)
-- **Telugu (`te` / `te-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `AI4Bharat VITS Rasa 13` ONNX (`CC-BY-4.0`, `TEL_F sid=19`)
-- **Hindi (`hi` / `hi-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `Kokoro-82M` Quantized ONNX (`Apache-2.0`, `hf_alpha`) with zero-GPL Devanagari-to-IPA frontend
-- **English (`en` / `en-IN`)** — STT: `Systran/faster-whisper-small` (`MIT`) · TTS: `Kokoro-82M` Quantized ONNX (`Apache-2.0`, `af_heart`) with `misaki==0.7.4` JSON lexicons (`Apache-2.0`)
+| Language | Code | Offline STT (`MIT`) | Offline TTS Engine & Speaker | Weight License |
+| --- | --- | --- | --- | --- |
+| **Kannada** | `kn` (`kn-IN`) | `Systran/faster-whisper-small` (CPU `INT8`) | `AI4Bharat VITS Rasa 13` · `KAN_F (sid=8, CONV)` | `CC-BY-4.0` |
+| **Tamil** | `ta` (`ta-IN`) | `Systran/faster-whisper-small` (CPU `INT8`) | `AI4Bharat VITS Rasa 13` · `TAM_F (sid=18, CONV)` | `CC-BY-4.0` |
+| **Telugu** | `te` (`te-IN`) | `Systran/faster-whisper-small` (CPU `INT8`) | `AI4Bharat VITS Rasa 13` · `TEL_F (sid=19, CONV)` | `CC-BY-4.0` |
+| **Hindi** | `hi` (`hi-IN`) | `Systran/faster-whisper-small` (CPU `INT8`) | `Kokoro-82M` Quantized · `hf_beta` | `Apache-2.0` |
+| **English** | `en` (`en-IN`) | `Systran/faster-whisper-small` (CPU `INT8`) | `Kokoro-82M` Quantized · `af_bella` | `Apache-2.0` |
 
 ---
 
-## Round 2 Phase 2 Voice Architecture
+## Round 2 Phase 3 Enhancements (Human-Like Prosody & Stateful Conversation Intelligence)
 
-- **Zero Paid APIs & Secret-Free Startup**: Main UI (`/`), health check (`/api/system/health`), and SQLite dashboard load immediately without API keys or automatic model downloads. Paid Sarvam AI remains disabled (`SVARAPRANA_SARVAM_ENABLED=false`) and unofficial `edge-tts` is excluded.
-- **Explicit Model Cache Setup (`scripts/setup_models.py`)**: Models download explicitly into gitignored `./model_cache/` (`SVARAPRANA_MODEL_CACHE_DIR`):
-  ```bash
-  python scripts/setup_models.py
-  ```
-  Verify cache without network access:
-  ```bash
-  python scripts/setup_models.py --verify-only
-  ```
-- **Lazily Loaded Offline Voice Engines (`voice/local_stt.py`, `voice/offline_tts.py`, `voice/text_frontend.py`)**:
-  - **Multi-Format Audio Decode (`dsp/acoustic_features.py`)**: Decodes browser `MediaRecorder` WebM/Opus, Ogg/Opus, MP3/M4A, WAV, and raw PCM16 via bundled PyAV (`av`, BSD-3-Clause) with strict 30-second / 10 MB caps and RAM zeroing (`zero_audio_buffer`).
-  - **Honest Whisper STT (`voice/local_stt.py`)**: CPU `INT8` by default (optional CUDA via `SVARAPRANA_STT_DEVICE=cuda`), Silero VAD silence rejection (`SILENCE_DETECTED`), calibrated confidence from segment log-probabilities, never fabricating transcripts.
-  - **Offline Multilingual TTS (`voice/offline_tts.py`)**: Elderly-paced 24 kHz synthesis encoded as `MP3` (`libmp3lame` via PyAV) or `WAV`, bounded concurrency (`Semaphore(1)`), non-personalized RAM cache only (`is_personalized=True` never cached), and matching-locale OS fallback only (`silent_english_fallback=False`) if models are uncached (`503 OFFLINE_TTS_MODEL_NOT_CACHED`).
-- **Safety & Privacy Invariants (`storage/db.py`, `voice/intent_nlu.py`)**:
-  - `taken_today=True` and stock deduction execute **only** upon explicit confirmation (`TAKEN_CONFIRMED`); silence, hesitations, refusals, and non-diagnostic dosage questions (`MEDICAL_ADVICE_REQUESTED`) never mark medication taken.
-  - Peak memory measured locally with all three models warm: **~881 MB active / ~1192 MB peak** on Windows host (`1.37 GiB` inside Linux Docker cgroup, configured with `mem_limit: 2048m` inside 4 GB WSL2 headroom).
+### 1. Speech Quality, Text Normalization & Postprocessing (`voice/text_frontend.py`, `voice/offline_tts.py`)
+- **Conversational Styles & Warm Speakers**: Switched Dravidian VITS synthesis from `ALEXA (id=0)` to conversational **`CONV (id=4)`**, Hindi to **`hf_beta`**, and English to **`af_bella`** (`A-`), avoiding choppy sentence-by-sentence digital splices via natural comma breath phrasing (`split_tts_sentences`, soft cosine crossfades).
+- **Language-Specific Normalization**: Expands Indian/English dosages (`500 mg`, `2.5 mg`), regional clock times (`08:00 AM`), abbreviations (`BP`, `Dr.`, `tab`), native compound numerals (`0..999` across Kannada, Tamil, Telugu, Hindi, English), and localized phonetic spellings of common medicines without silent English substitution.
+- **Stress-Aware Zero-GPL Phonetics**: Enhanced Hindi Devanagari-to-IPA conversion with final `र्C` schwa-deletion fixes (`दर्ज -> ˈdəɾʤ`), weight-sensitive primary stress (`ˈ`), and spoken English `a.m.`/`p.m.` distinctions using `misaki==0.7.4` Apache-2.0 lexicons cleanly (zero `GPL-3.0` `phonemizer`/`espeakng-loader`).
+- **Studio Loudness & Clipping Pipeline (`postprocess_waveform`, `1.4–4.5 ms`)**:
+  - Gentle `75 Hz` high-pass filter, outer silence trim (`~1050 ms -> ~95 ms` on Kokoro), speech-gated active RMS normalization bringing all 5 languages into `-20.94 to -19.68 dBFS` (down from `-25.92..-15.63 dBFS`), soft-knee peak limiting above `0.78` (`0` clipped samples), and single-waveform dual WAV/MP3 export eliminating WAV-vs-MP3 duration drift (`max delta 1.034s -> 0.000s`).
+  - Before/after manual listening QA samples saved in gitignored `scratch/phase3_voice_qa/before/` and `scratch/phase3_voice_qa/after/`.
+
+### 2. Stateful Contextual Conversation Engine & Healthcare Safety (`voice/intent_nlu.py`, `storage/db.py`, `server.py`)
+- **Session State Isolation & Expiration**: Tracks `patient_id`, `language`, `active_medication`, `pending_question`, `pending_confirmation`, `clarification_attempts`, `expires_at_epoch`, `confirmed_adherence_state`, and `recent_audio_hashes` per SQLite session, preventing cross-patient leaks, duplicate replay deductions, and stale post-expiry confirmations.
+- **Multi-Turn & Respectful Native Variants**: Handles intake confirmation, refusal, uncertainty (`"I think I took it"`, `"ನನಗೆ ನೆನಪಿಲ್ಲ"`, `"நினைவில்லை"`, `"గుర్తులేదు"`, `"शायद मैंने ली होगी"`), medication identity/time questions (`"Which tablet?"`, `"What time?"`), mid-session corrections (atomically restoring stock on `"I made a mistake"`), language switching, repeat requests, and manual keypad fallback (`1` / `2` / `0` / `9`).
+- **Confidence & Medical Boundaries**: Low-confidence or cross-script phonetic STT turns require explicit confirmation (`PENDING_CONFIRMATION`) rather than deducting tablets automatically. Dosage changes, missed-dose doubling, and diagnostic questions trigger `MEDICAL_ADVICE_REQUESTED` referrals cleanly without diagnosing.
+- **Caregiver Dashboard Integration (`index.html`, `public/index.html`)**: Explicitly distinguishes `Confirmed taken`, `Reported not taken`, `Uncertain`, `Pending confirmation`, and `Not yet checked in` with recorded timestamps, live medication context banner, and mic lockout while assistant audio plays.
 
 ---
 
@@ -43,17 +42,16 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
 ### Option 1: One-Command Docker Compose (CPU-Only, Secret-Free, Port `8010`)
 
 ```bash
-# 1. Optional one-time host model setup for full offline voice (stored in ./model_cache):
+# 1. One-time model setup (~672 MB stored in gitignored ./model_cache):
 python scripts/setup_models.py
 
-# 2. Build & start container:
+# 2. Build & start container (2048 MB memory limit inside 4 GB WSL headroom):
 docker compose up --build -d
 ```
 
-- **Application URL**: `http://127.0.0.1:8010`
-- **Health Endpoint**: `http://127.0.0.1:8010/api/system/health`
-- **API Docs**: `http://127.0.0.1:8010/docs`
-- Override host port if needed via `SVARAPRANA_PORT=8020 docker compose up --build -d`.
+- **Web Portal**: `http://127.0.0.1:8010`
+- **Health Check**: `http://127.0.0.1:8010/api/system/health`
+- **Manual Voice QA Listening**: Compare matching files in `scratch/phase3_voice_qa/before/<lang>_<scenario>.wav` and `scratch/phase3_voice_qa/after/<lang>_<scenario>.wav`, then test live microphone recording via `Start Check-In` -> wait for prompt playback -> `Speak / Retry Mic` -> `Finish & Send`.
 
 ### Option 2: Local Python Backend
 
@@ -63,8 +61,6 @@ python scripts/setup_models.py
 python build_index.py
 python server.py
 ```
-
-Open `http://127.0.0.1:8010`.
 
 ### Automated Tests & Syntax Checks
 
@@ -78,7 +74,8 @@ docker compose config -q
 
 ---
 
-## Third-Party Notices & Known Limitations
+## Known Limitations & Third-Party Notices
 
-- **Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for dependency licenses and mandatory `CC-BY-4.0` (`AI4Bharat VITS Rasa 13`, Ashwin Sankar et al. 2024), `Apache-2.0` (`Kokoro-82M`), and `MIT` (`Faster-Whisper`) attributions.
-- **ASR Script Behavior**: `faster-whisper-small` may transcribe Kannada or Telugu speech phonetically in Devanagari script; `voice/intent_nlu.py` explicitly covers native script, Romanized, and phonetic Devanagari variants, though live human listening QA is recommended for accent tuning before production rollout.
+- **Voice Naturalness Scope**: Although speaker selection, stress marking, loudness uniformity, and breath phrasing substantially reduce mechanical clipping and pauses, neural light ONNX weights (`vits_rasa_13`, quantized `Kokoro-82M`) remain distinguishable from human studio recordings in formal multi-sentence prosody; final subjective approval relies on human listening review.
+- **Cross-Script ASR Variability**: `faster-whisper-small` may transcribe Kannada or Telugu speech in phonetic Devanagari or Latin script; SvaraPrana protects stock integrity with explicit confirmation gating for low-confidence or phonetic-only matches.
+- **Third-Party Notices**: See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for all runtime licenses and mandatory `CC-BY-4.0` (`AI4Bharat VITS Rasa 13`, Ashwin Sankar et al. 2024), `Apache-2.0` (`Kokoro-82M`), and `MIT` (`Faster-Whisper`) attributions.

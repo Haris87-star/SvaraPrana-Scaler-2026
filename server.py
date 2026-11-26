@@ -575,6 +575,20 @@ def get_patient_overview(patient_id: str):
     if not patient:
         raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found")
     meds = db.list_medications(patient_id)
+    active_sessions = db.list_active_voice_sessions(patient_id)
+    pending_conf_med_ids = set()
+    now_epoch = time.time()
+    for sess in active_sessions:
+        sctx = sess.get("context") or {}
+        exp = sctx.get("expires_at_epoch")
+        if exp is None or now_epoch <= float(exp):
+            pc = sctx.get("pending_confirmation")
+            if isinstance(pc, dict) and pc.get("medication_id") is not None:
+                pending_conf_med_ids.add(pc["medication_id"])
+    for m in meds:
+        if m.get("adherence_state") == "NOT_YET_CHECKED_IN" and m["id"] in pending_conf_med_ids:
+            m["adherence_state"] = "PENDING_CONFIRMATION"
+
     logs = db.list_adherence_logs(patient_id, limit=25)
     reminders = db.list_reminders(patient_id)
     refills = db.list_refill_requests(patient_id)
@@ -952,25 +966,29 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     acoustic_summary: Optional[Dict[str, Any]] = None
     hesitation_assessment: Optional[Dict[str, Any]] = None
     stt_info: Optional[Dict[str, Any]] = None
+    audio_sha256: Optional[str] = None
 
     if req.audio_samples is not None or req.audio_base64 is not None:
         try:
+            import hashlib as _hashlib
+
             audio, fs = decode_audio_payload(
                 audio_samples=req.audio_samples,
                 audio_base64=req.audio_base64,
                 sample_rate=req.sample_rate,
             )
-            if not transcript:
-                raw_bytes = b""
-                if req.audio_base64:
-                    import base64 as _b64
-                    b64_clean = req.audio_base64.strip()
-                    if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
-                        b64_clean = b64_clean.split(";base64,", 1)[1]
-                    raw_bytes = _b64.b64decode(b64_clean)
-                elif len(audio) > 0:
-                    raw_bytes = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-                if raw_bytes:
+            raw_bytes = b""
+            if req.audio_base64:
+                import base64 as _b64
+                b64_clean = req.audio_base64.strip()
+                if b64_clean.startswith("data:") and ";base64," in b64_clean[:96]:
+                    b64_clean = b64_clean.split(";base64,", 1)[1]
+                raw_bytes = _b64.b64decode(b64_clean)
+            elif len(audio) > 0:
+                raw_bytes = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            if raw_bytes:
+                audio_sha256 = _hashlib.sha256(raw_bytes).hexdigest()
+                if not transcript:
                     stt_info = transcribe_audio_if_configured(raw_bytes, language=effective_lang, sample_rate=fs)
                     if stt_info.get("transcribed") and stt_info.get("transcript"):
                         transcript = stt_info["transcript"]
@@ -1001,6 +1019,8 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
             acoustic_summary=acoustic_summary,
             hesitation_assessment=hesitation_assessment,
             override_language=effective_lang,
+            stt_info=stt_info,
+            audio_sha256=audio_sha256,
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
