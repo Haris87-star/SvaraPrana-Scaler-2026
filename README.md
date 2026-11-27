@@ -3,7 +3,17 @@
 **Quiet Luxury Multilingual Voice-First Medication Adherence & Caregiver Coordination Companion**  
 Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by **Harish Hari**.
 
-> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phases 1–5)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & enhanced conversational speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), context-aware multi-turn safety state machines, Quiet Luxury accessible web/Flutter interfaces, and zero paid API expenditure. Competition eligibility clarifications regarding pre-existing code reuse remain tracked honestly in submissions.
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phases 1–6.1)** into a standalone CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & conversational speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), context-aware multi-turn safety state machines, Quiet Luxury accessible web/Flutter interfaces, and zero paid API expenditure. Competition eligibility clarifications regarding pre-existing code reuse remain tracked honestly in submissions.
+
+---
+
+## Standalone Runtime Architecture vs. Development Tooling
+
+- **100% Standalone Runtime Voice Pipeline**: SvaraPrana runs completely standalone **without Wispr Flow, external dictation software, browser cloud speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`), or third-party microphone helpers**:
+  - **Capture**: Browser WebRTC `navigator.mediaDevices.getUserMedia` + `MediaRecorder` (`audio/webm;codecs=opus`) uploads captured microphone audio directly to `POST /api/voice/session/{session_id}/turn`.
+  - **Transcription & NLU**: FastAPI decodes compressed audio in-memory via PyAV, checks acoustic signal quality (`dsp/acoustic_features.py`), and transcribes offline using local multilingual `Systran/faster-whisper-small` (`CPU INT8`, `task="transcribe"`, `beam_size=5`, no paid APIs) followed by deterministic 5-language clinical safety NLU (`voice/intent_nlu.py`).
+  - **Audible Response**: `POST /api/tts/synthesize` generates offline `AI4Bharat VITS Rasa 13` (`kn`, `ta`, `te`) and quantized `Kokoro-82M` (`hi`, `en`) audio and plays it directly through browser `HTMLAudioElement`.
+- **Wispr Flow Documentation (Development Only)**: References to **Scaler × Wispr Flow Hackathon 2026** reflect the competition name. Any use of Wispr Flow or developer productivity tools during software development is strictly separate from SvaraPrana's runtime code; standalone runtime acceptance testing is performed with Wispr Flow completely closed.
 
 ---
 

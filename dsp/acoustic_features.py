@@ -807,6 +807,21 @@ def assess_audio_quality(
 
     vad_info = run_adaptive_silero_vad(audio_16k, rms_energy=rms, est_noise_floor=pct15_noise)
 
+    # Rescue quiet standalone laptop microphones before rejecting as silence/too-short:
+    # if raw audio has plausible speech duration & energy above electronic floor, inspect Silero VAD on boosted preview
+    # while keeping raw speech_rms_est intact so LOW_VOLUME is still flagged honestly.
+    if duration_sec >= 0.35 and rms >= 0.0015 and vad_info["voiced_duration_sec"] < 0.16:
+        preview_gain = min(6.0, 0.06 / max(rms, 1e-5))
+        if preview_gain > 1.2:
+            preview_sig = np.clip(audio_16k * np.float32(preview_gain), -0.95, 0.95).astype(np.float32)
+            preview_vad = run_adaptive_silero_vad(
+                preview_sig,
+                rms_energy=min(0.08, rms * preview_gain),
+                est_noise_floor=pct15_noise * preview_gain,
+            )
+            if preview_vad["voiced_duration_sec"] > vad_info["voiced_duration_sec"]:
+                vad_info = preview_vad
+
     # Prefer non-speech Silero regions for background noise estimate when non-speech frames exist (>= 150ms)
     speech_sample_mask = np.zeros(len(audio_16k), dtype=bool)
     for seg in vad_info["segments"]:

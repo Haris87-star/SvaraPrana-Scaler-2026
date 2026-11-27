@@ -9,7 +9,9 @@ from __future__ import annotations
 import hmac
 import os
 import sys
+import threading
 import time
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 if sys.stdout.encoding != "utf-8":
@@ -56,10 +58,30 @@ from voice.offline_tts import OfflineTTSError
 from voice.providers import get_voice_router
 from voice.sarvam_tts import TTSSynthesisError, get_tts_service
 
+def _start_background_prewarm() -> None:
+    if os.getenv("SVARAPRANA_PREWARM_MODELS", "false").strip().lower() not in ("1", "true", "yes"):
+        return
+
+    def _worker() -> None:
+        try:
+            get_voice_router().prewarm()
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="svaraprana-prewarm", daemon=True).start()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    _start_background_prewarm()
+    yield
+
+
 app = FastAPI(
     title="SvaraPrana Voice-First Healthcare & Telephony API",
     description="Voice-first eldercare companion with genuine acoustic analysis, multilingual NLU, SQLite persistence, and modular offline voice interfaces.",
     version="3.1.0-round2-phase1",
+    lifespan=_lifespan,
 )
 
 _PROTECTED_PATH_PREFIXES = (
@@ -1263,6 +1285,7 @@ if os.path.exists(STATIC_DIR):
 
 
 @app.get("/")
+@app.get("/index.html")
 def serve_index():
     if os.path.exists(ROOT_INDEX):
         return FileResponse(ROOT_INDEX)

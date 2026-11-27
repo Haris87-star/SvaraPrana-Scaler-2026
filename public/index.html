@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="en" data-ui-lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#173C34">
-  <meta name="description" content="SvaraPrana — Care that listens. Calm, multilingual voice-first healthcare companion for elder medication check-ins and family coordination.">
+  <meta name="description"
+    content="SvaraPrana — Care that listens. Calm, multilingual voice-first healthcare companion for elder medication check-ins and family coordination.">
   <title>SvaraPrana — Care that listens.</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="assets/icons/svaraprana-mark.svg">
@@ -13,24 +15,149 @@
   <link rel="apple-touch-icon" href="assets/icons/icon-512.png">
   <style>
     /* Locally Bundled SIL OFL-1.1 Fonts (Zero External Font CDN Calls) */
-    @font-face { font-family: "Cormorant Garamond"; font-style: normal; font-weight: 500; font-display: swap; src: url("assets/fonts/cormorant-garamond-latin-500-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Cormorant Garamond"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 500; font-display: swap; src: url("assets/fonts/playfair-display-latin-500-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/playfair-display-latin-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Manrope"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/manrope-latin-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Manrope"; font-style: normal; font-weight: 500; font-display: swap; src: url("assets/fonts/manrope-latin-500-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Manrope"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/manrope-latin-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Manrope"; font-style: normal; font-weight: 700; font-display: swap; src: url("assets/fonts/manrope-latin-700-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/noto-sans-latin-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/noto-sans-latin-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Kannada"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/noto-sans-kannada-kannada-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Kannada"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/noto-sans-kannada-kannada-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Tamil"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/noto-sans-tamil-tamil-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Tamil"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/noto-sans-tamil-tamil-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Telugu"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/noto-sans-telugu-telugu-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Telugu"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/noto-sans-telugu-telugu-600-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Devanagari"; font-style: normal; font-weight: 400; font-display: swap; src: url("assets/fonts/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2"); }
-    @font-face { font-family: "Noto Sans Devanagari"; font-style: normal; font-weight: 600; font-display: swap; src: url("assets/fonts/noto-sans-devanagari-devanagari-600-normal.woff2") format("woff2"); }
+    @font-face {
+      font-family: "Cormorant Garamond";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/cormorant-garamond-latin-500-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Cormorant Garamond";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Playfair Display";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/playfair-display-latin-500-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Playfair Display";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/playfair-display-latin-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-500-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-700-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-latin-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-latin-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Kannada";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-kannada-kannada-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Kannada";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-kannada-kannada-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Tamil";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-tamil-tamil-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Tamil";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-tamil-tamil-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Telugu";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-telugu-telugu-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Telugu";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-telugu-telugu-600-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Devanagari";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2");
+    }
+
+    @font-face {
+      font-family: "Noto Sans Devanagari";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-devanagari-devanagari-600-normal.woff2") format("woff2");
+    }
 
     :root {
       /* Approved Quiet Luxury Palette */
@@ -69,11 +196,14 @@
       --voice-amp: 0;
     }
 
-    *, *::before, *::after {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
     }
 
-    html, body {
+    html,
+    body {
       margin: 0;
       padding: 0;
       min-height: 100%;
@@ -100,7 +230,10 @@
       letter-spacing: -0.01em;
     }
 
-    button, input, select, textarea {
+    button,
+    input,
+    select,
+    textarea {
       font: inherit;
       color: inherit;
     }
@@ -268,12 +401,22 @@
       flex-shrink: 0;
     }
 
-    .status-dot--ok { background-color: #6EE7B7; }
-    .status-dot--warn { background-color: #FBBF24; }
+    .status-dot--ok {
+      background-color: #6EE7B7;
+    }
+
+    .status-dot--warn {
+      background-color: #FBBF24;
+    }
 
     /* Mobile Header & Bottom Navigation */
-    .mobile-topbar { display: none; }
-    .mobile-bottom-nav { display: none; }
+    .mobile-topbar {
+      display: none;
+    }
+
+    .mobile-bottom-nav {
+      display: none;
+    }
 
     /* Main Editorial Canvas */
     .editorial-main {
@@ -303,15 +446,26 @@
       font-weight: 600;
     }
 
-    .tab-panel { display: none; opacity: 0; }
+    .tab-panel {
+      display: none;
+      opacity: 0;
+    }
+
     .tab-panel.active {
       display: block;
       animation: pageReveal 210ms var(--ease-calm) forwards;
     }
 
     @keyframes pageReveal {
-      from { opacity: 0; transform: translateY(4px); }
-      to { opacity: 1; transform: translateY(0); }
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
     }
 
     /* Editorial Page Header */
@@ -421,7 +575,9 @@
       line-height: 1.25;
     }
 
-    .card--forest .card-title { color: var(--porcelain); }
+    .card--forest .card-title {
+      color: var(--porcelain);
+    }
 
     .card-subtitle {
       font-size: 0.88rem;
@@ -429,7 +585,9 @@
       margin: 4px 0 0;
     }
 
-    .card--forest .card-subtitle { color: var(--sage); }
+    .card--forest .card-subtitle {
+      color: var(--sage);
+    }
 
     /* Signature Home Hero Composition */
     .hero-voice-card {
@@ -569,15 +727,24 @@
       transition: background-color 180ms var(--ease-calm), border-color 180ms var(--ease-calm), color 180ms var(--ease-calm), transform 140ms var(--ease-calm);
     }
 
-    .btn:active:not(:disabled) { transform: scale(0.985); }
-    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
 
     .btn-primary {
       background-color: var(--forest);
       color: var(--porcelain);
       border-color: var(--forest);
     }
-    .btn-primary:hover:not(:disabled) { background-color: var(--forest-hover); }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--forest-hover);
+    }
 
     .btn-porcelain {
       background-color: var(--porcelain);
@@ -585,13 +752,17 @@
       border-color: var(--champagne);
       font-weight: 700;
     }
-    .btn-porcelain:hover:not(:disabled) { background-color: var(--sage); }
+
+    .btn-porcelain:hover:not(:disabled) {
+      background-color: var(--sage);
+    }
 
     .btn-secondary {
       background-color: var(--ivory);
       color: var(--forest);
       border-color: var(--border-strong);
     }
+
     .btn-secondary:hover:not(:disabled) {
       background-color: var(--sage);
       border-color: var(--forest);
@@ -602,14 +773,20 @@
       color: var(--terracotta-ink);
       border-color: rgba(173, 81, 69, 0.55);
     }
-    .btn-danger-outline:hover:not(:disabled) { background-color: var(--terracotta-soft); }
+
+    .btn-danger-outline:hover:not(:disabled) {
+      background-color: var(--terracotta-soft);
+    }
 
     .btn-danger-solid {
       background-color: var(--terracotta);
       color: var(--porcelain);
       border-color: var(--terracotta);
     }
-    .btn-danger-solid:hover:not(:disabled) { background-color: var(--terracotta-ink); }
+
+    .btn-danger-solid:hover:not(:disabled) {
+      background-color: var(--terracotta-ink);
+    }
 
     .btn-sm {
       min-height: 42px;
@@ -879,7 +1056,10 @@
       transition: background-color 160ms var(--ease-calm), border-color 160ms var(--ease-calm);
     }
 
-    .dtmf-btn:hover { background-color: var(--sage); border-color: var(--forest); }
+    .dtmf-btn:hover {
+      background-color: var(--sage);
+      border-color: var(--forest);
+    }
 
     /* Medication Slot Sections & Structured Entry Cards */
     .slot-group {
@@ -971,9 +1151,17 @@
       border: 1px solid var(--border-hairline);
     }
 
-    .care-seg-confirmed { background-color: var(--forest); }
-    .care-seg-attention { background-color: var(--champagne); }
-    .care-seg-unable { background-color: var(--terracotta); }
+    .care-seg-confirmed {
+      background-color: var(--forest);
+    }
+
+    .care-seg-attention {
+      background-color: var(--champagne);
+    }
+
+    .care-seg-unable {
+      background-color: var(--terracotta);
+    }
 
     .state-summary-row {
       display: flex;
@@ -1007,8 +1195,15 @@
       gap: 12px;
     }
 
-    .form-field { display: flex; flex-direction: column; gap: 5px; }
-    .form-field--full { grid-column: 1 / -1; }
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-field--full {
+      grid-column: 1 / -1;
+    }
 
     label.field-label {
       font-size: 0.8rem;
@@ -1038,7 +1233,10 @@
     }
 
     .inline-form input[type="text"],
-    .inline-form select { flex: 1; min-width: 145px; }
+    .inline-form select {
+      flex: 1;
+      min-width: 145px;
+    }
 
     /* List Items & Metrics */
     .metric-grid {
@@ -1054,10 +1252,24 @@
       padding: 11px 13px;
     }
 
-    .metric-label { font-size: 0.74rem; font-weight: 700; color: var(--ink-muted); }
-    .metric-value { font-size: 1rem; font-weight: 700; color: var(--forest); margin-top: 3px; }
+    .metric-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
 
-    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .metric-value {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--forest);
+      margin-top: 3px;
+    }
+
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
 
     .item-row {
       display: flex;
@@ -1071,7 +1283,11 @@
       flex-wrap: wrap;
     }
 
-    .item-main { min-width: 200px; flex: 1; }
+    .item-main {
+      min-width: 200px;
+      flex: 1;
+    }
+
     .item-title {
       font-weight: 700;
       font-size: 0.96rem;
@@ -1081,7 +1297,12 @@
       flex-wrap: wrap;
       gap: 8px;
     }
-    .item-sub { font-size: 0.85rem; color: var(--ink-muted); margin-top: 4px; }
+
+    .item-sub {
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
 
     /* Notice Banners */
     .notice {
@@ -1120,7 +1341,10 @@
       padding: 12px 0;
       border-bottom: 1px solid var(--border-hairline);
     }
-    .switch-row:last-of-type { border-bottom: none; }
+
+    .switch-row:last-of-type {
+      border-bottom: none;
+    }
 
     input[type="checkbox"] {
       width: 20px;
@@ -1138,7 +1362,7 @@
       padding: 14px 20px;
     }
 
-    details.quiet-disclosure > summary {
+    details.quiet-disclosure>summary {
       cursor: pointer;
       font-weight: 700;
       font-size: 0.92rem;
@@ -1151,7 +1375,9 @@
       min-height: 36px;
     }
 
-    details.quiet-disclosure > summary::-webkit-details-marker { display: none; }
+    details.quiet-disclosure>summary::-webkit-details-marker {
+      display: none;
+    }
 
     .disclosure-body {
       margin-top: 14px;
@@ -1217,23 +1443,29 @@
       .app-shell {
         grid-template-columns: 214px minmax(0, 1fr);
       }
+
       .forest-rail {
         padding: 20px 14px;
       }
+
       .editorial-stage {
         padding: 22px 22px 32px;
       }
+
       .grid-home {
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
         gap: 16px;
       }
+
       .grid-voice {
         grid-template-columns: 1fr;
       }
+
       .hero-voice-card {
         min-height: 360px;
         padding: 26px 20px;
       }
+
       .timeline-node .badge {
         font-size: 0.72rem;
         padding: 4px 9px;
@@ -1245,7 +1477,11 @@
       .app-shell {
         grid-template-columns: 1fr;
       }
-      .forest-rail { display: none; }
+
+      .forest-rail {
+        display: none;
+      }
+
       .mobile-topbar {
         display: flex;
         align-items: center;
@@ -1259,12 +1495,14 @@
         padding: 8px 12px;
         border-bottom: 1px solid var(--champagne-hairline);
       }
+
       .mobile-topbar-left {
         display: flex;
         align-items: center;
         gap: 9px;
         min-width: 0;
       }
+
       .mobile-topbar-title {
         font-family: var(--font-brand);
         font-size: 1.18rem;
@@ -1272,6 +1510,7 @@
         color: var(--porcelain);
         line-height: 1.1;
       }
+
       .mobile-select {
         min-height: 38px;
         max-width: 152px;
@@ -1283,49 +1522,61 @@
         font-size: 0.78rem;
         font-weight: 600;
       }
+
       .editorial-stage {
         padding: 14px 12px calc(110px + env(safe-area-inset-bottom));
       }
+
       .editorial-footer {
         padding: 12px 12px calc(92px + env(safe-area-inset-bottom));
       }
+
       .page-header {
         margin-bottom: 14px;
         padding-bottom: 10px;
       }
+
       .editorial-title {
         font-size: 1.48rem;
       }
+
       #tab-vitality .page-lead,
       #tab-home .page-lead {
         display: none;
       }
+
       .grid-home,
       .grid-voice,
       .grid-2,
       .form-grid {
         grid-template-columns: 1fr;
       }
+
       .hero-voice-card {
         min-height: auto;
         padding: 22px 16px;
       }
+
       .medallion-wrap {
         width: 176px;
         height: 176px;
         margin: 6px 0 10px;
       }
+
       .medallion-core {
         width: 132px;
         height: 132px;
       }
+
       .voice-stage-card,
       .card {
         padding: 16px 14px;
       }
+
       .dtmf-row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+
       .mobile-bottom-nav {
         display: grid;
         grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -1339,6 +1590,7 @@
         padding: 5px 4px calc(6px + env(safe-area-inset-bottom));
         box-shadow: 0 -6px 20px rgba(23, 60, 52, 0.08);
       }
+
       .mobile-bottom-nav .nav-btn {
         display: flex;
         flex-direction: column;
@@ -1356,11 +1608,13 @@
         cursor: pointer;
         text-align: center;
       }
+
       .mobile-bottom-nav .nav-btn[aria-selected="true"] {
         background-color: var(--sage);
         color: var(--forest);
         font-weight: 700;
       }
+
       .toast-region {
         top: 58px;
         right: 10px;
@@ -1370,11 +1624,15 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
+
+      *,
+      *::before,
+      *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
       }
+
       .medallion-ring--outer,
       .medallion-ring--mid {
         transform: scale(1) !important;
@@ -1382,14 +1640,17 @@
     }
   </style>
 </head>
+
 <body>
   <!-- Compact Mobile Top Header -->
   <header class="mobile-topbar">
     <div class="mobile-topbar-left">
-      <img src="assets/icons/svaraprana-mark.svg" alt="" width="32" height="32" class="brand-svg-mark" style="width:32px;height:32px;">
+      <img src="assets/icons/svaraprana-mark.svg" alt="" width="32" height="32" class="brand-svg-mark"
+        style="width:32px;height:32px;">
       <div class="mobile-topbar-title">SvaraPrana</div>
     </div>
-    <select id="mobilePatientMirror" class="mobile-select" data-i18n-aria="active_elder" aria-label="Active Elder"></select>
+    <select id="mobilePatientMirror" class="mobile-select" data-i18n-aria="active_elder"
+      aria-label="Active Elder"></select>
   </header>
 
   <div class="app-shell">
@@ -1411,23 +1672,51 @@
 
         <nav class="rail-nav" role="tablist" aria-label="Workspace navigation">
           <button id="sideTabHome" class="nav-btn" type="button" role="tab" aria-selected="true" data-tab="tab-home">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg>
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5L12 3l9 7.5" />
+              <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" />
+            </svg>
             <span data-i18n="nav_home">Home</span>
           </button>
-          <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-vitality">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M9 21h6"/></svg>
+          <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="false"
+            data-tab="tab-vitality">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0" />
+              <path d="M12 18v3" />
+              <path d="M9 21h6" />
+            </svg>
             <span data-i18n="nav_voice">Voice companion</span>
           </button>
-          <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-medication">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 6V4h8v2"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>
+          <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false"
+            data-tab="tab-medication">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="6" width="16" height="14" rx="2" />
+              <path d="M8 6V4h8v2" />
+              <path d="M12 10v6" />
+              <path d="M9 13h6" />
+            </svg>
             <span data-i18n="nav_meds">Your medicines</span>
           </button>
-          <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-escalation">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9.5 12.5l1.8 1.8 3.4-3.8"/></svg>
+          <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false"
+            data-tab="tab-escalation">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+              <path d="M9.5 12.5l1.8 1.8 3.4-3.8" />
+            </svg>
             <span data-i18n="nav_caregiver">Care updates</span>
           </button>
-          <button id="sideTabProfile" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-profile">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+          <button id="sideTabProfile" class="nav-btn" type="button" role="tab" aria-selected="false"
+            data-tab="tab-profile">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M5 20a7 7 0 0 1 14 0" />
+            </svg>
             <span data-i18n="nav_profile">Profile & Language</span>
           </button>
         </nav>
@@ -1438,7 +1727,8 @@
           <span id="backendDot" class="status-dot"></span>
           <span id="backendLabel">Checking connection…</span>
         </span>
-        <span id="telephonyBadge" class="rail-status-line" style="font-weight:500; opacity:0.86;">Voice check-in ready</span>
+        <span id="telephonyBadge" class="rail-status-line" style="font-weight:500; opacity:0.86;">Voice check-in
+          ready</span>
       </div>
     </aside>
 
@@ -1455,11 +1745,13 @@
             <div>
               <p class="eyebrow" data-i18n="home_eyebrow">Daily Check-In</p>
               <h2 id="homeGreetingTitle" class="editorial-title">Good morning, Savithri Devi</h2>
-              <p class="page-lead" data-i18n="home_lead">A quiet place for daily medicines and gentle voice conversation.</p>
+              <p class="page-lead" data-i18n="home_lead">A quiet place for daily medicines and gentle voice
+                conversation.</p>
             </div>
             <div class="btn-row">
               <span class="badge" data-i18n="demo_profile_tag">Demo profile</span>
-              <select id="homeVoiceLangSelect" style="width:auto; min-width:170px;" data-i18n-aria="elder_lang_label" aria-label="Spoken voice language"></select>
+              <select id="homeVoiceLangSelect" style="width:auto; min-width:170px;" data-i18n-aria="elder_lang_label"
+                aria-label="Spoken voice language"></select>
             </div>
           </div>
 
@@ -1469,21 +1761,25 @@
               <div id="homeHeroMedallion" class="medallion-wrap medallion-wrap--hero">
                 <div class="medallion-ring medallion-ring--outer"></div>
                 <div class="medallion-ring medallion-ring--mid"></div>
-                <button id="btnHomeMedallionLaunch" type="button" class="medallion-core" data-i18n-aria="begin_checkin" aria-label="Begin check-in">
-                  <svg class="medallion-mic-svg" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="3" width="6" height="11" rx="3"/>
-                    <path d="M5 11a7 7 0 0 0 14 0"/>
-                    <path d="M12 18v3"/>
-                    <path d="M9 21h6"/>
+                <button id="btnHomeMedallionLaunch" type="button" class="medallion-core" data-i18n-aria="begin_checkin"
+                  aria-label="Begin check-in">
+                  <svg class="medallion-mic-svg" viewBox="0 0 24 24" fill="none" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0" />
+                    <path d="M12 18v3" />
+                    <path d="M9 21h6" />
                   </svg>
                   <span class="medallion-caption" data-i18n="begin_checkin">Begin check-in</span>
                 </button>
               </div>
               <h3 class="hero-heading" data-i18n="hero_listen_title">I’m here to listen.</h3>
               <p class="card-subtitle" style="max-width:40ch; margin-bottom:20px;" data-i18n="hero_listen_sub">
-                Speak at a natural pace in your preferred language. Your medicine is marked as taken only when you confirm.
+                Speak at a natural pace in your preferred language. Your medicine is marked as taken only when you
+                confirm.
               </p>
-              <button id="btnHomeStartVoice" type="button" class="btn btn-porcelain" data-i18n="begin_checkin">Begin check-in</button>
+              <button id="btnHomeStartVoice" type="button" class="btn btn-porcelain" data-i18n="begin_checkin">Begin
+                check-in</button>
             </div>
 
             <!-- Right ~40%: Complementary Daily Medication Timeline & Next Dose -->
@@ -1494,7 +1790,8 @@
                     <h3 class="card-title" data-i18n="home_timeline_title">Today’s medication timeline</h3>
                     <p id="homeProgressText" class="card-subtitle">0 of 0 confirmed today</p>
                   </div>
-                  <button type="button" class="btn btn-secondary btn-sm" id="btnHomeOpenMeds" data-i18n="view_schedule">View medicines</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnHomeOpenMeds"
+                    data-i18n="view_schedule">View medicines</button>
                 </div>
                 <div class="progress-track" aria-hidden="true">
                   <div id="homeProgressBarFill" class="progress-fill"></div>
@@ -1522,20 +1819,25 @@
             <div>
               <p class="eyebrow" data-i18n="voice_eyebrow">Voice Companion</p>
               <h2 class="editorial-title" data-i18n="voice_title">Your voice companion</h2>
-              <p class="page-lead" data-i18n="voice_lead">Gentle guidance that pauses with you and waits for your clear confirmation.</p>
+              <p class="page-lead" data-i18n="voice_lead">Gentle guidance that pauses with you and waits for your clear
+                confirmation.</p>
             </div>
             <div class="inline-form" style="max-width: 240px;">
-              <select id="quickVoiceLangSelect" data-i18n-aria="elder_lang_label" aria-label="Spoken voice language"></select>
+              <select id="quickVoiceLangSelect" data-i18n-aria="elder_lang_label"
+                aria-label="Spoken voice language"></select>
             </div>
           </div>
 
-          <div id="consentWarningBanner" class="notice notice--caution" style="display:none; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+          <div id="consentWarningBanner" class="notice notice--caution"
+            style="display:none; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
             <span data-i18n="consent_banner">Voice check-ins are currently paused for this profile.</span>
-            <button id="btnQuickEnableVoiceConsent" class="btn btn-primary btn-sm" type="button" data-i18n="enable_consent">Allow voice check-ins</button>
+            <button id="btnQuickEnableVoiceConsent" class="btn btn-primary btn-sm" type="button"
+              data-i18n="enable_consent">Allow voice check-ins</button>
           </div>
 
           <div id="sessionContextBanner" class="question-banner">
-            <p id="sessionQuestionHeadline" class="question-text" data-i18n="session_context_default">We’re checking your scheduled medicines for today.</p>
+            <p id="sessionQuestionHeadline" class="question-text" data-i18n="session_context_default">We’re checking
+              your scheduled medicines for today.</p>
             <span id="confirmStateBadge" class="badge">Not yet checked in</span>
           </div>
 
@@ -1547,30 +1849,38 @@
               <div id="voiceMedallion" class="medallion-wrap" data-voice-phase="ready">
                 <div class="medallion-ring medallion-ring--outer"></div>
                 <div class="medallion-ring medallion-ring--mid"></div>
-                <button id="btnMedallionTrigger" type="button" class="medallion-core" data-i18n-aria="act_begin_checkin" aria-label="Begin check-in">
-                  <svg class="medallion-mic-svg" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="3" width="6" height="11" rx="3"/>
-                    <path d="M5 11a7 7 0 0 0 14 0"/>
-                    <path d="M12 18v3"/>
-                    <path d="M9 21h6"/>
+                <button id="btnMedallionTrigger" type="button" class="medallion-core" data-i18n-aria="act_begin_checkin"
+                  aria-label="Begin check-in">
+                  <svg class="medallion-mic-svg" viewBox="0 0 24 24" fill="none" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0" />
+                    <path d="M12 18v3" />
+                    <path d="M9 21h6" />
                   </svg>
-                  <span id="medallionCaption" class="medallion-caption" data-i18n="act_begin_checkin">Begin check-in</span>
+                  <span id="medallionCaption" class="medallion-caption" data-i18n="act_begin_checkin">Begin
+                    check-in</span>
                 </button>
               </div>
 
-              <p id="voiceStateText" class="card-subtitle" style="margin: 0 0 14px; max-width: 40ch;" data-i18n="voice_ready_prompt">
+              <p id="voiceStateText" class="card-subtitle" style="margin: 0 0 14px; max-width: 40ch;"
+                data-i18n="voice_ready_prompt">
                 Tap Begin check-in when you are ready to hear your gentle reminder.
               </p>
 
               <!-- Single Context-Aware Primary Interaction -->
               <div class="btn-row" style="justify-content: center; width: 100%;">
-                <button id="btnListenMic" class="btn btn-primary" type="button" data-i18n="act_begin_checkin">Begin check-in</button>
+                <button id="btnListenMic" class="btn btn-primary" type="button" data-i18n="act_begin_checkin">Begin
+                  check-in</button>
               </div>
 
               <div class="btn-row" style="justify-content: center; margin-top: 10px;">
-                <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="btn_repeat">Repeat response</button>
-                <button id="btnStopVoice" class="btn btn-danger-outline btn-sm" type="button" disabled data-i18n="btn_stop">Stop speech</button>
-                <button id="btnCorrectLastConfirm" class="btn btn-secondary btn-sm" type="button" style="display: none;" data-i18n="act_correct_entry">Correct this entry</button>
+                <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled
+                  data-i18n="btn_repeat">Repeat response</button>
+                <button id="btnStopVoice" class="btn btn-danger-outline btn-sm" type="button" disabled
+                  data-i18n="btn_stop">Stop speech</button>
+                <button id="btnCorrectLastConfirm" class="btn btn-secondary btn-sm" type="button" style="display: none;"
+                  data-i18n="act_correct_entry">Correct this entry</button>
               </div>
 
               <div class="vu-wrap">
@@ -1579,7 +1889,8 @@
                 </div>
               </div>
 
-              <label class="inline-form" style="gap:8px; cursor:pointer; font-size:0.86rem; color:var(--ink-muted); margin-top:14px; justify-content:center;">
+              <label class="inline-form"
+                style="gap:8px; cursor:pointer; font-size:0.86rem; color:var(--ink-muted); margin-top:14px; justify-content:center;">
                 <input id="autoListenToggle" type="checkbox">
                 <span data-i18n="auto_listen">Listen automatically after companion finishes speaking</span>
               </label>
@@ -1590,11 +1901,15 @@
               <div id="audioQualityNotice" class="notice notice--caution" style="display:none;"></div>
 
               <div id="inlineConfirmPrompt" class="confirm-box" role="region" aria-live="polite">
-                <p id="inlineConfirmQuestion" class="confirm-box-title" data-i18n="confirm_box_title">Let’s confirm that once more — did you take this medicine?</p>
+                <p id="inlineConfirmQuestion" class="confirm-box-title" data-i18n="confirm_box_title">Let’s confirm that
+                  once more — did you take this medicine?</p>
                 <div class="btn-row">
-                  <button id="btnConfirmTakenYes" type="button" class="btn btn-primary btn-sm" data-i18n="confirm_yes">Yes, I took it.</button>
-                  <button id="btnConfirmNotYet" type="button" class="btn btn-secondary btn-sm" data-i18n="confirm_no">No, not yet.</button>
-                  <button id="btnConfirmUnsure" type="button" class="btn btn-secondary btn-sm" data-i18n="confirm_unsure">I’m not sure.</button>
+                  <button id="btnConfirmTakenYes" type="button" class="btn btn-primary btn-sm"
+                    data-i18n="confirm_yes">Yes, I took it.</button>
+                  <button id="btnConfirmNotYet" type="button" class="btn btn-secondary btn-sm"
+                    data-i18n="confirm_no">No, not yet.</button>
+                  <button id="btnConfirmUnsure" type="button" class="btn btn-secondary btn-sm"
+                    data-i18n="confirm_unsure">I’m not sure.</button>
                 </div>
               </div>
 
@@ -1602,7 +1917,8 @@
                 <div class="card-header">
                   <div>
                     <h3 class="card-title" data-i18n="dialogue_title">Conversation journal</h3>
-                    <p class="card-subtitle" data-i18n="dialogue_sub">Only your clear response marks a medicine as taken.</p>
+                    <p class="card-subtitle" data-i18n="dialogue_sub">Only your clear response marks a medicine as
+                      taken.</p>
                   </div>
                 </div>
 
@@ -1611,15 +1927,21 @@
                 <hr class="hairline-gold">
 
                 <form id="voiceTurnForm" class="inline-form" style="margin-bottom: 12px;">
-                  <input id="voiceTextInput" type="text" data-i18n-placeholder="reply_placeholder" placeholder="Or type a message in your preferred language…" autocomplete="off" data-i18n-aria="reply_placeholder" aria-label="Manual typed response">
+                  <input id="voiceTextInput" type="text" data-i18n-placeholder="reply_placeholder"
+                    placeholder="Or type a message in your preferred language…" autocomplete="off"
+                    data-i18n-aria="reply_placeholder" aria-label="Manual typed response">
                   <button class="btn btn-primary" type="submit" data-i18n="btn_send_reply">Send</button>
                 </form>
 
                 <div class="dtmf-row" data-i18n-aria="keypad_aria" aria-label="Keypad confirmation options">
-                  <button class="dtmf-btn" type="button" data-dtmf="1">1 · <span data-i18n="keypad_taken">Taken</span></button>
-                  <button class="dtmf-btn" type="button" data-dtmf="2">2 · <span data-i18n="keypad_not_yet">Not yet</span></button>
-                  <button class="dtmf-btn" type="button" data-dtmf="0">0 · <span data-i18n="keypad_repeat">Repeat</span></button>
-                  <button class="dtmf-btn" type="button" data-dtmf="9">9 · <span data-i18n="keypad_help">Help</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="1">1 · <span
+                      data-i18n="keypad_taken">Taken</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="2">2 · <span data-i18n="keypad_not_yet">Not
+                      yet</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="0">0 · <span
+                      data-i18n="keypad_repeat">Repeat</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="9">9 · <span
+                      data-i18n="keypad_help">Help</span></button>
                 </div>
               </div>
             </div>
@@ -1636,14 +1958,19 @@
                 Voice processing runs locally on the application server. Recordings are not retained by default.
               </div>
               <div class="btn-row">
-                <button id="btnStartVoiceSession" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_new_checkin">Start fresh check-in</button>
-                <button id="btnStartCallOrDemo" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_demo_call">Call channel check</button>
+                <button id="btnStartVoiceSession" class="btn btn-secondary btn-sm" type="button"
+                  data-i18n="btn_new_checkin">Start fresh check-in</button>
+                <button id="btnStartCallOrDemo" class="btn btn-secondary btn-sm" type="button"
+                  data-i18n="btn_demo_call">Call channel check</button>
                 <span id="ttsEngineBadge" class="badge">Local voice ready</span>
                 <span id="speechSupportTag" class="badge">Ready</span>
               </div>
               <div id="telephonyBanner" class="notice">Checking voice channel status…</div>
               <div id="acousticMetricsGrid" class="metric-grid">
-                <div class="metric-tile"><div class="metric-label" data-i18n="signal_status_lbl">Signal status</div><div class="metric-value" data-i18n="awaiting_sample">Awaiting audio check</div></div>
+                <div class="metric-tile">
+                  <div class="metric-label" data-i18n="signal_status_lbl">Signal status</div>
+                  <div class="metric-value" data-i18n="awaiting_sample">Awaiting audio check</div>
+                </div>
               </div>
               <div id="voiceDiagnosticsBox" style="margin-top:12px;">
                 <div class="section-heading" style="margin-bottom:8px;">
@@ -1675,7 +2002,8 @@
               <div class="card-header">
                 <div>
                   <h3 class="card-title" data-i18n="med_schedule_title">Structured daily schedule</h3>
-                  <p class="card-subtitle" data-i18n="med_schedule_sub">Grouped by Morning, Afternoon, and Evening. Confirmations and corrections can be updated directly here.</p>
+                  <p class="card-subtitle" data-i18n="med_schedule_sub">Grouped by Morning, Afternoon, and Evening.
+                    Confirmations and corrections can be updated directly here.</p>
                 </div>
               </div>
               <div id="medicationList" class="item-list"></div>
@@ -1691,8 +2019,10 @@
                 </div>
                 <div id="reminderList" class="item-list" style="margin-bottom: 14px;"></div>
                 <form id="addReminderForm" class="inline-form">
-                  <input id="remTitleInput" type="text" data-i18n-placeholder="rem_placeholder" placeholder="Reminder label" required data-i18n-aria="rem_placeholder" aria-label="Reminder label">
-                  <input id="remTimeInput" type="text" value="20:30" aria-label="Reminder time" style="max-width: 110px;">
+                  <input id="remTitleInput" type="text" data-i18n-placeholder="rem_placeholder"
+                    placeholder="Reminder label" required data-i18n-aria="rem_placeholder" aria-label="Reminder label">
+                  <input id="remTimeInput" type="text" value="20:30" aria-label="Reminder time"
+                    style="max-width: 110px;">
                   <button class="btn btn-secondary" type="submit" data-i18n="btn_schedule">Add reminder</button>
                 </form>
               </div>
@@ -1701,9 +2031,12 @@
                 <div class="card-header">
                   <div>
                     <h3 class="card-title" data-i18n="refills_title">Refill planning</h3>
-                    <p id="refillPriceDisclaimer" class="card-subtitle" data-i18n="refills_sub">Illustrative Jan Aushadhi estimates are reference values only, not live retail prices. Caregiver approval required.</p>
+                    <p id="refillPriceDisclaimer" class="card-subtitle" data-i18n="refills_sub">Illustrative Jan
+                      Aushadhi estimates are reference values only, not live retail prices. Caregiver approval required.
+                    </p>
                   </div>
-                  <button id="btnRequestRefill" class="btn btn-primary btn-sm" type="button" data-i18n="btn_new_refill">Prepare refill draft</button>
+                  <button id="btnRequestRefill" class="btn btn-primary btn-sm" type="button"
+                    data-i18n="btn_new_refill">Prepare refill draft</button>
                 </div>
                 <div id="refillList" class="item-list"></div>
               </div>
@@ -1717,9 +2050,13 @@
               </summary>
               <div class="disclosure-body">
                 <form id="addMedicationForm" class="inline-form">
-                  <input id="medNameInput" type="text" data-i18n-placeholder="med_name_ph" placeholder="Medicine name" required data-i18n-aria="med_name_ph" aria-label="Medicine name">
-                  <input id="medDosageInput" type="text" data-i18n-placeholder="med_dose_ph" placeholder="Dosage (e.g., 500mg)" data-i18n-aria="med_dose_ph" aria-label="Dosage" style="flex: 0 1 190px; min-width: 170px;">
-                  <select id="medSlotSelect" data-i18n-aria="med_slot_aria" aria-label="Schedule slot" style="max-width: 185px;">
+                  <input id="medNameInput" type="text" data-i18n-placeholder="med_name_ph" placeholder="Medicine name"
+                    required data-i18n-aria="med_name_ph" aria-label="Medicine name">
+                  <input id="medDosageInput" type="text" data-i18n-placeholder="med_dose_ph"
+                    placeholder="Dosage (e.g., 500mg)" data-i18n-aria="med_dose_ph" aria-label="Dosage"
+                    style="flex: 0 1 190px; min-width: 170px;">
+                  <select id="medSlotSelect" data-i18n-aria="med_slot_aria" aria-label="Schedule slot"
+                    style="max-width: 185px;">
                     <option value="Morning" data-i18n="slot_morning">Morning</option>
                     <option value="Afternoon" data-i18n="slot_afternoon">Afternoon</option>
                     <option value="Evening" data-i18n="slot_evening">Evening</option>
@@ -1739,9 +2076,11 @@
             <div>
               <p class="eyebrow" data-i18n="caregiver_eyebrow">Family Coordination</p>
               <h2 class="editorial-title" data-i18n="caregiver_title">Care updates</h2>
-              <p class="page-lead" data-i18n="caregiver_lead">Recorded check-in status, attention items, and care circle safety settings.</p>
+              <p class="page-lead" data-i18n="caregiver_lead">Recorded check-in status, attention items, and care circle
+                safety settings.</p>
             </div>
-            <span id="caregiverFollowupChip" class="badge badge--sage" data-i18n="no_unresolved_checkins">No unresolved check-ins</span>
+            <span id="caregiverFollowupChip" class="badge badge--sage" data-i18n="no_unresolved_checkins">No unresolved
+              check-ins</span>
           </div>
 
           <div class="stack">
@@ -1750,7 +2089,8 @@
               <div class="card-header" style="margin-bottom: 6px;">
                 <div>
                   <h3 id="caregiverPatientSummaryName" class="card-title">Savithri Devi · Mother (Amma)</h3>
-                  <p id="caregiverPatientSummaryMeta" class="card-subtitle">Bengaluru, Karnataka · Keypad phone · Demo profile</p>
+                  <p id="caregiverPatientSummaryMeta" class="card-subtitle">Bengaluru, Karnataka · Keypad phone · Demo
+                    profile</p>
                 </div>
                 <span id="caregiverLastSuccessText" class="badge badge--sage">No check-in recorded yet</span>
               </div>
@@ -1761,7 +2101,8 @@
               <div class="card-header">
                 <div>
                   <h3 class="card-title" data-i18n="followup_title">Care updates &amp; attention needed</h3>
-                  <p id="followupSummaryMeta" class="card-subtitle">Explicit six-state tracking from recorded interactions only.</p>
+                  <p id="followupSummaryMeta" class="card-subtitle">Explicit six-state tracking from recorded
+                    interactions only.</p>
                 </div>
               </div>
 
@@ -1775,7 +2116,8 @@
               <div class="card-header">
                 <div>
                   <h3 class="card-title" data-i18n="adherence_history_title">Recorded care activity</h3>
-                  <p class="card-subtitle" data-i18n="adherence_history_sub">Chronological log of verified confirmations and corrections</p>
+                  <p class="card-subtitle" data-i18n="adherence_history_sub">Chronological log of verified confirmations
+                    and corrections</p>
                 </div>
               </div>
               <div id="adherenceLogList" class="item-list"></div>
@@ -1787,14 +2129,18 @@
                 <div class="card-header">
                   <div>
                     <h3 class="card-title" data-i18n="circle_title">Care circle</h3>
-                    <p class="card-subtitle" data-i18n="circle_sub">Demo contact numbers are masked; external calls from fictional profiles are disabled.</p>
+                    <p class="card-subtitle" data-i18n="circle_sub">Demo contact numbers are masked; external calls from
+                      fictional profiles are disabled.</p>
                   </div>
-                  <button id="btnShareWhatsApp" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_whatsapp">Share text summary</button>
+                  <button id="btnShareWhatsApp" class="btn btn-secondary btn-sm" type="button"
+                    data-i18n="btn_whatsapp">Share text summary</button>
                 </div>
                 <div id="careCircleList" class="item-list" style="margin-bottom: 14px;"></div>
                 <form id="addContactForm" class="inline-form">
-                  <input id="contactNameInput" type="text" data-i18n-placeholder="contact_name_ph" placeholder="Contact name" required data-i18n-aria="contact_name_ph" aria-label="Contact name">
-                  <input id="contactPhoneInput" type="tel" data-i18n-placeholder="contact_phone_ph" placeholder="+919..." required data-i18n-aria="contact_phone_ph" aria-label="Contact phone">
+                  <input id="contactNameInput" type="text" data-i18n-placeholder="contact_name_ph"
+                    placeholder="Contact name" required data-i18n-aria="contact_name_ph" aria-label="Contact name">
+                  <input id="contactPhoneInput" type="tel" data-i18n-placeholder="contact_phone_ph"
+                    placeholder="+919..." required data-i18n-aria="contact_phone_ph" aria-label="Contact phone">
                   <button class="btn btn-primary" type="submit" data-i18n="btn_add_contact">Add contact</button>
                 </form>
               </div>
@@ -1803,15 +2149,19 @@
                 <div class="card-header">
                   <div>
                     <h3 class="card-title" data-i18n="safety_title">Emergency simulation &amp; location</h3>
-                    <p class="card-subtitle" data-i18n="safety_sub">Simulation drill only — this prototype never contacts emergency services (108) or dispatches ambulances.</p>
+                    <p class="card-subtitle" data-i18n="safety_sub">Simulation drill only — this prototype never
+                      contacts emergency services (108) or dispatches ambulances.</p>
                   </div>
                 </div>
                 <div id="gpsStatusBanner" class="notice" style="margin-bottom: 12px;" data-i18n="gps_default">
-                  Device location is only checked with explicit browser permission. No coordinates are generated without permission.
+                  Device location is only checked with explicit browser permission. No coordinates are generated without
+                  permission.
                 </div>
                 <div class="btn-row" style="margin-bottom: 14px;">
-                  <button id="btnCheckGps" class="btn btn-secondary" type="button" data-i18n="btn_check_gps">Check device location</button>
-                  <button id="btnTriggerSOSDrill" class="btn btn-danger-solid" type="button" data-i18n="btn_sos_drill">Run simulated 108 drill</button>
+                  <button id="btnCheckGps" class="btn btn-secondary" type="button" data-i18n="btn_check_gps">Check
+                    device location</button>
+                  <button id="btnTriggerSOSDrill" class="btn btn-danger-solid" type="button"
+                    data-i18n="btn_sos_drill">Run simulated 108 drill</button>
                 </div>
                 <div id="escalationList" class="item-list"></div>
               </div>
@@ -1822,25 +2172,31 @@
               <div class="card-header">
                 <div>
                   <h3 class="card-title" data-i18n="privacy_title">Privacy &amp; data controls</h3>
-                  <p class="card-subtitle" data-i18n="privacy_sub">Voice processing runs locally on the application server. Recordings are not retained by default.</p>
+                  <p class="card-subtitle" data-i18n="privacy_sub">Voice processing runs locally on the application
+                    server. Recordings are not retained by default.</p>
                 </div>
-                <button id="btnPrivacyShield" class="btn btn-danger-outline btn-sm" type="button" data-i18n="btn_erase_data">Delete recorded data</button>
+                <button id="btnPrivacyShield" class="btn btn-danger-outline btn-sm" type="button"
+                  data-i18n="btn_erase_data">Delete recorded data</button>
               </div>
 
               <div class="switch-row">
                 <div>
                   <div style="font-weight: 700;" data-i18n="consent_voice_title">Allow spoken voice check-ins</div>
-                  <div class="item-sub" data-i18n="consent_voice_sub">Processes speech locally to read out prompts and record confirmations.</div>
+                  <div class="item-sub" data-i18n="consent_voice_sub">Processes speech locally to read out prompts and
+                    record confirmations.</div>
                 </div>
-                <input id="consentVoiceToggle" type="checkbox" data-i18n-aria="consent_voice_title" aria-label="Allow spoken voice check-ins">
+                <input id="consentVoiceToggle" type="checkbox" data-i18n-aria="consent_voice_title"
+                  aria-label="Allow spoken voice check-ins">
               </div>
 
               <div class="switch-row" style="margin-bottom: 14px;">
                 <div>
                   <div style="font-weight: 700;" data-i18n="consent_tel_title">Save daily check-in summaries</div>
-                  <div class="item-sub" data-i18n="consent_tel_sub">Stores medication check-in outcomes and audio clarity notes locally in the app database.</div>
+                  <div class="item-sub" data-i18n="consent_tel_sub">Stores medication check-in outcomes and audio
+                    clarity notes locally in the app database.</div>
                 </div>
-                <input id="consentTelemetryToggle" type="checkbox" data-i18n-aria="consent_tel_title" aria-label="Save daily check-in summaries">
+                <input id="consentTelemetryToggle" type="checkbox" data-i18n-aria="consent_tel_title"
+                  aria-label="Save daily check-in summaries">
               </div>
 
               <h4 class="eyebrow" style="margin: 12px 0 8px;" data-i18n="audit_title">Recent privacy log</h4>
@@ -1855,7 +2211,8 @@
             <div>
               <p class="eyebrow" data-i18n="profile_eyebrow">Language &amp; Details</p>
               <h2 class="editorial-title" data-i18n="profile_title">Profile &amp; Language</h2>
-              <p class="page-lead" data-i18n="profile_lead">Your preferences are saved automatically. Elder voice and screen text languages stay independent.</p>
+              <p class="page-lead" data-i18n="profile_lead">Your preferences are saved automatically. Elder voice and
+                screen text languages stay independent.</p>
             </div>
           </div>
 
@@ -1878,15 +2235,18 @@
                     <option value="hi">हिन्दी · Hindi (hi-IN)</option>
                     <option value="en">English (India · en-IN)</option>
                   </select>
-                  <span class="item-sub" data-i18n="elder_lang_hint">Sets what the companion speaks and understands during check-ins.</span>
+                  <span class="item-sub" data-i18n="elder_lang_hint">Sets what the companion speaks and understands
+                    during check-ins.</span>
                   <div class="btn-row" style="margin-top:8px;">
-                    <button id="btnTestProfileVoice" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_test_voice">Test voice</button>
+                    <button id="btnTestProfileVoice" class="btn btn-secondary btn-sm" type="button"
+                      data-i18n="btn_test_voice">Test voice</button>
                     <span id="testVoiceStatusBadge" class="badge" data-i18n="test_voice_idle">Ready to test</span>
                   </div>
                 </div>
 
                 <div class="form-field">
-                  <label class="field-label" for="caregiverLangSelect" data-i18n="caregiver_lang_label">Screen text language (Caregiver)</label>
+                  <label class="field-label" for="caregiverLangSelect" data-i18n="caregiver_lang_label">Screen text
+                    language (Caregiver)</label>
                   <select id="caregiverLangSelect">
                     <option value="en">English (India)</option>
                     <option value="kn">ಕನ್ನಡ (Kannada)</option>
@@ -1894,7 +2254,8 @@
                     <option value="te">తెలుగు (Telugu)</option>
                     <option value="hi">हिन्दी (Hindi)</option>
                   </select>
-                  <span class="item-sub" data-i18n="caregiver_lang_hint">Translates navigation, schedule labels, updates, and notices without changing the elder’s voice prompt.</span>
+                  <span class="item-sub" data-i18n="caregiver_lang_hint">Translates navigation, schedule labels,
+                    updates, and notices without changing the elder’s voice prompt.</span>
                 </div>
               </div>
             </div>
@@ -1903,7 +2264,8 @@
               <div class="card-header">
                 <div>
                   <h3 class="card-title" data-i18n="profile_editor_title">Elder details (Demo profile)</h3>
-                  <p class="card-subtitle" data-i18n="profile_editor_sub">Phone numbers and demo addresses remain fictional for demonstration.</p>
+                  <p class="card-subtitle" data-i18n="profile_editor_sub">Phone numbers and demo addresses remain
+                    fictional for demonstration.</p>
                 </div>
               </div>
 
@@ -1947,7 +2309,8 @@
 
       <footer class="editorial-footer">
         <span data-i18n="footer_brand">SvaraPrana · Care that listens. · Scaler × Wispr Flow Hackathon 2026</span>
-        <span data-i18n="footer_privacy">Voice processing runs locally on the application server. Recordings are not retained by default.</span>
+        <span data-i18n="footer_privacy">Voice processing runs locally on the application server. Recordings are not
+          retained by default.</span>
       </footer>
     </div>
   </div>
@@ -1955,23 +2318,39 @@
   <!-- Mobile Bottom Navigation Dock -->
   <nav class="mobile-bottom-nav" role="tablist" aria-label="Mobile Navigation">
     <button class="nav-btn" type="button" role="tab" aria-selected="true" data-tab="tab-home">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M3 10.5L12 3l9 7.5" />
+        <path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9" />
+      </svg>
       <span data-i18n="mob_home">Home</span>
     </button>
     <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-vitality">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0" />
+        <path d="M12 18v3" />
+      </svg>
       <span data-i18n="mob_voice">Voice</span>
     </button>
     <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-medication">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <rect x="4" y="6" width="16" height="14" rx="2" />
+        <path d="M12 10v6" />
+        <path d="M9 13h6" />
+      </svg>
       <span data-i18n="mob_meds">Meds</span>
     </button>
     <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-escalation">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
+      </svg>
       <span data-i18n="mob_care">Care</span>
     </button>
     <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-profile">
-      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+      </svg>
       <span data-i18n="mob_profile">Language</span>
     </button>
   </nav>
@@ -3291,7 +3670,7 @@
               state.unlockCtx = new Ctx();
             }
             if (state.unlockCtx.state === 'suspended') {
-              state.unlockCtx.resume().catch(() => {});
+              state.unlockCtx.resume().catch(() => { });
             }
           }
           if (!state.playbackAudio) {
@@ -3303,7 +3682,7 @@
             if (!state.isSpeaking) {
               a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
               const p = a.play();
-              if (p && p.catch) p.catch(() => {});
+              if (p && p.catch) p.catch(() => { });
             }
           } else {
             state.playbackAudio.volume = 1.0;
@@ -3881,7 +4260,7 @@
         }
 
         const primaryLbl = getPrimaryActionText();
-        const busyAction = Boolean(state.isStartingSession || state.isSubmittingTurn || state.isSpeaking);
+        const busyAction = Boolean(state.isStartingSession || state.isSubmittingTurn);
         if (el('medallionCaption')) el('medallionCaption').textContent = primaryLbl;
         if (el('btnListenMic')) {
           el('btnListenMic').textContent = primaryLbl;
@@ -4991,10 +5370,10 @@
             const nextState = curStep === 'PENDING_CONFIRMATION'
               ? 'PENDING_CONFIRMATION'
               : (curStep === 'UNABLE_TO_COMPLETE'
-                  ? 'UNABLE_TO_COMPLETE'
-                  : (sctx.all_medications_confirmed_today
-                      ? 'CONFIRMED_TAKEN'
-                      : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN')));
+                ? 'UNABLE_TO_COMPLETE'
+                : (sctx.all_medications_confirmed_today
+                  ? 'CONFIRMED_TAKEN'
+                  : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN')));
             if (sctx.all_medications_confirmed_today && !sctx.active_medication_name) {
               updateSessionContextBanner('', '', 'CONFIRMED_TAKEN');
               if (el('sessionQuestionHeadline')) el('sessionQuestionHeadline').textContent = t('all_confirmed_today');
@@ -5125,9 +5504,10 @@
       }
 
       /* Shared single-flight debounced interaction handler for Medallion, Primary CTA & Home Launch */
-      function acquireVoiceActionSlot() {
+      function acquireVoiceActionSlot(allowBargeIn) {
         const now = Date.now();
-        if (state.isStartingSession || state.isSubmittingTurn || state.isSpeaking) return false;
+        if (state.isStartingSession || state.isSubmittingTurn) return false;
+        if (!allowBargeIn && state.isSpeaking) return false;
         if ((now - state.lastActionTriggerAt) < 420) return false;
         state.lastActionTriggerAt = now;
         return true;
@@ -5135,8 +5515,9 @@
 
       async function handlePrimaryVoiceAction() {
         unlockBrowserAudio();
-        if (!acquireVoiceActionSlot()) return;
+        if (!acquireVoiceActionSlot(true)) return;
         if (!state.sessionId || state.sessionCompleted) {
+          stopActiveSpeech();
           await startCheckInSession(false);
           return;
         }
@@ -5764,4 +6145,5 @@
     })();
   </script>
 </body>
+
 </html>

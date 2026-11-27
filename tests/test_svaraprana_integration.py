@@ -1786,5 +1786,33 @@ def test_phase6_1_frontend_audio_unlock_seq_and_diagnostics_parity():
         "voiceDiagnosticsGrid",
         "audio_playback_failed",
         "normalizeSpokenLang",
+        "acquireVoiceActionSlot(true)",
     ):
         assert token in html_root
+
+    # Standalone guarantee: frontend web app uses WebRTC getUserMedia + MediaRecorder -> backend Faster-Whisper,
+    # never cloud browser SpeechRecognition or Wispr Flow runtime hooks.
+    assert "webkitSpeechRecognition" not in html_root
+    assert "window.SpeechRecognition" not in html_root
+
+
+def test_phase6_1_quiet_standalone_mic_rescue_without_false_silence(client):
+    """Verifies quiet laptop-level speech is rescued for Whisper STT instead of dropped as silence."""
+    from dsp.acoustic_features import assess_audio_quality, decode_audio_bytes
+    from voice.providers import get_voice_router
+
+    router = get_voice_router()
+    tts_out = router.tts_provider.synthesize(text="Yes, I took my morning medicine.", language="en", codec="wav")
+    arr, sr = decode_audio_bytes(base64.b64decode(tts_out["audio_base64"]), target_sr=16000)
+    quiet_mic = np.concatenate([
+        np.zeros(int(0.35 * sr), dtype=np.float32),
+        (arr * 0.025).astype(np.float32),
+        np.zeros(int(0.35 * sr), dtype=np.float32),
+    ])
+    q = assess_audio_quality(quiet_mic, sr, language="en")
+    assert q["acceptable_for_stt"] is True, f"Quiet mic speech was falsely blocked: {q}"
+    assert "LOW_VOLUME" in q["issues"]
+
+    stt = router.stt_provider.transcribe(language="en", sample_rate=sr, audio_array=quiet_mic, quality_report=q)
+    assert stt["transcribed"] is True
+    assert stt["transcript"].strip() != ""

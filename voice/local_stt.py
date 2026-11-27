@@ -55,18 +55,28 @@ def _register_windows_cuda_dlls() -> None:
 
 
 def _effective_stt_threads() -> int:
-    """Chooses CPU thread count respecting container sched_affinity cleanly."""
+    """Chooses CPU thread count respecting both sched_affinity and Docker cgroups v2 quota."""
     env_val = os.getenv("SVARAPRANA_STT_THREADS", "").strip()
     if env_val.isdigit() and int(env_val) > 0:
         return min(8, int(env_val))
+    avail = os.cpu_count() or 2
     try:
         if hasattr(os, "sched_getaffinity"):
-            avail = len(os.sched_getaffinity(0))
-            if avail > 0:
-                return min(4, max(1, avail))
+            aff = len(os.sched_getaffinity(0))
+            if aff > 0:
+                avail = aff
     except Exception:
         pass
-    return min(4, max(1, os.cpu_count() or 2))
+    try:
+        cpu_max_path = Path("/sys/fs/cgroup/cpu.max")
+        if cpu_max_path.is_file():
+            parts = cpu_max_path.read_text(encoding="utf-8").strip().split()
+            if len(parts) == 2 and parts[0] != "max" and parts[1].isdigit() and int(parts[1]) > 0:
+                cgroup_cpus = max(1, int(math.ceil(int(parts[0]) / float(int(parts[1])))))
+                avail = min(avail, cgroup_cpus)
+    except Exception:
+        pass
+    return min(4, max(1, avail))
 
 
 def _slice_vad_segments_16k(audio_16k: np.ndarray, vad_segments: List[Dict[str, Any]]) -> np.ndarray:
@@ -330,17 +340,19 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "max_speech_duration_s": 28.0,
             }
 
-            # Phase 6.1 accuracy priority: pass full normalized 16k audio with beam_size=5,
-            # single fast fallback temperature (0.0, 0.25) to break repetition loops without multi-pass latency,
-            # and disable repetition_penalty/no_repeat_ngram_size which broke multi-byte Indic UTF-8 BPE tokens.
+            # Phase 6.1 accuracy & stability: primary pass uses pure deterministic beam_size=5 at temperature=0.0
+            # (zero repetition_penalty/no_repeat_ngram_size so multi-byte Indic UTF-8 BPE tokens stay intact,
+            # duration-scaled max_new_tokens fits generous Indic speech rate without 448-step runaway stalls).
+            max_tokens_for_clip = min(192, max(64, int(duration_sec * 30.0) + 32))
             transcribe_kwargs: Dict[str, Any] = {
                 "language": req_lang,
                 "task": "transcribe",
                 "beam_size": 5,
-                "best_of": 2,
-                "temperature": (0.0, 0.25),
+                "best_of": 1,
+                "temperature": 0.0,
                 "condition_on_previous_text": False,
                 "compression_ratio_threshold": 2.4,
+                "max_new_tokens": max_tokens_for_clip,
                 "vad_filter": True,
                 "vad_parameters": vad_params,
             }
@@ -367,35 +379,47 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                     else:
                         raise cuda_err
 
-                # Edge recovery: if Silero VAD confirmed >= 0.20s voiced speech yet internal VAD filtered segments,
-                # retry once on full normalized audio without internal VAD filtering.
-                if not segments and float(quality.get("voiced_duration_sec", 0.0)) >= 0.20:
+                def _filter_segments(segs: List[Any]) -> Tuple[List[str], List[float], bool]:
+                    texts: List[str] = []
+                    scores: List[float] = []
+                    saw_loop = False
+                    for seg in segs:
+                        txt = (getattr(seg, "text", "") or "").strip()
+                        if not txt:
+                            continue
+                        no_sp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+                        avg_lp = float(getattr(seg, "avg_logprob", -1.0) or -1.0)
+                        comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
+                        alnum_chars = [ch for ch in txt if ch.isalnum()]
+                        is_degenerate = (comp_ratio >= 2.6 and (len(set(txt.replace(" ", ""))) <= 8 or len(alnum_chars) < 3))
+                        if is_degenerate or comp_ratio >= 3.0 or (comp_ratio > 2.8 and avg_lp < -1.0):
+                            saw_loop = True
+                            continue
+                        if no_sp >= 0.80 and avg_lp < -1.2:
+                            continue
+                        texts.append(txt)
+                        prob_score = math.exp(max(-4.0, min(0.0, avg_lp)))
+                        scores.append(max(0.05, min(0.99, prob_score * (1.0 - 0.5 * no_sp))))
+                    return texts, scores, saw_loop
+
+                kept_texts, confs, saw_loop = _filter_segments(segments)
+
+                # Edge recovery: if Silero VAD confirmed voiced speech yet internal VAD filtered or primary hit a token loop,
+                # recover cleanly without stalling or hallucinating.
+                if not kept_texts and float(quality.get("voiced_duration_sec", 0.0)) >= 0.20:
                     retry_kwargs = dict(transcribe_kwargs)
                     retry_kwargs["vad_filter"] = False
                     retry_kwargs.pop("vad_parameters", None)
+                    if saw_loop or segments:
+                        retry_kwargs["beam_size"] = 2
+                        retry_kwargs["temperature"] = 0.25
+                        retry_kwargs["repetition_penalty"] = 1.05
+                        retry_kwargs["no_repeat_ngram_size"] = 6
                     segments_iter, info = model.transcribe(audio_16k, **retry_kwargs)
                     segments = list(segments_iter)
-                stt_ms = round((time.perf_counter() - t_stt0) * 1000.0, 2)
+                    kept_texts, confs, _ = _filter_segments(segments)
 
-            kept_texts: List[str] = []
-            confs: List[float] = []
-            for seg in segments:
-                txt = (getattr(seg, "text", "") or "").strip()
-                if not txt:
-                    continue
-                no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
-                avg_lp = float(getattr(seg, "avg_logprob", -1.0) or -1.0)
-                comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
-                if no_speech >= 0.80 and avg_lp < -1.2:
-                    continue
-                is_char_loop = len(txt) >= 24 and len(set(txt.replace(" ", ""))) <= 8
-                if (comp_ratio >= 3.2 and is_char_loop) or (comp_ratio > 2.8 and avg_lp < -1.0):
-                    continue
-                kept_texts.append(txt)
-                # Heuristic confidence proxy (explicitly NOT a calibrated probability)
-                prob_score = math.exp(max(-4.0, min(0.0, avg_lp)))
-                seg_conf = max(0.05, min(0.99, prob_score * (1.0 - 0.5 * no_speech)))
-                confs.append(seg_conf)
+                stt_ms = round((time.perf_counter() - t_stt0) * 1000.0, 2)
 
             transcript = " ".join(kept_texts).strip()
             elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
