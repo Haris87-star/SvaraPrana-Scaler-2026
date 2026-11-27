@@ -4135,6 +4135,17 @@
         });
       }
 
+      async function resumeAudioContextSafely(ctx) {
+        if (!ctx || ctx.state !== 'suspended') return ctx ? ctx.state : 'unavailable';
+        try {
+          await Promise.race([
+            ctx.resume().catch(() => { }),
+            new Promise((resolve) => setTimeout(resolve, 150))
+          ]);
+        } catch (_) { }
+        return ctx.state || 'unknown';
+      }
+
       function t(key, vars) {
         const dict = I18N[state.uiLang] || I18N.en;
         let out = dict[key] || I18N.en[key] || key;
@@ -6202,9 +6213,7 @@
           refreshMicInventoryAndPermission().catch(() => { });
 
           state.diagAudioContext = diagCtx;
-          if (diagCtx && diagCtx.state === 'suspended') {
-            await diagCtx.resume().catch(() => { });
-          }
+          await resumeAudioContextSafely(diagCtx);
           const trackSr = (track.getSettings && track.getSettings().sampleRate) || 48000;
           state.diagSampleRate = (diagCtx && diagCtx.sampleRate) ? diagCtx.sampleRate : trackSr;
           state.diagRecordedPcm = [];
@@ -6429,9 +6438,7 @@
           refreshMicInventoryAndPermission().catch(() => { });
 
           state.testMicAudioContext = testCtx;
-          if (testCtx && testCtx.state === 'suspended') {
-            await testCtx.resume().catch(() => { });
-          }
+          await resumeAudioContextSafely(testCtx);
           const trackSr = (track.getSettings && track.getSettings().sampleRate) || 48000;
           state.testMicSampleRate = (testCtx && testCtx.sampleRate) ? testCtx.sampleRate : trackSr;
           state.testMicPcmChunks = [];
@@ -6632,9 +6639,7 @@
               state.micDiag.audioContextState = state.audioContext ? state.audioContext.state : 'closed';
               scheduleMicDiagRender(true);
             };
-            if (preCtx.state === 'suspended') {
-              await preCtx.resume().catch(() => { });
-            }
+            await resumeAudioContextSafely(preCtx);
             if (preCtx.state === 'suspended') {
               state.micDiag.lastError = 'AudioContext suspended by browser policy; MediaRecorder capture still active';
             }

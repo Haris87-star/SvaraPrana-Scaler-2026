@@ -1918,6 +1918,7 @@ def test_phase6_3_live_mic_pipeline_guards_and_diagnostics(client: TestClient):
         "state.isOpeningMic",
         "requestResilientUserMedia",
         "stopRecorderSafely",
+        "resumeAudioContextSafely",
         "encodePcmChunksToWavBlob",
         "classifyMicError",
         "refreshMicInventoryAndPermission",
