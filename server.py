@@ -1491,7 +1491,9 @@ def serve_proposal_pdf():
 @app.get("/download/windows-launcher")
 def download_windows_launcher():
     launcher_path = os.path.join(BASE_DIR, "SvaraPrana-Launcher.bat")
-    return FileResponse(launcher_path, media_type="application/x-bat", filename="SvaraPrana-Launcher.bat")
+    if os.path.exists(launcher_path):
+        return FileResponse(launcher_path, media_type="application/x-bat", filename="SvaraPrana-Launcher.bat")
+    raise HTTPException(status_code=404, detail="Windows launcher script not bundled. Start via docker compose or server.py.")
 
 
 @app.get("/download/app-release.apk")

@@ -43,11 +43,27 @@ scratch/
 
 # Environment & Local Databases
 .env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
 *.db-journal
 *.db-wal
 *.db-shm
 data/
 model_cache/
+
+# Audio Caches & Build Outputs
+*.wav
+*.mp3
+*.webm
+*.ogg
+*.m4a
+*.apk
+/download/
+/public/download/
+.agent/
 
 # Android Gradle
 .gradle/

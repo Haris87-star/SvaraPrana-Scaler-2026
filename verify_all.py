@@ -189,14 +189,14 @@ def run_frontend_assets_verification():
         "service-worker.js",
         "public/service-worker.js",
         "assets/icons/icon-192.png",
-        "electron/electron-main.cjs",
-        "electron/preload.cjs",
-        "package.json",
+        "build_index.py",
+        "scripts/setup_models.py",
         "requirements.txt",
         "Dockerfile",
         "docker-compose.yml",
         ".env.example",
-        "SvaraPrana_Hackathon_Proposal.pdf",
+        "THIRD_PARTY_NOTICES.md",
+        "README.md",
     ]
     base_dir = os.path.dirname(__file__)
     for rel_path in required_files:

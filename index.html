@@ -5204,10 +5204,14 @@
           state.ttsStatus = ttsStatus || health.tts || null;
           state.sttStatus = health.stt || null;
           if (state.sttStatus) {
-            state.diag.modelLangConfig = (state.sttStatus.model || 'whisper-small') + (state.sttStatus.multilingual ? ' · multilingual' : '') + ' · task=' + (state.sttStatus.task || 'transcribe');
+            state.diag.modelLangConfig = state.sttStatus.ready
+              ? ((state.sttStatus.model || 'whisper-small') + (state.sttStatus.multilingual ? ' · multilingual' : '') + ' · task=' + (state.sttStatus.task || 'transcribe'))
+              : 'Offline models uncached · Run python scripts/setup_models.py';
           }
           if (state.ttsStatus && state.diag.ttsProvider === '—') {
-            state.diag.ttsProvider = state.ttsStatus.active_provider || state.ttsStatus.provider || 'offline_tts';
+            state.diag.ttsProvider = state.ttsStatus.ready
+              ? (state.ttsStatus.active_provider || state.ttsStatus.provider || 'offline_tts')
+              : 'Offline TTS uncached';
           }
           state.diag.spokenLang = getSelectedSpokenLang();
           renderTtsStatusBadge();
@@ -5227,12 +5231,16 @@
         const b = el('ttsEngineBadge');
         if (!b) return;
         const tts = state.ttsStatus;
-        if (tts && tts.ready) {
+        const stt = state.sttStatus;
+        if (tts && tts.ready && (!stt || stt.ready)) {
+          b.className = 'badge badge--sage';
           b.textContent = t('tel_ready');
-        } else if (tts && tts.partial_ready) {
-          b.textContent = t('tel_ready');
+        } else if (tts && (tts.partial_ready || tts.ready)) {
+          b.className = 'badge badge--caution';
+          b.textContent = stt && !stt.ready ? 'STT uncached · Run setup_models.py' : t('tel_ready');
         } else {
-          b.textContent = t('tel_ready');
+          b.className = 'badge badge--caution';
+          b.textContent = 'Models uncached · Run setup_models.py';
         }
       }
 

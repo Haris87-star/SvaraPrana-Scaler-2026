@@ -1,53 +1,79 @@
-# Third-Party Notices & Model Attribution
+# Third-Party Notices, License Verification & Attribution
 
-## Runtime Dependencies (`requirements.txt`)
+SvaraPrana source code is licensed under the **Eclipse Public License v2.0 (`EPL-2.0`)** (see [`LICENSE`](LICENSE)). Third-party libraries, bundled fonts, and dynamically downloaded AI model weights remain governed by their respective upstream licenses below.
 
-- **FastAPI** — MIT License
-- **python-multipart** — Apache-2.0 License
-- **Uvicorn** — BSD-3-Clause License
-- **NumPy** — BSD-3-Clause License
-- **SciPy** — BSD-3-Clause License
-- **Pydantic** — MIT License
-- **HTTPX** — BSD-3-Clause License
-- **python-dotenv** — BSD-3-Clause License
-- **PyYAML** — MIT License
-- **Pytest** — MIT License
-- **faster-whisper** — MIT License
-- **ctranslate2** — MIT License
-- **onnxruntime** — MIT License
-- **PyAV (`av`)** — BSD-3-Clause License (bundles FFmpeg libraries under LGPL/Apache-compatible shared builds; zero GPL subprocess binaries)
-- **tokenizers** — Apache-2.0 License
-- **huggingface-hub** — Apache-2.0 License
-- **misaki (`0.7.4`)** — Apache-2.0 License (English lexicon JSON tables used directly without GPL `phonemizer`/`espeakng-loader`)
-- **addict** — MIT License
-- **regex** — Apache-2.0 License
+> **Redistribution Policy:** Pretrained AI model weights are **not** bundled in this Git repository (`model_cache/` is excluded via `.gitignore` and `.dockerignore`). Running `python scripts/setup_models.py` explicitly fetches only redistributable permissive/attribution weights directly from Hugging Face onto the user's machine under each upstream author's license terms.
 
-## Active Phase 2 Offline Speech Models (`model_cache/` via `scripts/setup_models.py`)
+---
 
-| Component | Target Languages | Runtime License | Model Weight License | Mandatory Attribution & Notes |
-| --- | --- | --- | --- | --- |
-| **Systran/faster-whisper-small** (optional `faster-whisper-base`) | `kn`, `ta`, `te`, `hi`, `en` | MIT (`faster-whisper`, `CTranslate2`) | **MIT** (OpenAI Whisper weights) | Preserve MIT notices. Runs CPU `INT8` by default or optional CUDA (`SVARAPRANA_STT_DEVICE=cuda`). |
-| **AI4Bharat VITS Rasa 13** (`ai4bharat/vits_rasa_13` / `MatiasLin/sherpa-onnx-vits-rasa-13`) | `kn`, `ta`, `te` | MIT (`onnxruntime` & exporter) | **CC-BY-4.0** | Mandatory Attribution: *Ashwin Sankar et al., "VITS TTS for Indian Languages", AI4Bharat (2024)*. Output synthesized at 24 kHz with gentle elder pacing. Does not include `hi` or `en`. |
-| **Kokoro-82M** (`hexgrad/Kokoro-82M` / `onnx-community/Kokoro-82M-v1.0-ONNX`) | `en`, `hi` | Apache-2.0 / MIT (`onnxruntime`) | **Apache-2.0** | Preserve Apache-2.0 notices. Uses pure-Python zero-GPL phoneme frontends (`misaki==0.7.4` Apache-2.0 lexicons + rule-based English/Devanagari-to-IPA in `voice/text_frontend.py`) avoiding `phonemizer`/`espeakng-loader` (`GPL-3.0`). |
-| **Native Device / Browser TTS Fallback** | Matching OS locale only | Platform OS / Browser License | Platform OS License | Used strictly when offline model weights are uncached/unavailable, matching regional BCP-47 locale only (never silent English fallback). |
+## 1. Speech Models (Verified Upstream & Converted Provenance)
 
-## Excluded / Disabled Services
+Verified against Hugging Face Hub API metadata (`2026-11-27`) across both upstream source repositories and converted runtime ONNX / CTranslate2 artifacts:
 
-- **Sarvam AI**: Disabled by default (`SVARAPRANA_SARVAM_ENABLED=false`) to guarantee zero paid API expenditure.
-- **Unofficial `edge-tts`**: Excluded from runtime dependencies and architecture due to Microsoft consumer service-term restrictions.
-- **GPL `phonemizer` / `espeakng-loader` / `eSpeak-NG` & LGPL `num2words`**: Excluded from runtime dependencies in favor of pure-Python `voice/text_frontend.py` + `misaki==0.7.4` JSON lexicons.
+| Component | Converted Artifact (Runtime) | Converted License | Upstream Provenance | Upstream License | Upstream Gate | Size (`setup_models.py`) | Redistribution & Attribution Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Kannada ASR** | `OpenVoiceOS/ai4bharat-indicconformer-kn-onnx` (`model.int8.onnx`) | **MIT** | `ai4bharat/indicconformer_stt_kn_hybrid_ctc_rnnt_large` | **MIT** | `auto` (un-gated ONNX mirror) | `131.30 MB` | Pure NumPy + `onnxruntime` CTC decoding (`voice/indicconformer_stt.py`). Preserve AI4Bharat & OpenVoiceOS MIT copyright/permission notices. |
+| **Telugu ASR** | `OpenVoiceOS/ai4bharat-indicconformer-te-onnx` (`model.int8.onnx`) | **MIT** | `ai4bharat/indicconformer_stt_te_hybrid_ctc_rnnt_large` | **MIT** | `auto` (un-gated ONNX mirror) | `131.30 MB` | Pure NumPy + `onnxruntime` CTC decoding (`voice/indicconformer_stt.py`). Preserve AI4Bharat & OpenVoiceOS MIT copyright/permission notices. |
+| **Multilingual ASR** (`ta`, `hi`, `en` + fallback) | `Systran/faster-whisper-small` (`INT8` CTranslate2) | **MIT** | `openai/whisper-small` | **Apache-2.0** (earlier OpenAI Whisper MIT) | `False` | `463.69 MB` | Preserve OpenAI Whisper & Systran MIT/Apache-2.0 copyright notices. Optional smaller `base` profile supported via `SVARAPRANA_WHISPER_MODEL=base`. |
+| **Voice Activity Detection** | Bundled `faster_whisper.vad` (ONNX) | **MIT** | `snakers4/silero-vad` | **MIT** | `False` | Bundled in `faster-whisper` | Adapted inside `faster_whisper/vad.py` under MIT License. |
+| **Indic TTS** (`kn`, `ta`, `te`) | `MatiasLin/sherpa-onnx-vits-rasa-13` | **CC-BY-4.0** | `ai4bharat/vits_rasa_13` | **CC-BY-4.0** | `auto` (un-gated ONNX mirror) | `117.63 MB` | **Mandatory Attribution:** *Ashwin Sankar et al., "VITS TTS for Indian Languages", AI4Bharat (2024).* Synthesized at 24 kHz with gentle elder pacing and post-processing; CC-BY-4.0 requires author credit and indication of changes/adaptation. |
+| **Hindi & English TTS** (`hi`, `en`) | `onnx-community/Kokoro-82M-v1.0-ONNX` (`quantized`) | **Apache-2.0** | `hexgrad/Kokoro-82M` | **Apache-2.0** | `False` | `91.07 MB` | Preserve Apache-2.0 notices for `hexgrad` and `onnx-community`. Paired with pure-Python zero-GPL phoneme frontends in `voice/text_frontend.py`. |
 
-## Bundled Frontend Typography (`assets/fonts/`, Offline SIL OFL-1.1)
+- **Total Verified One-Time Model Download**: `934.99 MB` (`~0.93 GB`) into gitignored `./model_cache/`.
+- **Optional Paid/Cloud Services (Disabled by Default)**: Sarvam AI integration (`voice/sarvam_tts.py`) is strictly disabled by default (`SVARAPRANA_SARVAM_ENABLED=false`) so zero paid API keys are needed or invoked.
+- **Excluded Incompatible Packages**: Unofficial `edge-tts` is excluded from architecture and dependencies; GPL-licensed `phonemizer`, `espeakng-loader`, `eSpeak-NG`, and LGPL `num2words` are excluded in favor of pure-Python rule-based normalization and `misaki==0.7.4` lexicon tables.
 
-All web typography assets are bundled locally in `assets/fonts/` (and synchronized into `public/assets/fonts/` via `build_index.py`) so no external font CDN requests occur at runtime. Full per-package license texts are retained alongside the `.woff2` font files in `assets/fonts/*-LICENSE.txt`.
+---
 
-| Font Family | Package / Source | License | Usage |
+## 2. Text Normalization, Phonemization & Python Runtime (`requirements.txt`)
+
+Verified installed package metadata in build/runtime environment:
+
+| Package | Version | Verified License | Role |
 | --- | --- | --- | --- |
-| **Cormorant Garamond** (`500`, `600`) | `@fontsource/cormorant-garamond` (Christian Thalmann / Catharsis Fonts) | **SIL OFL-1.1** | Brand wordmark ("SvaraPrana") |
-| **Playfair Display** (`500`, `600`) | `@fontsource/playfair-display` (Claus Eggers Sørensen) | **SIL OFL-1.1** | Selected English editorial headings |
-| **Manrope** (`400`, `500`, `600`, `700`) | `@fontsource/manrope` (Mikhail Sharanda) | **SIL OFL-1.1** | Readable English UI & body typography |
-| **Noto Sans** (`400`, `600`) | `@fontsource/noto-sans` (Google Fonts) | **SIL OFL-1.1** | Pan-Latin fallback & numerals |
-| **Noto Sans Kannada** (`400`, `600`) | `@fontsource/noto-sans-kannada` (Google Fonts) | **SIL OFL-1.1** | Native Kannada (`kn`) headings & copy |
-| **Noto Sans Tamil** (`400`, `600`) | `@fontsource/noto-sans-tamil` (Google Fonts) | **SIL OFL-1.1** | Native Tamil (`ta`) headings & copy |
-| **Noto Sans Telugu** (`400`, `600`) | `@fontsource/noto-sans-telugu` (Google Fonts) | **SIL OFL-1.1** | Native Telugu (`te`) headings & copy |
-| **Noto Sans Devanagari** (`400`, `600`) | `@fontsource/noto-sans-devanagari` (Google Fonts) | **SIL OFL-1.1** | Native Hindi (`hi`) headings & copy |
+| `fastapi` | `0.141.1` | MIT | HTTP API & lifespan server |
+| `uvicorn[standard]` | `0.52.4` | BSD-3-Clause | ASGI server |
+| `pydantic` | `2.13.5` | MIT | Schema & payload validation |
+| `python-multipart` | `0.0.32` | Apache-2.0 | Form / webhook parsing |
+| `numpy` | `2.5.3` | BSD-3-Clause / 0BSD / MIT / Zlib / CC0-1.0 | DSP buffers, mel filterbank, waveform post-processing |
+| `scipy` | `1.18.1` | BSD-3-Clause | Resampling, filtering, autocorrelation |
+| `httpx` | `0.28.1` | BSD-3-Clause | TestClient & HTTP utilities |
+| `python-dotenv` | `1.2.4` | BSD-3-Clause | Optional `.env` loading |
+| `PyYAML` | `6.0.3` | MIT | Config validation |
+| `pytest` | `9.2.0` | MIT | Automated test suite |
+| `faster-whisper` | `1.2.1` | MIT | Whisper inference & Silero VAD |
+| `ctranslate2` | `4.9.1` | MIT | INT8 CPU Whisper runtime |
+| `onnxruntime` | `1.32.0` | MIT | IndicConformer, VITS, Kokoro inference |
+| `av` (PyAV) | `19.0.2` | BSD-3-Clause | In-memory WebM/Opus/WAV audio decoding (bundles LGPL/Apache-compatible shared FFmpeg builds; zero GPL subprocess tools invoked) |
+| `tokenizers` | `0.23.3` | Apache-2.0 | Tokenizer utilities |
+| `huggingface-hub` | `1.30.0` | Apache-2.0 | Explicit model setup downloads (`scripts/setup_models.py`) |
+| `misaki` | `0.7.4` | Apache-2.0 | English pronunciation lexicon JSON tables (used directly without GPL `espeakng-loader`) |
+| `addict` | `2.4.0` | MIT (`upstream repository license`; unlisted in PyPI metadata) | Nested dict helper required by `misaki` |
+| `regex` | `2026.11.25` | Apache-2.0 / CNRI-Python | Text normalization regex engine |
+
+---
+
+## 3. Mobile / Flutter Dependencies (`pubspec.yaml`)
+
+- **Flutter & Dart SDK** — BSD-3-Clause License (`flutter` framework & engine)
+- **`flutter_lints`** (`^5.0.0`) — BSD-3-Clause License (`dev_dependencies`)
+- Custom HTTP transport & UI components use Dart standard library (`dart:io`, `dart:convert`) with zero external pub packages.
+
+---
+
+## 4. Bundled Typography & Visual Assets (`assets/fonts/`, `assets/icons/`)
+
+All fonts are bundled locally inside `assets/fonts/` and synchronized into `public/assets/fonts/` by `build_index.py`, eliminating external font CDN requests at runtime. Full per-package license texts are retained verbatim alongside the fonts in `assets/fonts/*-LICENSE.txt`.
+
+| Font Family | Source / Author | License | Bundled Files |
+| --- | --- | --- | --- |
+| **Cormorant Garamond** | Catharsis Fonts / Christian Thalmann | **SIL OFL-1.1** | `CormorantGaramond.ttf`, `cormorant-garamond-latin-{500,600}-normal.woff2`, `cormorant-garamond-LICENSE.txt` |
+| **Playfair Display** | Claus Eggers Sørensen | **SIL OFL-1.1** | `PlayfairDisplay.ttf`, `playfair-display-latin-{500,600}-normal.woff2`, `playfair-display-LICENSE.txt` |
+| **Manrope** | Mikhail Sharanda | **SIL OFL-1.1** | `Manrope-Medium.ttf`, `manrope-latin-{400,500,600,700}-normal.woff2`, `manrope-LICENSE.txt` |
+| **Noto Sans** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-latin-{400,600}-normal.woff2`, `noto-sans-LICENSE.txt` |
+| **Noto Sans Kannada** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-kannada-kannada-{400,600}-normal.woff2`, `noto-sans-kannada-LICENSE.txt` |
+| **Noto Sans Tamil** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-tamil-tamil-{400,600}-normal.woff2`, `noto-sans-tamil-LICENSE.txt` |
+| **Noto Sans Telugu** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-telugu-telugu-{400,600}-normal.woff2`, `noto-sans-telugu-LICENSE.txt` |
+| **Noto Sans Devanagari** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-devanagari-devanagari-{400,600}-normal.woff2`, `noto-sans-devanagari-LICENSE.txt` |
+
+Custom application SVG/PNG icons in `assets/icons/` (`svaraprana-mark.svg`, `icon-192.*`, `icon-512.*`, `app-logo.png`, `favicon.png`) are original assets authored for SvaraPrana under [`LICENSE`](LICENSE).

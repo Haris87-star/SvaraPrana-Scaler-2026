@@ -1,5 +1,7 @@
 .git
 .env
+.env.*
+!.env.example
 .venv
 env
 venv
@@ -26,9 +28,15 @@ public/js
 model_cache
 data
 *.db
+*.sqlite*
 *.db-journal
 *.db-wal
 *.db-shm
+*.wav
+*.mp3
+*.webm
+*.ogg
+*.m4a
 *.pdf
 __pycache__
 *.pyc

@@ -1,8 +1,0 @@
-{
-  "version": 2,
-  "cleanUrls": true,
-  "rewrites": [
-    { "source": "/download/app-release.apk", "destination": "/app-release.apk" },
-    { "source": "/(.*)", "destination": "/index.html" }
-  ]
-}
