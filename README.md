@@ -54,7 +54,7 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
 
 ---
 
-## Round 2 Phase 5 Enhancements (Signature Edition — Quiet Luxury Healthcare Experience)
+## Round 2 Phase 5 & 5.1 Enhancements (Signature Edition — Quiet Luxury Healthcare Experience)
 
 ### 1. Quiet Luxury Color Tokens & Local Typography (`index.html`, `lib/theme/svaraprana_theme.dart`, `assets/fonts/`)
 - **Hospitality-Caliber Palette**: Deep Forest (`#173C34`) navigation rail and voice medallion, Warm Ivory (`#F7F4ED`) canvas, Porcelain (`#FFFCF7`) editorial cards with hairline borders, Champagne Gold (`#B99A60`) decorative dividers/rings, Soft Sage (`#DCE5D8`) verified accents, Charcoal (`#222824`) readable copy, and Muted Terracotta (`#AD5145`) alerts paired with explicit text and icons (`WCAG 2.2 AA`).
@@ -63,15 +63,13 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
   - Flutter TTF (`pubspec.yaml`, `assets/fonts/`): `CormorantGaramond.ttf`, `PlayfairDisplay.ttf`, `Manrope-Medium.ttf`.
   - License compliance documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-### 2. Original Vector Identity & Five Refined Editorial Views (`assets/icons/`, `index.html`, `lib/main.dart`)
+### 2. Phase 5.1 Composition, Voice UX & Privacy Polish (`index.html`, `storage/db.py`, `lib/main.dart`)
 - **Custom SVG Emblem**: Deep Forest & Champagne Gold breath-vessel + acoustic cadence mark (`assets/icons/svaraprana-mark.svg`, `icon-192.svg`, `icon-512.svg`, `icon-192.png`, `icon-512.png`, `app-logo.png`, `favicon.png`), synchronized across `manifest.json`, `public/manifest.webmanifest`, and FastAPI (`/favicon.png`).
-- **5 Accessible Screens (Web & Responsive Desktop/Tablet/Mobile)**:
-  1. **Patient Home (`tab-home`)**: Localized time-aware greeting, medication progress track, next scheduled dose quick confirmation, follow-up notice, and primary Forest Voice Check-In CTA positioned cleanly above the fold on both desktop and mobile (`390×844` / `360×800`).
-  2. **Signature Voice Companion (`tab-vitality`)**: Dominant Deep Forest circular medallion with Champagne concentric rings driven strictly by real Web Audio `AnalyserNode` RMS levels (zero fake waves; honors `prefers-reduced-motion: reduce`), 11 real state transitions (`Ready`, `Listening`, `Speech detected`, `Waiting`, `Processing`, `Speaking`, `Clarification required`, `Confirmation required`, `Microphone error`, `Audio quality warning`, `Session expired`), transcript log, Repeat/Stop controls, keypad fallback (`1`/`2`/`0`/`9`), and collapsible non-clinical acoustic & RAM-zero strip.
-  3. **Medications & Care Schedule (`tab-medication`)**: Icon+text+color state badges, manual confirmation/undo, reminder scheduling, and caregiver-approved Jan Aushadhi refills.
-  4. **Caregiver Workspace (`tab-escalation`)**: Elder context summary, last interaction timestamp, 6-state Caregiver Follow-Up Intelligence, care circle contacts, WhatsApp digest, honest GPS / simulated `108` drill, and DPDP consent + instant telemetry erasure.
-  5. **Profile & Language (`tab-profile`)**: Elder profile editor (`PUT /api/patients/{id}`) plus independent 5-language Elder Spoken & Caregiver Dashboard UI i18n persisted to SQLite & `localStorage`.
-- **Visual QA Captures**: Verified desktop (`1440×900`, `1366×768`), tablet (`768×1024`), mobile (`390×844`, `360×800`), Tamil UI persistence, and clarification/confirmation screenshots inspected under gitignored `scratch/phase5_visual_qa/` with `0` console errors, `0` failed local asset fetches, and `scrollWidth <= innerWidth` across every viewport.
+- **Home Composition (~60% / ~40%)**: Dominant Deep Forest `"I'm here to listen."` Voice Companion hero paired with a clean daily medication timeline, compact next scheduled dose, contextual follow-up notice (shown only when needed), and visible spoken language selector.
+- **Signature Voice Companion**: Single context-aware primary control (`Begin check-in`, `Speak now`, `Listening`, `Processing`, `Speaking`, `Continue conversation`, `Try again`), prominent current medication question, accessible `Yes, I took it.` / `No, not yet.` / `I'm not sure.` confirmation box, human-readable **SvaraPrana** / **You** journal labels, zero raw session IDs or internal tags, and a collapsible **System information** drawer for technical metrics.
+- **Structured Medication Schedule & Actionable Caregiver Workspace**: Medicines grouped cleanly by Morning/Afternoon/Evening with separated time/instruction/stock/check-in tiles, illustrative pharmacy reference estimates, safe secondary management drawer with deletion confirmation, and a caregiver timeline replacing static tiles while retaining all 6 backend adherence states (`"No unresolved check-ins"` when empty).
+- **Locale-Aware Timestamps, 5-Language UI & Privacy Hygiene**: Human timestamps (`Today, 7:18 AM`), complete 5-language translations (`kn`, `ta`, `te`, `hi`, `en`) including schedule labels and footer notes, fictional masked demo contacts with disabled accidental dial triggers, and concrete non-overstated local processing notices (*"Voice processing runs locally on the application server. Recordings are not retained by default."*).
+- **Verified Runtime & Visual QA**: `1.311 GiB / 2 GiB` (`65.53%`) Docker memory with both Faster-Whisper Small INT8 STT and VITS Rasa 13 + Kokoro-82M TTS loaded; 15 desktop (`1440×900`, `1366×768`), tablet (`768×1024`), mobile (`390×844`, `360×800`), confirmation, and 5-language screenshots inspected in gitignored `scratch/phase5_1_visual_qa/` with zero console errors or horizontal overflow.
 
 ---
 

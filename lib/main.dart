@@ -76,10 +76,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       name: 'Savithri Devi',
       relation: 'Mother (Amma)',
       age: 68,
-      phone: '+919845012345',
+      phone: '+919000000101',
       language: 'kn',
       city: 'Bengaluru, Karnataka',
-      address: 'Indiranagar, Bengaluru',
+      address: 'Demo Residence, Bengaluru',
       phoneType: 'Nokia 105 (2G Keypad)',
       consentVoice: true,
       consentTelemetry: true,
@@ -1790,7 +1790,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   ],
                   const SizedBox(height: 6),
                   Text(
-                    'RAM buffer zeroed: ${_latestAcoustics!['ram_destruction']?['dpdp_compliant'] == true ? 'Verified (0 bytes retained)' : 'Checked'}',
+                    _latestAcoustics!['ram_destruction']?['dpdp_compliant'] ==
+                            true
+                        ? 'Audio buffer cleared after signal check (recordings not retained)'
+                        : 'Audio check completed locally',
                     style: const TextStyle(
                       fontSize: 12,
                       color: SvaraPranaTheme.sageDark,
@@ -2387,17 +2390,26 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                       c['name']?.toString() ?? '',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    subtitle: Text('${c['role']} • ${c['phone']}'),
+                    subtitle: Text(
+                      '${c['role']} • +91 ••••• ${(c['phone'] ?? '').toString().length >= 4 ? (c['phone'] ?? '').toString().substring((c['phone'] ?? '').toString().length - 4) : '0000'}',
+                    ),
                     trailing: Wrap(
                       spacing: 6,
                       children: [
                         IconButton(
-                          tooltip: 'Open phone dialer',
+                          tooltip:
+                              (c['phone'] ?? '').toString().startsWith('+919000')
+                                  ? 'Demo contact — calling disabled'
+                                  : 'Open phone dialer',
                           icon: const Icon(Icons.call_outlined),
                           onPressed:
-                              () => NativeBridge.dialPhone(
-                                c['phone']?.toString() ?? '',
-                              ),
+                              (c['phone'] ?? '').toString().startsWith('+919000')
+                                  ? () => _showSnack(
+                                    'Demo contact number: external calling disabled.',
+                                  )
+                                  : () => NativeBridge.dialPhone(
+                                    c['phone']?.toString() ?? '',
+                                  ),
                         ),
                         IconButton(
                           tooltip: 'Send WhatsApp care check-in',
@@ -2441,9 +2453,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Ephemeral Acoustic Telemetry Consent'),
+                  title: const Text('Save daily check-in summaries'),
                   subtitle: const Text(
-                    'Audio stays in volatile RAM and is zeroed immediately; zero raw recordings saved',
+                    'Voice processing runs locally; recordings are not retained by default',
                   ),
                   value: p.consentTelemetry,
                   onChanged: (val) => _toggleConsent(p.consentVoice, val),

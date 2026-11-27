@@ -345,10 +345,10 @@ class DatabaseManager:
                     "Savithri Devi",
                     "Mother (Amma)",
                     68,
-                    "+919845012345",
+                    "+919000000101",
                     "kn",
                     "Bengaluru, Karnataka",
-                    "Indiranagar, Bengaluru",
+                    "Demo Residence, Bengaluru",
                     "Nokia 105 (2G Keypad)",
                     1,
                     1,
@@ -360,10 +360,10 @@ class DatabaseManager:
                     "Ramaswamy Iyer",
                     "Father (Appa)",
                     74,
-                    "+919820067890",
+                    "+919000000102",
                     "ta",
                     "Madurai, Tamil Nadu",
-                    "KK Nagar, Madurai",
+                    "Demo Residence, Madurai",
                     "Samsung Guru (2G Keypad)",
                     1,
                     1,
@@ -375,10 +375,10 @@ class DatabaseManager:
                     "Shanti Sharma",
                     "Grandmother (Dadi)",
                     75,
-                    "+919741054321",
+                    "+919000000103",
                     "hi",
                     "Varanasi, Uttar Pradesh",
-                    "Lanka Road, Varanasi",
+                    "Demo Residence, Varanasi",
                     "JioPhone Keypad",
                     1,
                     1,
@@ -415,10 +415,10 @@ class DatabaseManager:
             )
 
             default_circle = [
-                ("amma_savithri", "Harish Hari", "Primary Caregiver (Son)", "+919845012345", 1, now),
-                ("amma_savithri", "Sai", "Secondary Caregiver", "+919820133445", 2, now),
-                ("amma_savithri", "Suresh Kumar", "Trusted Neighbor", "+919741244556", 2, now),
-                ("amma_savithri", "Dr. Arvind Swaminathan", "Family Geriatrician", "+919845122334", 3, now),
+                ("amma_savithri", "Meera Devi", "Demo Caregiver (Daughter)", "+919000000104", 1, now),
+                ("amma_savithri", "Karthik", "Demo Secondary Contact", "+919000000105", 2, now),
+                ("amma_savithri", "Rohan", "Demo Neighbor Contact", "+919000000106", 2, now),
+                ("amma_savithri", "Dr. Rao", "Demo Physician Reference", "+919000000107", 3, now),
             ]
             cur.executemany(
                 """
