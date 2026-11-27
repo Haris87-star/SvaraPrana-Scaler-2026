@@ -976,6 +976,162 @@ def get_audit_events(patient_id: Optional[str] = Query(default=None)):
 # --------------------------------------------------------------------------
 # Voice-First Session & Multilingual STT / NLU Endpoints
 # --------------------------------------------------------------------------
+
+# --------------------------------------------------------------------------
+# Phase 6.2: Voice Diagnostic Endpoint (read-only — NEVER modifies DB records)
+# --------------------------------------------------------------------------
+_DIAGNOSTIC_ACKS: Dict[str, str] = {
+    "kn": "ಧ್ವನಿ ಪರೀಕ್ಷೆ ಪೂರ್ಣಗೊಂಡಿದೆ.",
+    "ta": "குரல் சோதனை முடிந்தது.",
+    "te": "వాయిస్ పరీక్ష పూర్తయింది.",
+    "hi": "आवाज़ जांच पूरी हो गई है।",
+    "en": "Voice diagnostic check complete.",
+}
+
+
+class VoiceDiagnosticRequest(BaseModel):
+    language: str = Field(default="kn", description="Target language code (kn/ta/te/hi/en)")
+    audio_base64: Optional[str] = Field(default=None, description="Base64-encoded audio payload (WebM/WAV/PCM)")
+    sample_rate: int = Field(default=48000, ge=8000, le=96000)
+    text_input: Optional[str] = Field(default=None, max_length=500, description="Optional manual transcript for NLU test without audio")
+    include_tts: bool = Field(default=True, description="Synthesize non-personalized diagnostic playback acknowledgment")
+    tts_codec: str = Field(default="mp3")
+
+    @field_validator("language")
+    @classmethod
+    def _check_lang(cls, v: str) -> str:
+        from voice.intent_nlu import normalize_language_code
+        code = normalize_language_code(v, fallback=None)
+        if code is None:
+            raise ValueError(f"Unsupported language: {v}")
+        return code
+
+
+@app.post("/api/voice/diagnostic")
+def voice_diagnostic(req: VoiceDiagnosticRequest):
+    """
+    Phase 6.2 isolated voice diagnostic: returns STT metadata, signal quality, NLU classification,
+    and optional non-personalized TTS playback WITHOUT reading/writing any patient/medication record.
+    """
+    import time as _time
+    t0 = _time.perf_counter()
+    req_lang = req.language
+    result: Dict[str, Any] = {
+        "diagnostic": True,
+        "language": req_lang,
+        "db_modified": False,
+        "timestamp_utc": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime()),
+    }
+
+    # ---------- STT path ----------
+    stt_res: Optional[Dict[str, Any]] = None
+    audio_quality: Optional[Dict[str, Any]] = None
+    transcript: str = clean_text(req.text_input, 500) if req.text_input else ""
+
+    if req.audio_base64 and not transcript:
+        audio: Optional[np.ndarray] = None
+        try:
+            audio, fs = decode_audio_payload(
+                audio_base64=req.audio_base64,
+                sample_rate=req.sample_rate,
+                target_sr=16000,
+            )
+            audio_quality = assess_audio_quality(audio, fs=fs, language=req_lang)
+            stt_res = get_voice_router().stt_provider.transcribe(
+                b"",
+                language=req_lang,
+                sample_rate=fs,
+                audio_array=audio,
+                quality_report=audio_quality,
+            )
+            if stt_res.get("transcribed") and stt_res.get("transcript"):
+                transcript = stt_res["transcript"]
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            if audio is not None:
+                zero_audio_buffer(audio)
+
+    # ---------- NLU path (isolated empty med list, zero DB access) ----------
+    nlu: Optional[Dict[str, Any]] = None
+    if transcript:
+        nlu = classify_multilingual_intent(transcript=transcript, language=req_lang, medications=[])
+
+    # ---------- Generic non-personalized TTS check (optional) ----------
+    tts_diag: Optional[Dict[str, Any]] = None
+    if req.include_tts:
+        ack_text = _DIAGNOSTIC_ACKS.get(req_lang, _DIAGNOSTIC_ACKS["en"])
+        t_tts0 = _time.perf_counter()
+        try:
+            tts_out = get_voice_router().tts_provider.synthesize(
+                text=ack_text,
+                language=req_lang,
+                pace=0.92,
+                codec="wav" if str(req.tts_codec).strip().lower() == "wav" else "mp3",
+                is_personalized=False,
+            )
+            tts_ms = round((_time.perf_counter() - t_tts0) * 1000.0, 2)
+            tts_diag = {
+                "ok": bool(tts_out.get("ok")),
+                "provider": tts_out.get("provider"),
+                "model": tts_out.get("model"),
+                "codec": tts_out.get("codec"),
+                "mime_type": tts_out.get("mime_type"),
+                "tts_ms": tts_ms,
+                "inference_ms": tts_out.get("inference_ms"),
+                "cached": bool(tts_out.get("cached")),
+                "duration_sec": tts_out.get("duration_sec"),
+                "audio_bytes": tts_out.get("audio_bytes"),
+                "audio_base64": tts_out.get("audio_base64"),
+            }
+        except OfflineTTSError as exc:
+            tts_diag = {
+                "ok": False,
+                "error_code": exc.error_code,
+                "error": exc.message,
+                "tts_ms": round((_time.perf_counter() - t_tts0) * 1000.0, 2),
+            }
+
+    elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 2)
+
+    result.update({
+        "transcript": transcript or "",
+        "stt": {
+            "provider": (stt_res or {}).get("provider"),
+            "transcribed": stt_res.get("transcribed") if stt_res else None,
+            "requested_language": req_lang,
+            "detected_language": (stt_res or {}).get("detected_language"),
+            "language_probability": (stt_res or {}).get("language_probability"),
+            "stt_ms": (stt_res or {}).get("stt_ms"),
+            "confidence": (stt_res or {}).get("confidence"),
+            "cross_script_fallback": (stt_res or {}).get("cross_script_fallback", False),
+            "error_code": (stt_res or {}).get("error_code"),
+            "error": (stt_res or {}).get("error"),
+            "model": (stt_res or {}).get("model"),
+            "device": (stt_res or {}).get("device"),
+        } if stt_res is not None else None,
+        "audio_quality": {
+            "duration_sec": (audio_quality or {}).get("duration_sec"),
+            "rms_energy": (audio_quality or {}).get("rms_energy"),
+            "voiced_duration_sec": (audio_quality or {}).get("voiced_duration_sec"),
+            "primary_issue": (audio_quality or {}).get("primary_issue"),
+            "acceptable_for_stt": (audio_quality or {}).get("acceptable_for_stt"),
+            "signal_quality": (audio_quality or {}).get("signal_quality"),
+        } if audio_quality is not None else None,
+        "nlu": {
+            "intent": (nlu or {}).get("intent"),
+            "confidence": (nlu or {}).get("confidence"),
+            "detected_language": (nlu or {}).get("detected_language"),
+            "cross_script_phonetic": (nlu or {}).get("cross_script_phonetic"),
+            "needs_clarification": (nlu or {}).get("needs_clarification"),
+            "emergency_detected": (nlu or {}).get("emergency_detected"),
+        } if nlu is not None else None,
+        "tts": tts_diag,
+        "total_ms": elapsed_ms,
+    })
+    return result
+
+
 @app.post("/api/voice/session/start")
 def start_voice_session(req: VoiceSessionStartRequest):
     engine = VoiceConversationEngine(get_db())

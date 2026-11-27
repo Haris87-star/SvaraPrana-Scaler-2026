@@ -1977,6 +1977,14 @@
                   <h4 style="font-size:0.95rem;margin:0;" data-i18n="diag_title">Live voice pipeline diagnostics</h4>
                   <span id="diagStatusBadge" class="badge">Active</span>
                 </div>
+                <div class="btn-row" style="margin-bottom:8px; align-items:center;">
+                  <button id="btnRunIsolatedDiag" class="btn btn-secondary btn-sm" type="button">Record diagnostic sample</button>
+                  <button id="btnRetryIsolatedDiag" class="btn btn-secondary btn-sm" type="button" style="display:none;">Retry sample</button>
+                  <span id="isoDiagDbBadge" class="badge badge--sage">Isolated · No records modified</span>
+                </div>
+                <div id="isoDiagStatusText" class="item-sub" style="margin-bottom:8px;">
+                  Speak a short phrase in the selected voice language to inspect raw STT, TTS timing, and intent without altering any medication record.
+                </div>
                 <div id="voiceDiagnosticsGrid" class="metric-grid"></div>
               </div>
               <div id="hesitationGuidanceBox" class="notice" data-i18n="hesitation_note">
@@ -3629,6 +3637,9 @@
         playbackAudio: null,
         unlockCtx: null,
         recordStartedAt: 0,
+        recFinishedAt: 0,
+        voicedFramesCount: 0,
+        isoDiagListening: false,
         diag: {
           spokenLang: 'kn',
           sttSentLang: 'kn',
@@ -3639,10 +3650,14 @@
           sttProvider: '—',
           rawTranscript: '—',
           detectedLang: '—',
+          nluIntent: '—',
           sttLatencyMs: null,
+          ttsLatencyMs: null,
+          totalTurnMs: null,
           ttsProvider: '—',
           ttsMime: '—',
           playbackStatus: 'Ready',
+          dbModified: 'No (Isolated)',
           lastError: 'None'
         },
         uiLang: localStorage.getItem('svaraprana_ui_lang') || 'en',
@@ -3698,16 +3713,20 @@
         const tiles = [
           ['Spoken language', d.spokenLang || '—'],
           ['Sent to STT', d.sttSentLang || '—'],
-          ['Whisper config', d.modelLangConfig || '—'],
+          ['ASR config', d.modelLangConfig || '—'],
           ['Recording duration', d.recDurationMs ? d.recDurationMs + ' ms' : '0 ms'],
           ['Upload size & type', (d.recSizeBytes ? d.recSizeBytes + ' B' : '0 B') + ' · ' + (d.recMime || '—')],
           ['STT provider', d.sttProvider || '—'],
           ['Raw transcript', d.rawTranscript || '—'],
           ['Detected language', d.detectedLang || '—'],
+          ['Detected intent', d.nluIntent || '—'],
           ['STT latency', d.sttLatencyMs != null ? d.sttLatencyMs + ' ms' : '—'],
+          ['TTS latency', d.ttsLatencyMs != null ? d.ttsLatencyMs + ' ms' : '—'],
+          ['Total post-rec time', d.totalTurnMs != null ? d.totalTurnMs + ' ms' : '—'],
           ['TTS provider', d.ttsProvider || '—'],
           ['TTS MIME / size', d.ttsMime || '—'],
           ['Playback status', d.playbackStatus || 'Ready'],
+          ['DB impact', d.dbModified || 'No'],
           ['Last error', d.lastError || 'None']
         ];
         grid.innerHTML = '';
@@ -4970,10 +4989,58 @@
         });
       }
 
+      function playBase64AudioClip(b64, mimeType, lang, mySeq, statusEl, ttsProvider, ttsLatMs) {
+        const binStr = atob(b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
+        const mime = mimeType || 'audio/mpeg';
+        const blob = new Blob([bytes], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const audio = state.playbackAudio || new Audio();
+        state.playbackAudio = audio;
+        audio.volume = 1.0;
+        audio.muted = false;
+        audio.src = url;
+        state.activeAudio = audio;
+        state.activeAudioUrl = url;
+        state.isSpeaking = true;
+        state.diag.ttsProvider = ttsProvider || 'offline_tts';
+        state.diag.ttsMime = mime + ' (' + bytes.length + ' B)';
+        if (ttsLatMs != null) state.diag.ttsLatencyMs = ttsLatMs;
+        if (state.recFinishedAt) {
+          state.diag.totalTurnMs = Math.max(0, Date.now() - state.recFinishedAt);
+          state.recFinishedAt = 0;
+        }
+        state.diag.playbackStatus = 'Playing (' + lang + ')';
+        renderVoiceDiagnostics();
+        setVoicePhase('speaking');
+        audio.onended = () => {
+          if (mySeq === state.speechSeq) {
+            state.diag.playbackStatus = 'Completed (' + lang + ')';
+            if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok') + ' · ' + (ttsProvider || 'TTS'); }
+            renderVoiceDiagnostics();
+          }
+          handleSpeechEnded(mySeq);
+        };
+        audio.onerror = () => {
+          if (mySeq === state.speechSeq) {
+            const mediaErr = audio.error ? ('MediaError code ' + audio.error.code) : 'Audio element playback error';
+            state.diag.playbackStatus = 'Playback error';
+            state.diag.lastError = mediaErr;
+            if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = mediaErr; }
+            renderVoiceDiagnostics();
+            showToast(t('audio_playback_failed'), true);
+          }
+          handleSpeechEnded(mySeq);
+        };
+        return audio.play();
+      }
+
       async function speakText(text, langCode, opts) {
         if (!text) return false;
         const lang = normalizeSpokenLang(langCode || getSelectedSpokenLang(), 'kn');
         const statusEl = opts && opts.statusElId ? el(opts.statusElId) : null;
+        const isGenericPrompt = Boolean(opts && opts.isGeneric === true);
         state.lastSpokenText = text;
         state.lastSpokenLang = lang;
         if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
@@ -4992,68 +5059,36 @@
         if (statusEl) { statusEl.className = 'badge badge--caution'; statusEl.textContent = t('test_voice_playing'); }
         renderVoiceDiagnostics();
 
+        const tTtsStart = performance.now();
         try {
           const ctrl = new AbortController();
           state.ttsAbortController = ctrl;
+          const payload = {
+            text: text,
+            language: lang,
+            pace: 0.92,
+            codec: 'mp3',
+            is_personalized: !isGenericPrompt
+          };
+          if (!isGenericPrompt) {
+            payload.patient_id = state.activePatientId;
+            payload.session_id = state.sessionId;
+          }
           const res = await fetch(API_BASE + '/api/tts/synthesize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: ctrl.signal,
-            body: JSON.stringify({
-              text: text,
-              language: lang,
-              patient_id: state.activePatientId,
-              session_id: state.sessionId,
-              pace: 0.92,
-              codec: 'mp3',
-              is_personalized: true
-            })
+            body: JSON.stringify(payload)
           });
 
           const data = await res.json().catch(() => ({}));
           if (mySeq !== state.speechSeq) return false;
+          const ttsLatMs = Math.round(performance.now() - tTtsStart);
 
           if (res.ok && data.audio_base64) {
-            const binStr = atob(data.audio_base64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
             const mime = data.mime_type || (data.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
-            const blob = new Blob([bytes], { type: mime });
-            const url = URL.createObjectURL(blob);
-            const audio = state.playbackAudio || new Audio();
-            state.playbackAudio = audio;
-            audio.volume = 1.0;
-            audio.muted = false;
-            audio.src = url;
-            state.activeAudio = audio;
-            state.activeAudioUrl = url;
-            state.isSpeaking = true;
-            state.diag.ttsProvider = data.provider || 'offline_tts';
-            state.diag.ttsMime = mime + ' (' + bytes.length + ' B)';
-            state.diag.playbackStatus = 'Playing (' + lang + ')';
-            renderVoiceDiagnostics();
-            setVoicePhase('speaking');
-            audio.onended = () => {
-              if (mySeq === state.speechSeq) {
-                state.diag.playbackStatus = 'Completed (' + lang + ')';
-                if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok') + ' · ' + (data.provider || 'TTS'); }
-                renderVoiceDiagnostics();
-              }
-              handleSpeechEnded(mySeq);
-            };
-            audio.onerror = () => {
-              if (mySeq === state.speechSeq) {
-                const mediaErr = audio.error ? ('MediaError code ' + audio.error.code) : 'Audio element playback error';
-                state.diag.playbackStatus = 'Playback error';
-                state.diag.lastError = mediaErr;
-                if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = mediaErr; }
-                renderVoiceDiagnostics();
-                showToast(t('audio_playback_failed'), true);
-              }
-              handleSpeechEnded(mySeq);
-            };
             try {
-              await audio.play();
+              await playBase64AudioClip(data.audio_base64, mime, lang, mySeq, statusEl, data.provider || 'offline_tts', ttsLatMs);
               return true;
             } catch (playErr) {
               if (mySeq !== state.speechSeq) return false;
@@ -5190,6 +5225,7 @@
         }
         state.isStartingSession = true;
         state.sessionCompleted = false;
+        state.recFinishedAt = 0;
         state.lastConfirmedMedName = '';
         if (el('btnCorrectLastConfirm')) el('btnCorrectLastConfirm').style.display = 'none';
         setVoicePhase('processing');
@@ -5259,6 +5295,10 @@
         const langToSend = getSelectedSpokenLang();
         state.diag.spokenLang = langToSend;
         state.diag.sttSentLang = langToSend;
+        state.diag.nluIntent = '…';
+        state.diag.ttsLatencyMs = null;
+        state.diag.totalTurnMs = null;
+        if (!state.recFinishedAt) state.recFinishedAt = Date.now();
         if (recordingMeta) {
           state.diag.recDurationMs = recordingMeta.durationMs || 0;
           state.diag.recSizeBytes = recordingMeta.sizeBytes || 0;
@@ -5307,10 +5347,12 @@
             state.diag.sttProvider = stt.provider || 'faster_whisper_local';
             state.diag.rawTranscript = stt.transcript || '—';
             state.diag.detectedLang = stt.detected_language || (res.nlu && res.nlu.detected_language) || '—';
+            state.diag.nluIntent = (res.nlu && res.nlu.intent) || '—';
+            state.diag.dbModified = (Array.isArray(res.adherence_logged) && res.adherence_logged.length > 0) ? 'Check-in logged' : 'No';
             const sttLat = stt.latency_ms != null ? stt.latency_ms : (stt.stt_ms != null ? stt.stt_ms : stt.inference_ms);
             state.diag.sttLatencyMs = sttLat != null ? sttLat : null;
             if (stt.model) {
-              state.diag.modelLangConfig = stt.model + (stt.multilingual ? ' · multilingual' : '') + ' · task=' + (stt.task || 'transcribe') + ' · sent=' + (stt.requested_language || langToSend);
+              state.diag.modelLangConfig = stt.model + (stt.multilingual ? ' · multilingual' : ' · regional') + ' · task=' + (stt.task || 'transcribe') + ' · sent=' + (stt.requested_language || langToSend);
             }
             if (stt.error) state.diag.lastError = stt.error;
             renderVoiceDiagnostics();
@@ -5318,6 +5360,8 @@
             state.diag.sttProvider = dtmfDigit ? 'dtmf_keypad' : 'text_input';
             state.diag.rawTranscript = transcript;
             state.diag.detectedLang = (res.nlu && res.nlu.detected_language) || langToSend;
+            state.diag.nluIntent = (res.nlu && res.nlu.intent) || '—';
+            state.diag.dbModified = (Array.isArray(res.adherence_logged) && res.adherence_logged.length > 0) ? 'Check-in logged' : 'No';
             renderVoiceDiagnostics();
           }
 
@@ -5439,9 +5483,17 @@
 
       async function finishAndSubmitRecording() {
         if (!state.isListening) return;
+        // Immediate (<50ms) visual acknowledgment on finish before stop/encode/upload
+        state.isListening = false;
+        state.isSubmittingTurn = true;
+        state.recFinishedAt = Date.now();
+        el('btnStopVoice').disabled = false;
+        setVoicePhase('processing');
+        if (el('voiceStateText')) el('voiceStateText').textContent = t('voice_prompt_processing');
+
         const recorder = state.mediaRecorder;
         const recordedMime = (recorder && recorder.mimeType) || 'audio/webm';
-        const recDurationMs = state.recordStartedAt ? Math.max(0, Date.now() - state.recordStartedAt) : 0;
+        const recDurationMs = state.recordStartedAt ? Math.max(0, state.recFinishedAt - state.recordStartedAt) : 0;
 
         if (recorder && recorder.state !== 'inactive') {
           await new Promise((resolve) => {
@@ -5494,12 +5546,135 @@
           renderVoiceDiagnostics();
           await submitVoiceTurn({ audioSamples: fallbackSamples, recordingMeta: recMeta });
         } else {
+          state.isSubmittingTurn = false;
           state.pendingRetry = true;
           state.diag.lastError = 'No non-empty audio chunks captured (' + blobs.length + ' chunks)';
           renderVoiceDiagnostics();
           setVoicePhase('audio_quality_warning');
           el('voiceStateText').textContent = t('voice_prompt_retry');
           showToast(t('voice_prompt_retry'), true);
+        }
+      }
+
+      async function toggleIsolatedDiagnosticRecording() {
+        const btnRun = el('btnRunIsolatedDiag');
+        const btnRetry = el('btnRetryIsolatedDiag');
+        const statusTxt = el('isoDiagStatusText');
+        const dbBadge = el('isoDiagDbBadge');
+        if (!btnRun || !statusTxt) return;
+
+        if (state.isoDiagListening) {
+          state.isoDiagListening = false;
+          btnRun.disabled = true;
+          btnRun.textContent = 'Processing diagnostic…';
+          statusTxt.textContent = 'Analyzing speech & TTS latency without touching medication records…';
+          const recorder = state.diagMediaRecorder;
+          const recMime = (recorder && recorder.mimeType) || 'audio/webm';
+          const recDurMs = state.diagRecordStartedAt ? Math.max(0, Date.now() - state.diagRecordStartedAt) : 0;
+          state.recFinishedAt = Date.now();
+          if (recorder && recorder.state !== 'inactive') {
+            await new Promise((resolve) => {
+              recorder.onstop = () => resolve();
+              recorder.ondataavailable = (ev) => {
+                if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data);
+              };
+              try { if (typeof recorder.requestData === 'function') recorder.requestData(); } catch (_) { }
+              try { recorder.stop(); } catch (_) { resolve(); }
+            });
+          }
+          if (state.diagStream) { state.diagStream.getTracks().forEach((tr) => tr.stop()); state.diagStream = null; }
+          state.diagMediaRecorder = null;
+          const chunks = state.diagMediaChunks.slice();
+          state.diagMediaChunks = [];
+
+          try {
+            const combined = new Blob(chunks, { type: recMime });
+            const lang = getSelectedSpokenLang();
+            state.diag.spokenLang = lang;
+            state.diag.sttSentLang = lang;
+            state.diag.recDurationMs = recDurMs;
+            state.diag.recSizeBytes = combined.size;
+            state.diag.recMime = combined.type || recMime;
+            renderVoiceDiagnostics();
+
+            const b64 = await blobToBase64(combined);
+            const tPost = performance.now();
+            const diagRes = await apiFetch('/api/voice/diagnostic', {
+              method: 'POST',
+              body: JSON.stringify({
+                language: lang,
+                audio_base64: b64,
+                sample_rate: 48000,
+                include_tts: true,
+                tts_codec: 'mp3'
+              })
+            });
+            const roundTripMs = Math.round(performance.now() - tPost);
+            const stt = diagRes.stt || {};
+            const nlu = diagRes.nlu || {};
+            const tts = diagRes.tts || {};
+
+            state.diag.sttProvider = stt.provider || '—';
+            state.diag.rawTranscript = diagRes.transcript || '—';
+            state.diag.detectedLang = stt.detected_language || nlu.detected_language || '—';
+            state.diag.nluIntent = nlu.intent || '—';
+            state.diag.sttLatencyMs = stt.stt_ms != null ? stt.stt_ms : null;
+            state.diag.ttsLatencyMs = tts.tts_ms != null ? tts.tts_ms : null;
+            state.diag.totalTurnMs = roundTripMs;
+            state.diag.ttsProvider = tts.provider || '—';
+            state.diag.modelLangConfig = (stt.model || '—') + ' · sent=' + (stt.requested_language || lang);
+            state.diag.dbModified = diagRes.db_modified === false ? 'No (Isolated)' : 'Check needed';
+            state.diag.lastError = stt.error || tts.error || 'None';
+            if (dbBadge) {
+              dbBadge.className = diagRes.db_modified === false ? 'badge badge--sage' : 'badge badge--emergency';
+              dbBadge.textContent = diagRes.db_modified === false ? 'Verified · 0 DB writes' : 'Unexpected DB change';
+            }
+            statusTxt.textContent = (diagRes.transcript ? ('Transcript: "' + diagRes.transcript + '" · Intent: ' + (nlu.intent || '—')) : ('No speech recognized (' + (stt.error_code || 'empty') + ')')) + ' · STT ' + (stt.stt_ms || 0) + 'ms · TTS ' + (tts.tts_ms || 0) + 'ms';
+
+            if (tts.ok && tts.audio_base64) {
+              const mySeq = ++state.speechSeq;
+              try {
+                await playBase64AudioClip(tts.audio_base64, tts.mime_type || 'audio/mpeg', lang, mySeq, null, tts.provider, tts.tts_ms);
+              } catch (_) { }
+            }
+            renderVoiceDiagnostics();
+          } catch (err) {
+            state.diag.lastError = (err && err.message) || 'Diagnostic failed';
+            statusTxt.textContent = 'Diagnostic error: ' + state.diag.lastError;
+            renderVoiceDiagnostics();
+          } finally {
+            btnRun.disabled = false;
+            btnRun.textContent = 'Record diagnostic sample';
+            if (btnRetry) btnRetry.style.display = 'inline-flex';
+          }
+          return;
+        }
+
+        if (state.isListening) stopAllAudioCaptureAndZeroBuffer(true);
+        stopActiveSpeech();
+        unlockBrowserAudio();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          statusTxt.textContent = t('st_mic_error');
+          return;
+        }
+        try {
+          state.diagStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          });
+          const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+          const mime = preferredTypes.find((mt) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mt)) || '';
+          const mr = mime ? new MediaRecorder(state.diagStream, { mimeType: mime }) : new MediaRecorder(state.diagStream);
+          state.diagMediaChunks = [];
+          state.diagMediaRecorder = mr;
+          mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data); };
+          mr.start(100);
+          state.diagRecordStartedAt = Date.now();
+          state.isoDiagListening = true;
+          btnRun.textContent = 'Stop & inspect';
+          if (btnRetry) btnRetry.style.display = 'none';
+          statusTxt.textContent = 'Listening in ' + getSelectedSpokenLang().toUpperCase() + '… Speak a natural sentence, then click "Stop & inspect".';
+        } catch (err) {
+          statusTxt.textContent = 'Mic error: ' + ((err && err.message) || 'unavailable');
         }
       }
 
@@ -5556,6 +5731,7 @@
         state.isListening = true;
         state.pendingRetry = false;
         state.speechDetectedInTurn = false;
+        state.voicedFramesCount = 0;
         state.recordStartedAt = Date.now();
         state.lastSpeechRmsAt = Date.now();
         state.recordedChunks = [];
@@ -5591,8 +5767,13 @@
               const nowMs = Date.now();
               if (rms >= 0.025) {
                 state.speechDetectedInTurn = true;
+                state.voicedFramesCount += 1;
                 state.lastSpeechRmsAt = nowMs;
                 setVoicePhase('speech_detected');
+              } else if (state.speechDetectedInTurn && state.voicedFramesCount >= 8 && (nowMs - state.lastSpeechRmsAt) >= 2200) {
+                // Elder-safe endpointing: submits only after >130ms voiced speech + 2.2s quiet pause
+                finishAndSubmitRecording();
+                return;
               } else if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 950) {
                 setVoicePhase('waiting');
                 el('voiceStateText').textContent = t('voice_prompt_waiting');
@@ -5622,7 +5803,7 @@
             const mr = mime ? new MediaRecorder(state.mediaStream, { mimeType: mime }) : new MediaRecorder(state.mediaStream);
             state.mediaRecorder = mr;
             mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data); };
-            mr.start(250);
+            mr.start(100);
           }
 
           state.maxRecordTimer = setTimeout(() => {
@@ -5895,7 +6076,15 @@
             const lang = getSelectedSpokenLang();
             const langDict = I18N[lang] || I18N.en;
             const sample = (langDict && langDict.test_voice_sample) || I18N.en.test_voice_sample;
-            speakText(sample, lang, { statusElId: 'testVoiceStatusBadge' });
+            speakText(sample, lang, { statusElId: 'testVoiceStatusBadge', isGeneric: true });
+          });
+        }
+        if (el('btnRunIsolatedDiag')) {
+          el('btnRunIsolatedDiag').addEventListener('click', toggleIsolatedDiagnosticRecording);
+        }
+        if (el('btnRetryIsolatedDiag')) {
+          el('btnRetryIsolatedDiag').addEventListener('click', () => {
+            if (!state.isoDiagListening) toggleIsolatedDiagnosticRecording();
           });
         }
 

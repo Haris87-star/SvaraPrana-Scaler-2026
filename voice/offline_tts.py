@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 import threading
@@ -74,18 +75,28 @@ _HPF_SOS = signal.butter(2, 75.0, btype="highpass", fs=TTS_SAMPLE_RATE, output="
 
 
 def _effective_ort_threads() -> int:
-    """Returns ONNX Runtime CPU thread count respecting container sched_affinity cleanly."""
+    """Returns ONNX Runtime CPU thread count respecting sched_affinity and Docker cgroups v2 quota."""
     env_val = os.getenv("SVARAPRANA_ORT_THREADS", "").strip()
     if env_val.isdigit() and int(env_val) > 0:
         return min(8, int(env_val))
+    avail = os.cpu_count() or 2
     try:
         if hasattr(os, "sched_getaffinity"):
-            avail = len(os.sched_getaffinity(0))
-            if avail > 0:
-                return min(4, max(1, avail))
+            aff = len(os.sched_getaffinity(0))
+            if aff > 0:
+                avail = aff
     except Exception:
         pass
-    return min(4, max(1, os.cpu_count() or 2))
+    try:
+        cpu_max_path = Path("/sys/fs/cgroup/cpu.max")
+        if cpu_max_path.is_file():
+            parts = cpu_max_path.read_text(encoding="utf-8").strip().split()
+            if len(parts) == 2 and parts[0] != "max" and parts[1].isdigit() and int(parts[1]) > 0:
+                cgroup_cpus = max(1, int(math.ceil(int(parts[0]) / float(int(parts[1])))))
+                avail = min(avail, cgroup_cpus)
+    except Exception:
+        pass
+    return min(4, max(1, avail))
 
 
 def _build_ort_session_options(ort: Any) -> Any:

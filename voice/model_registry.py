@@ -130,6 +130,48 @@ def get_kokoro_spec(variant: Optional[str] = None) -> ModelArtifactSpec:
     )
 
 
+def get_indicconformer_spec(language: str) -> ModelArtifactSpec:
+    """Returns MIT ONNX INT8 IndicConformer artifact spec derived from AI4Bharat Hybrid CTC-RNNT models."""
+    lang = (language or "kn").strip().lower().split("-")[0]
+    if lang == "te":
+        return ModelArtifactSpec(
+            model_id="ai4bharat-indicconformer-te-int8-onnx",
+            repo_id="OpenVoiceOS/ai4bharat-indicconformer-te-onnx",
+            license_name="MIT",
+            license_url="https://huggingface.co/OpenVoiceOS/ai4bharat-indicconformer-te-onnx",
+            attribution=(
+                "AI4Bharat IndicConformer Telugu Hybrid CTC-RNNT Large "
+                "(ai4bharat/indicconformer_stt_te_hybrid_ctc_rnnt_large, MIT License); "
+                "INT8 ONNX export by OpenVoiceOS/ai4bharat-indicconformer-te-onnx"
+            ),
+            rel_dir="indicconformer/te",
+            required_files={
+                "config.json": 40,
+                "vocab.txt": 500,
+                "model.int8.onnx": 100_000_000,
+            },
+            languages=("te",),
+        )
+    return ModelArtifactSpec(
+        model_id="ai4bharat-indicconformer-kn-int8-onnx",
+        repo_id="OpenVoiceOS/ai4bharat-indicconformer-kn-onnx",
+        license_name="MIT",
+        license_url="https://huggingface.co/OpenVoiceOS/ai4bharat-indicconformer-kn-onnx",
+        attribution=(
+            "AI4Bharat IndicConformer Kannada Hybrid CTC-RNNT Large "
+            "(ai4bharat/indicconformer_stt_kn_hybrid_ctc_rnnt_large, MIT License); "
+            "INT8 ONNX export by OpenVoiceOS/ai4bharat-indicconformer-kn-onnx"
+        ),
+        rel_dir="indicconformer/kn",
+        required_files={
+            "config.json": 40,
+            "vocab.txt": 500,
+            "model.int8.onnx": 100_000_000,
+        },
+        languages=("kn",),
+    )
+
+
 def verify_spec_cached(spec: ModelArtifactSpec, cache_dir: Optional[str | Path] = None) -> Dict[str, Any]:
     """Checks locally cached artifacts strictly by path and minimum byte size."""
     root = get_model_cache_dir(cache_dir)
@@ -162,9 +204,11 @@ def verify_spec_cached(spec: ModelArtifactSpec, cache_dir: Optional[str | Path] 
 
 
 def inspect_all_models(cache_dir: Optional[str | Path] = None) -> Dict[str, Any]:
-    """Inspects STT + TTS cache readiness without network access or model weight loading."""
+    """Inspects STT + regional IndicConformer + TTS cache readiness without network downloads."""
     root = get_model_cache_dir(cache_dir)
     stt = verify_spec_cached(get_stt_spec(), root)
+    ic_kn = verify_spec_cached(get_indicconformer_spec("kn"), root)
+    ic_te = verify_spec_cached(get_indicconformer_spec("te"), root)
     vits = verify_spec_cached(get_vits_rasa_spec(), root)
     kokoro = verify_spec_cached(get_kokoro_spec(), root)
 
@@ -178,6 +222,10 @@ def inspect_all_models(cache_dir: Optional[str | Path] = None) -> Dict[str, Any]
     return {
         "cache_dir": str(root),
         "stt": stt,
+        "stt_regional": {
+            "kn": ic_kn,
+            "te": ic_te,
+        },
         "tts": {
             "vits_rasa_13": vits,
             "kokoro_82m": kokoro,

@@ -1816,3 +1816,76 @@ def test_phase6_1_quiet_standalone_mic_rescue_without_false_silence(client):
     stt = router.stt_provider.transcribe(language="en", sample_rate=sr, audio_array=quiet_mic, quality_report=q)
     assert stt["transcribed"] is True
     assert stt["transcript"].strip() != ""
+
+
+def test_phase6_2_regional_indicconformer_kn_te_and_diagnostic_readonly(client: TestClient):
+    """Verifies IndicConformer ONNX native-script accuracy for kn/te and read-only /api/voice/diagnostic."""
+    from voice.model_registry import inspect_all_models
+    from voice.intent_nlu import classify_multilingual_intent
+    from voice.providers import get_voice_router
+
+    inv = inspect_all_models()
+    if not (inv["stt_regional"]["kn"]["cached"] and inv["stt_regional"]["te"]["cached"] and inv["tts"]["all_languages_ready"]):
+        pytest.skip("Regional IndicConformer or TTS weights not cached on this host")
+
+    router = get_voice_router()
+    cases = [
+        ("kn", "ಹೌದು, ನಾನು ಬೆಳಗಿನ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದೇನೆ.", "CONFIRM_TAKEN", (0x0C80, 0x0CFF)),
+        ("kn", "ಇಲ್ಲ, ನಾನು ಇನ್ನೂ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿಲ್ಲ.", "DENY_OR_SKIPPED", (0x0C80, 0x0CFF)),
+        ("kn", "ನನಗೆ ನೆನಪಿಲ್ಲ.", "UNCERTAIN_RESPONSE", (0x0C80, 0x0CFF)),
+        ("te", "అవును, నేను ఉదయం మాత్ర వేసుకున్నాను.", "CONFIRM_TAKEN", (0x0C00, 0x0C7F)),
+        ("te", "లేదు, నేను ఇంకా మాత్ర వేసుకోలేదు.", "DENY_OR_SKIPPED", (0x0C00, 0x0C7F)),
+        ("te", "నాకు గుర్తు లేదు.", "UNCERTAIN_RESPONSE", (0x0C00, 0x0C7F)),
+    ]
+
+    for lang, spoken_text, expected_intent, (lo_cp, hi_cp) in cases:
+        tts_res = router.tts_provider.synthesize(text=spoken_text, language=lang, codec="wav", is_personalized=False)
+        stt_res = router.stt_provider.transcribe(
+            base64.b64decode(tts_res["audio_base64"]),
+            language=lang,
+            sample_rate=24000,
+        )
+        assert stt_res["provider"] == "indicconformer_onnx"
+        assert stt_res["transcribed"] is True
+        tx = stt_res["transcript"]
+        assert any(lo_cp <= ord(c) <= hi_cp for c in tx), f"Expected native script for {lang}, got {tx!r}"
+        assert not any(0x0900 <= ord(c) <= 0x097F for c in tx), f"Unexpected Devanagari fallback for {lang}: {tx!r}"
+        assert stt_res["cross_script_fallback"] is False
+        assert stt_res["confidence"] >= 0.5
+        nlu = classify_multilingual_intent(tx, language=lang)
+        assert nlu["intent"] == expected_intent, f"[{lang}] text={tx!r} -> {nlu}"
+
+    # Verify /api/voice/diagnostic is strictly read-only against DB adherence & tablet stock
+    ov_before = client.get("/api/patients/amma_savithri/overview").json()
+    stock_before = [m["tablets_remaining"] for m in ov_before["medications"]]
+    logs_before = len(ov_before["adherence_logs"])
+
+    tts_sample = router.tts_provider.synthesize(
+        text="ಹೌದು, ನಾನು ಬೆಳಗಿನ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದೇನೆ.",
+        language="kn",
+        codec="wav",
+        is_personalized=False,
+    )
+    diag = client.post(
+        "/api/voice/diagnostic",
+        json={
+            "language": "kn",
+            "audio_base64": tts_sample["audio_base64"],
+            "sample_rate": 24000,
+            "include_tts": True,
+            "tts_codec": "mp3",
+        },
+    )
+    assert diag.status_code == 200
+    djson = diag.json()
+    assert djson["diagnostic"] is True
+    assert djson["db_modified"] is False
+    assert djson["stt"]["provider"] == "indicconformer_onnx"
+    assert djson["stt"]["requested_language"] == "kn"
+    assert djson["stt"]["detected_language"] == "kn"
+    assert djson["nlu"]["intent"] == "CONFIRM_TAKEN"
+    assert djson["tts"]["ok"] is True and djson["tts"]["audio_bytes"] > 500
+
+    ov_after = client.get("/api/patients/amma_savithri/overview").json()
+    assert [m["tablets_remaining"] for m in ov_after["medications"]] == stock_before
+    assert len(ov_after["adherence_logs"]) == logs_before

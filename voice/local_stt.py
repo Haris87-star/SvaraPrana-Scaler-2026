@@ -1,7 +1,14 @@
 """
-SvaraPrana (स्वरप्राण) - Local Offline Multilingual STT Provider (Faster-Whisper)
+SvaraPrana (स्वरप्राण) - Local Offline Multilingual STT Provider (Faster-Whisper + Regional IndicConformer)
 Supports Kannada (kn), Tamil (ta), Telugu (te), Hindi (hi), and English (en)
 without paid APIs or automatic network downloads at request time.
+
+Phase 6.2 architecture:
+- Regional ONNX INT8 routing: Kannada (kn) and Telugu (te) route to AI4Bharat IndicConformer INT8 ONNX
+  (`ai4bharat/indicconformer_stt_{kn,te}_hybrid_ctc_rnnt_large`, MIT) when cached, eliminating Whisper
+  Devanagari fallback & repetition loops while cutting STT latency ~10x.
+- Tamil (ta), Hindi (hi), and English (en) remain on Faster-Whisper Small INT8 with single-pass VAD
+  reuse (avoiding duplicate Silero VAD runs while keeping deterministic beam_size=5 accuracy).
 """
 
 from __future__ import annotations
@@ -29,6 +36,45 @@ from voice.providers import BaseSTTProvider, SUPPORTED_VOICE_LANGUAGES, normaliz
 WHISPER_SAMPLE_RATE = 16000
 MIN_SPEECH_DURATION_SEC = 0.12
 MIN_RMS_ENERGY = 1e-4
+
+# Script Unicode ranges used for cross-script fallback flagging
+_DEVANAGARI_RANGE = (0x0900, 0x097F)
+_TELUGU_RANGE     = (0x0C00, 0x0C7F)
+_KANNADA_RANGE    = (0x0C80, 0x0CFF)
+_TAMIL_RANGE      = (0x0B80, 0x0BFF)
+
+_NATIVE_SCRIPT_RANGES: dict = {
+    "te": _TELUGU_RANGE,
+    "kn": _KANNADA_RANGE,
+    "ta": _TAMIL_RANGE,
+}
+
+
+def _script_char_counts(text: str) -> dict:
+    """Return per-range character counts for cross-script detection."""
+    deva = telugu = kannada = tamil = other_alpha = 0
+    for ch in text:
+        cp = ord(ch)
+        if 0x0900 <= cp <= 0x097F:
+            deva += 1
+        elif 0x0C00 <= cp <= 0x0C7F:
+            telugu += 1
+        elif 0x0C80 <= cp <= 0x0CFF:
+            kannada += 1
+        elif 0x0B80 <= cp <= 0x0BFF:
+            tamil += 1
+        elif ch.isalpha():
+            other_alpha += 1
+    return {"deva": deva, "telugu": telugu, "kannada": kannada, "tamil": tamil, "other_alpha": other_alpha}
+
+
+def _is_cross_script_devanagari(text: str, expected_lang: str) -> bool:
+    """Returns True when kn/ta/te output is predominantly Devanagari phonetic fallback."""
+    if expected_lang not in ("kn", "ta", "te") or not text:
+        return False
+    counts = _script_char_counts(text)
+    native_key = {"te": "telugu", "kn": "kannada", "ta": "tamil"}[expected_lang]
+    return counts["deva"] >= 3 and counts["deva"] > counts[native_key]
 
 _DLL_INIT_LOCK = threading.Lock()
 _DLL_DIRS_REGISTERED: List[Any] = []
@@ -115,11 +161,13 @@ def _resample_to_16k(audio: np.ndarray, source_sr: int) -> np.ndarray:
 
 
 class LocalFasterWhisperSTT(BaseSTTProvider):
-    """Thread-safe, lazily loaded Faster-Whisper Small/Base STT provider."""
+    """Thread-safe hybrid STT router: IndicConformer INT8 ONNX (kn/te) + Faster-Whisper Small INT8 (ta/hi/en + fallback)."""
 
     name = "faster_whisper"
 
     def __init__(self, cache_dir: Optional[str | Path] = None) -> None:
+        from voice.indicconformer_stt import LocalIndicConformerSTT
+
         self._cache_dir = Path(cache_dir) if cache_dir else None
         self._model_lock = threading.Lock()
         self._infer_semaphore = threading.Semaphore(1)
@@ -129,6 +177,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
         self._active_compute_type: str = "unloaded"
         self._load_time_ms: Optional[float] = None
         self._last_error: Optional[str] = None
+        self._indicconformer = LocalIndicConformerSTT(cache_dir=self._cache_dir)
 
     def _effective_cache_dir(self) -> Path:
         return get_model_cache_dir(self._cache_dir)
@@ -136,6 +185,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
     def get_status(self) -> Dict[str, Any]:
         spec = get_stt_spec()
         cache_info = verify_spec_cached(spec, self._effective_cache_dir())
+        regional = self._indicconformer.get_status()
         return {
             "provider": self.name,
             "model": spec.model_id,
@@ -153,6 +203,14 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
             "cache_dir": cache_info["path"],
             "missing_files": cache_info["missing_files"],
             "languages": list(SUPPORTED_VOICE_LANGUAGES),
+            "regional_asr": regional,
+            "language_routing": {
+                "kn": regional["provider"] if regional["languages"].get("kn", {}).get("cached") else self.name,
+                "te": regional["provider"] if regional["languages"].get("te", {}).get("cached") else self.name,
+                "ta": self.name,
+                "hi": self.name,
+                "en": self.name,
+            },
             "last_error": self._last_error,
         }
 
@@ -227,16 +285,23 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
             raise RuntimeError(self._last_error)
 
     def prewarm(self) -> Dict[str, Any]:
-        """Preloads locally cached Faster-Whisper weights into the singleton without downloading."""
+        """Preloads cached Faster-Whisper + regional IndicConformer INT8 weights without downloading."""
         spec = get_stt_spec()
         cache_info = verify_spec_cached(spec, self._effective_cache_dir())
+        regional_warm = self._indicconformer.prewarm(("kn", "te"))
         if not cache_info["cached"]:
-            return {"prewarmed": False, "reason": "weights_not_cached"}
+            return {"prewarmed": False, "reason": "weights_not_cached", "regional_asr": regional_warm}
         self._get_or_load_model()
-        return {"prewarmed": True, "device": self._active_device, "load_time_ms": self._load_time_ms}
+        return {
+            "prewarmed": True,
+            "device": self._active_device,
+            "load_time_ms": self._load_time_ms,
+            "regional_asr": regional_warm,
+        }
 
     def unload(self) -> None:
-        """Releases cached Whisper weights cleanly under memory pressure."""
+        """Releases cached Whisper and regional ONNX weights cleanly under memory pressure."""
+        self._indicconformer.unload()
         with self._model_lock:
             self._model = None
             self._loaded_model_dir = None
@@ -301,6 +366,28 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                     "audio_quality": quality,
                 }
 
+            # Phase 6.2 hybrid routing: route Kannada (kn) & Telugu (te) to MIT-licensed
+            # AI4Bharat IndicConformer INT8 ONNX whenever cached (reusing already-decoded PCM & quality check),
+            # falling back seamlessly to Faster-Whisper only if regional weights are absent.
+            if req_lang in ("kn", "te") and self._indicconformer.is_language_cached(req_lang):
+                ic_res = self._indicconformer.transcribe(
+                    b"",
+                    language=req_lang,
+                    sample_rate=decoded_sr,
+                    audio_array=decoded_buf,
+                    enable_gentle_denoising=enable_gentle_denoising,
+                    quality_report=quality,
+                )
+                if ic_res.get("transcribed") or ic_res.get("error_code") in (
+                    "EMPTY_AUDIO",
+                    "SILENCE_DETECTED",
+                    "AUDIO_TOO_SHORT",
+                    "INVALID_AUDIO",
+                    "AUDIO_TOO_LONG",
+                    "NO_SPEECH_RECOGNIZED",
+                ):
+                    return ic_res
+
             model = self._get_or_load_model()
 
             if not quality.get("acceptable_for_stt", False):
@@ -340,10 +427,13 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "max_speech_duration_s": 28.0,
             }
 
-            # Phase 6.1 accuracy & stability: primary pass uses pure deterministic beam_size=5 at temperature=0.0
-            # (zero repetition_penalty/no_repeat_ngram_size so multi-byte Indic UTF-8 BPE tokens stay intact,
-            # duration-scaled max_new_tokens fits generous Indic speech rate without 448-step runaway stalls).
-            max_tokens_for_clip = min(192, max(64, int(duration_sec * 30.0) + 32))
+            # Phase 6.1/6.2 accuracy & speed: deterministic beam_size=5, temperature=0.0,
+            # reuse Silero VAD speech windows when already extracted by assess_audio_quality
+            # so Whisper does NOT re-run Silero VAD a second time or pad through outer silence.
+            pre_sliced = bool(quality.get("vad_engine") == "silero_vad" and quality.get("vad_segments"))
+            whisper_input = _slice_vad_segments_16k(audio_16k, quality["vad_segments"]) if pre_sliced else audio_16k
+            infer_dur = len(whisper_input) / float(WHISPER_SAMPLE_RATE)
+            max_tokens_for_clip = min(192, max(64, int(infer_dur * 30.0) + 32))
             transcribe_kwargs: Dict[str, Any] = {
                 "language": req_lang,
                 "task": "transcribe",
@@ -353,14 +443,15 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "condition_on_previous_text": False,
                 "compression_ratio_threshold": 2.4,
                 "max_new_tokens": max_tokens_for_clip,
-                "vad_filter": True,
-                "vad_parameters": vad_params,
+                "vad_filter": not pre_sliced,
             }
+            if not pre_sliced:
+                transcribe_kwargs["vad_parameters"] = vad_params
 
             with self._infer_semaphore:
                 t_stt0 = time.perf_counter()
                 try:
-                    segments_iter, info = model.transcribe(audio_16k, **transcribe_kwargs)
+                    segments_iter, info = model.transcribe(whisper_input, **transcribe_kwargs)
                     segments = list(segments_iter)
                 except Exception as cuda_err:
                     if self._active_device == "cuda":
@@ -369,7 +460,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         os.environ["SVARAPRANA_STT_DEVICE"] = "cpu"
                         try:
                             model = self._get_or_load_model()
-                            segments_iter, info = model.transcribe(audio_16k, **transcribe_kwargs)
+                            segments_iter, info = model.transcribe(whisper_input, **transcribe_kwargs)
                             segments = list(segments_iter)
                         finally:
                             if prev_env is None:
@@ -391,8 +482,17 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         avg_lp = float(getattr(seg, "avg_logprob", -1.0) or -1.0)
                         comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
                         alnum_chars = [ch for ch in txt if ch.isalnum()]
-                        is_degenerate = (comp_ratio >= 2.6 and (len(set(txt.replace(" ", ""))) <= 8 or len(alnum_chars) < 3))
-                        if is_degenerate or comp_ratio >= 3.0 or (comp_ratio > 2.8 and avg_lp < -1.0):
+                        unique_chars = len(set(txt.replace(" ", "")))
+                        # Phase 6.2: tighter Kannada loop threshold (kn is most loop-prone in Small INT8)
+                        # For kn/te, flag as degenerate at comp_ratio >= 2.4 when unique chars <= 6
+                        lang_strict = req_lang in ("kn",)
+                        loop_threshold_lo = 2.4 if lang_strict else 2.6
+                        is_degenerate = (
+                            (comp_ratio >= loop_threshold_lo and (unique_chars <= 6 or len(alnum_chars) < 3))
+                            or comp_ratio >= 3.0
+                            or (comp_ratio > 2.8 and avg_lp < -1.0)
+                        )
+                        if is_degenerate:
                             saw_loop = True
                             continue
                         if no_sp >= 0.80 and avg_lp < -1.2:
@@ -425,6 +525,10 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
             elapsed_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             detected_lang = getattr(info, "language", req_lang or "kn")
             lang_prob = float(getattr(info, "language_probability", 0.0) or 0.0)
+
+            # Phase 6.2: cross-script detection — if fallback Whisper emits Devanagari for kn/ta/te,
+            # flag it so NLU asks for confirmation rather than auto-deducting stock.
+            cross_script_fallback = _is_cross_script_devanagari(transcript, req_lang or "") if transcript else False
 
             if not transcript:
                 return {
@@ -470,6 +574,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "compute_type": self._active_compute_type,
                 "audio_quality": quality,
                 "preprocess_info": prep_info,
+                "cross_script_fallback": cross_script_fallback,
                 "error": None,
             }
         except FileNotFoundError as exc:

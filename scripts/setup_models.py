@@ -24,6 +24,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from voice.model_registry import (
     ModelArtifactSpec,
+    get_indicconformer_spec,
     get_kokoro_spec,
     get_kokoro_variant,
     get_model_cache_dir,
@@ -125,6 +126,8 @@ def main(argv: List[str] | None = None) -> int:
     specs: List[ModelArtifactSpec] = []
     if not args.skip_stt:
         specs.append(get_stt_spec(args.whisper_model))
+        specs.append(get_indicconformer_spec("kn"))
+        specs.append(get_indicconformer_spec("te"))
     if not args.skip_tts:
         specs.append(get_vits_rasa_spec())
         specs.append(get_kokoro_spec(args.kokoro_variant))
