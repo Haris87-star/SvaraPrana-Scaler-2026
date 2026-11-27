@@ -954,14 +954,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           children: [
             const Text(
               'SvaraPrana',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontFamily: 'CormorantGaramond',
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                color: SvaraPranaTheme.cardPorcelain,
+              ),
             ),
             Text(
-              '${_activePatient.name} • ${_languages[_selectedLang] ?? _selectedLang}',
+              'Care that listens. • ${_activePatient.name} • ${_languages[_selectedLang] ?? _selectedLang}',
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 12.5,
-                color: SvaraPranaTheme.inkSecondary,
-                fontWeight: FontWeight.w400,
+                fontSize: 12,
+                color: SvaraPranaTheme.softSage,
+                fontWeight: FontWeight.w500,
               ),
             ),
           ],
@@ -972,17 +978,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Chip(
               backgroundColor:
                   _backendConnected
-                      ? SvaraPranaTheme.sageSoft
+                      ? SvaraPranaTheme.softSage
                       : SvaraPranaTheme.cautionSoft,
-              side: BorderSide.none,
+              side: const BorderSide(
+                color: SvaraPranaTheme.champagneGold,
+                width: 0.8,
+              ),
               label: Text(
                 _backendConnected ? 'Connected' : 'Offline',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color:
                       _backendConnected
-                          ? SvaraPranaTheme.sageDark
+                          ? SvaraPranaTheme.deepForest
                           : SvaraPranaTheme.caution,
                 ),
               ),
@@ -995,7 +1004,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           children: [
             if (isWide)
               NavigationRail(
-                backgroundColor: SvaraPranaTheme.surface,
+                backgroundColor: SvaraPranaTheme.deepForest,
                 selectedIndex: _tabIndex,
                 onDestinationSelected: (i) {
                   _stopAllVoiceAudio();
@@ -1004,18 +1013,33 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 labelType: NavigationRailLabelType.all,
                 destinations: const [
                   NavigationRailDestination(
-                    icon: Icon(Icons.mic_none),
-                    selectedIcon: Icon(Icons.mic),
+                    icon: Icon(Icons.mic_none, color: SvaraPranaTheme.softSage),
+                    selectedIcon: Icon(
+                      Icons.mic,
+                      color: SvaraPranaTheme.deepForest,
+                    ),
                     label: Text('Voice Care'),
                   ),
                   NavigationRailDestination(
-                    icon: Icon(Icons.medication_outlined),
-                    selectedIcon: Icon(Icons.medication),
+                    icon: Icon(
+                      Icons.medication_outlined,
+                      color: SvaraPranaTheme.softSage,
+                    ),
+                    selectedIcon: Icon(
+                      Icons.medication,
+                      color: SvaraPranaTheme.deepForest,
+                    ),
                     label: Text('Medications'),
                   ),
                   NavigationRailDestination(
-                    icon: Icon(Icons.health_and_safety_outlined),
-                    selectedIcon: Icon(Icons.health_and_safety),
+                    icon: Icon(
+                      Icons.health_and_safety_outlined,
+                      color: SvaraPranaTheme.softSage,
+                    ),
+                    selectedIcon: Icon(
+                      Icons.health_and_safety,
+                      color: SvaraPranaTheme.deepForest,
+                    ),
                     label: Text('Care & Safety'),
                   ),
                 ],
@@ -1103,14 +1127,100 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     );
   }
 
+  String _greetingPrefix(String lang) {
+    final h = DateTime.now().hour;
+    switch (lang) {
+      case 'kn':
+        return h < 12 ? 'ಶುಭೋದಯ' : (h < 17 ? 'ಶುಭ ಮಧ್ಯಾಹ್ನ' : 'ಶುಭ ಸಂಜೆ');
+      case 'ta':
+        return h < 12
+            ? 'காலை வணக்கம்'
+            : (h < 17 ? 'மதிய வணக்கம்' : 'மாலை வணக்கம்');
+      case 'te':
+        return h < 12
+            ? 'శుభోదయం'
+            : (h < 17 ? 'శుభ మధ్యాహ్నం' : 'శుభ సాయంత్రం');
+      case 'hi':
+        return h < 12 ? 'सुप्रभात' : (h < 17 ? 'नमस्कार' : 'शुभ संध्या');
+      default:
+        return h < 12
+            ? 'Good morning'
+            : (h < 17 ? 'Good afternoon' : 'Good evening');
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // TAB 1: VOICE-FIRST COMPANION & ACOUSTIC TELEMETRY
   // ---------------------------------------------------------------------------
   Widget _buildVoiceCareTab() {
     final p = _activePatient;
-    return ListView(
+    final takenCount = _medications.where((m) => m['taken_today'] == true).length;
+    final totalCount = _medications.length;
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+        // Quiet Luxury Time-Aware Sanctuary Hero Banner
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: SvaraPranaTheme.deepForest,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: SvaraPranaTheme.champagneGold.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${_greetingPrefix(_caregiverLang)}, ${p.name}',
+                      style: const TextStyle(
+                        fontFamily: 'PlayfairDisplay',
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: SvaraPranaTheme.cardPorcelain,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      totalCount > 0
+                          ? '$takenCount of $totalCount daily medications verified today'
+                          : 'Ready for today’s multilingual voice check-in',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: SvaraPranaTheme.softSage,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: SvaraPranaTheme.deepForestDark,
+                  border: Border.all(
+                    color: SvaraPranaTheme.champagneGold,
+                    width: 1.5,
+                  ),
+                ),
+                child: Icon(
+                  _isListening ? Icons.hearing : Icons.mic,
+                  color: SvaraPranaTheme.cardPorcelain,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // Profile & Language Header Card
         Card(
           child: Padding(
@@ -1339,7 +1449,65 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
+                Center(
+                  child: GestureDetector(
+                    onTap: _isLoading ? null : _listenWithMicrophone,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 136,
+                      height: 136,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color:
+                              _isListening
+                                  ? SvaraPranaTheme.champagneGold
+                                  : SvaraPranaTheme.champagneGold.withValues(
+                                    alpha: 0.45,
+                                  ),
+                          width: _isListening ? 2.5 : 1.2,
+                        ),
+                      ),
+                      padding: const EdgeInsets.all(10),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: SvaraPranaTheme.deepForest,
+                          border: Border.all(
+                            color: SvaraPranaTheme.champagneGold,
+                            width: 1.8,
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              _isListening
+                                  ? Icons.hearing
+                                  : (_isSpeaking
+                                      ? Icons.graphic_eq
+                                      : Icons.mic_none_rounded),
+                              size: 34,
+                              color: SvaraPranaTheme.cardPorcelain,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              _isListening ? 'LISTENING' : 'TAP TO SPEAK',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                color: SvaraPranaTheme.softSage,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
@@ -1635,6 +1803,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           ),
         ),
       ],
+      ),
     );
   }
 

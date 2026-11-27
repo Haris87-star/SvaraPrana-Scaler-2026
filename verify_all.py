@@ -215,6 +215,10 @@ def run_frontend_assets_verification():
     assert 'id="btnPrivacyShield"' in root_html
     assert 'id="smartIndicatorBadge"' in root_html
     assert 'id="caregiverFollowupCard"' in root_html
+    assert 'id="sideTabHome"' in root_html
+    assert 'id="btnMedallionTrigger"' in root_html
+    assert 'assets/icons/svaraprana-mark.svg' in root_html
+    assert '#173C34' in root_html
     assert "Scaler × Wispr Flow Hackathon 2026" in root_html
 
     # Phase 4 signal quality & non-diagnostic safety matrix sanity

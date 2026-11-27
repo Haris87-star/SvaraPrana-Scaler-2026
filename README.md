@@ -1,9 +1,9 @@
-# SvaraPrana (स्वरप्राण)
+# SvaraPrana (स्वरप्राण) — Care that listens.
 
-**Multilingual Voice-First Medication Adherence & Caregiver Coordination Assistant**  
+**Quiet Luxury Multilingual Voice-First Medication Adherence & Caregiver Coordination Companion**  
 Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by **Harish Hari**.
 
-> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phases 1–3)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & enhanced conversational speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), context-aware multi-turn safety state machines, and zero paid API expenditure.
+> **Development History & Attribution:** Originally prototyped as an acoustic eldercare bridge concept and upgraded on branch `feat/scaler-wispr-2026-upgrade` for **Scaler × Wispr Flow Hackathon 2026 (Round 2 Phases 1–5)** into a CPU-compatible Dockerized voice-first companion with persistent SQLite storage, 5-language offline speech recognition & enhanced conversational speech synthesis (**Kannada, Tamil, Telugu, Hindi, English**), context-aware multi-turn safety state machines, Quiet Luxury accessible web/Flutter interfaces, and zero paid API expenditure. Competition eligibility clarifications regarding pre-existing code reuse remain tracked honestly in submissions.
 
 ---
 
@@ -49,8 +49,29 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
 - **Hard Barge-In & Request Deduplication**: In-flight turns carry `request_id` and `AbortController` / sequence tokens across Web and Flutter clients plus per-session `threading.RLock` serialization in `DatabaseManager.get_session_lock()`, discarding superseded requests cleanly (`cancelled=True`) and preventing concurrent double deductions.
 - **Zero Premature Stock Deduction**: Phonetic cross-script matches, low ASR confidence proxy turns, single vague particles, and degraded audio quality (`LOW_VOLUME`, `EXCESSIVE_CLIPPING`, `EXCESSIVE_BACKGROUND_NOISE`, `TRUNCATED_SPEECH`) are safely held at `PENDING_CONFIRMATION` until explicitly confirmed; repeated failures transition to `UNABLE_TO_COMPLETE` without modifying blister-pack counts.
 - **Honest Emergency Boundary**: Emergency escalation triggers strictly on explicit speech or DTMF `9`, logs alerts with honest offline delivery state (`caregiver_notified=False`), and states explicitly in all 5 languages that SvaraPrana cannot directly dispatch `108` emergency services.
-- **Smart Listening Indicators & 6-State Follow-Up Intelligence**: Web (`index.html` / `public/index.html`) and Flutter (`lib/main.dart`) display live event-driven listening indicators (`Ready to listen`, `Listening`, `Speech detected`, `Waiting for elder to finish`, `Background noise detected`, `Microphone unavailable`, `Clarification required`, `Manual confirmation available`, `Processing`, `Speaking`) plus the 6-state Caregiver Follow-Up card (`Confirmed taken`, `Reported not taken`, `Uncertain`, `Pending confirmation`, `Unable to complete check-in`, `Not yet checked in`).
+- **Smart Listening Indicators & 6-State Follow-Up Intelligence**: Web (`index.html` / `public/index.html`) and Flutter (`lib/main.dart`) display live event-driven listening indicators and the 6-state Caregiver Follow-Up card (`Confirmed taken`, `Reported not taken`, `Uncertain`, `Pending confirmation`, `Unable to complete check-in`, `Not yet checked in`).
 - **Volatile RAM Hygiene**: Raw audio buffers are zeroed immediately (`zero_audio_buffer` / Float32 zeroing in Web Audio), and raw audio payloads, transcripts, and credentials are never logged.
+
+---
+
+## Round 2 Phase 5 Enhancements (Signature Edition — Quiet Luxury Healthcare Experience)
+
+### 1. Quiet Luxury Color Tokens & Local Typography (`index.html`, `lib/theme/svaraprana_theme.dart`, `assets/fonts/`)
+- **Hospitality-Caliber Palette**: Deep Forest (`#173C34`) navigation rail and voice medallion, Warm Ivory (`#F7F4ED`) canvas, Porcelain (`#FFFCF7`) editorial cards with hairline borders, Champagne Gold (`#B99A60`) decorative dividers/rings, Soft Sage (`#DCE5D8`) verified accents, Charcoal (`#222824`) readable copy, and Muted Terracotta (`#AD5145`) alerts paired with explicit text and icons (`WCAG 2.2 AA`).
+- **100% Locally Bundled SIL OFL-1.1 Fonts (Zero External CDN Requests)**:
+  - Web WOFF2 (`assets/fonts/`): `Cormorant Garamond` (500, 600), `Playfair Display` (500, 600), `Manrope` (400–700), `Noto Sans` + native `Noto Sans Kannada`, `Noto Sans Tamil`, `Noto Sans Telugu`, and `Noto Sans Devanagari` synced into `public/assets/fonts/` by `build_index.py`. Headings automatically switch to Noto Sans for regional scripts to prevent ragged serif fallback.
+  - Flutter TTF (`pubspec.yaml`, `assets/fonts/`): `CormorantGaramond.ttf`, `PlayfairDisplay.ttf`, `Manrope-Medium.ttf`.
+  - License compliance documented in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+### 2. Original Vector Identity & Five Refined Editorial Views (`assets/icons/`, `index.html`, `lib/main.dart`)
+- **Custom SVG Emblem**: Deep Forest & Champagne Gold breath-vessel + acoustic cadence mark (`assets/icons/svaraprana-mark.svg`, `icon-192.svg`, `icon-512.svg`, `icon-192.png`, `icon-512.png`, `app-logo.png`, `favicon.png`), synchronized across `manifest.json`, `public/manifest.webmanifest`, and FastAPI (`/favicon.png`).
+- **5 Accessible Screens (Web & Responsive Desktop/Tablet/Mobile)**:
+  1. **Patient Home (`tab-home`)**: Localized time-aware greeting, medication progress track, next scheduled dose quick confirmation, follow-up notice, and primary Forest Voice Check-In CTA positioned cleanly above the fold on both desktop and mobile (`390×844` / `360×800`).
+  2. **Signature Voice Companion (`tab-vitality`)**: Dominant Deep Forest circular medallion with Champagne concentric rings driven strictly by real Web Audio `AnalyserNode` RMS levels (zero fake waves; honors `prefers-reduced-motion: reduce`), 11 real state transitions (`Ready`, `Listening`, `Speech detected`, `Waiting`, `Processing`, `Speaking`, `Clarification required`, `Confirmation required`, `Microphone error`, `Audio quality warning`, `Session expired`), transcript log, Repeat/Stop controls, keypad fallback (`1`/`2`/`0`/`9`), and collapsible non-clinical acoustic & RAM-zero strip.
+  3. **Medications & Care Schedule (`tab-medication`)**: Icon+text+color state badges, manual confirmation/undo, reminder scheduling, and caregiver-approved Jan Aushadhi refills.
+  4. **Caregiver Workspace (`tab-escalation`)**: Elder context summary, last interaction timestamp, 6-state Caregiver Follow-Up Intelligence, care circle contacts, WhatsApp digest, honest GPS / simulated `108` drill, and DPDP consent + instant telemetry erasure.
+  5. **Profile & Language (`tab-profile`)**: Elder profile editor (`PUT /api/patients/{id}`) plus independent 5-language Elder Spoken & Caregiver Dashboard UI i18n persisted to SQLite & `localStorage`.
+- **Visual QA Captures**: Verified desktop (`1440×900`, `1366×768`), tablet (`768×1024`), mobile (`390×844`, `360×800`), Tamil UI persistence, and clarification/confirmation screenshots inspected under gitignored `scratch/phase5_visual_qa/` with `0` console errors, `0` failed local asset fetches, and `scrollWidth <= innerWidth` across every viewport.
 
 ---
 
@@ -85,6 +106,7 @@ python server.py
 pytest -v
 python verify_all.py
 python build_index.py
+flutter analyze --no-fatal-infos
 flutter test
 docker compose config -q
 ```

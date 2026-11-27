@@ -1264,6 +1264,14 @@ def serve_index():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"))
 
 
+@app.get("/favicon.png")
+def serve_favicon():
+    root_favicon = os.path.join(BASE_DIR, "favicon.png")
+    if os.path.exists(root_favicon):
+        return FileResponse(root_favicon, media_type="image/png")
+    return FileResponse(os.path.join(STATIC_DIR, "favicon.png"), media_type="image/png")
+
+
 @app.get("/manifest.json")
 def serve_manifest_json():
     root_manifest = os.path.join(BASE_DIR, "manifest.json")

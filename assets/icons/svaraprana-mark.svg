@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="SvaraPrana brand mark">
+  <rect width="192" height="192" rx="44" fill="#173C34"/>
+  <rect x="6" y="6" width="180" height="180" rx="39" fill="none" stroke="#B99A60" stroke-opacity="0.34" stroke-width="1.5"/>
+  <!-- Breath & Care vessel -->
+  <path d="M 44 104 C 48 136, 74 150, 96 150 C 118 150, 144 136, 148 104" fill="none" stroke="#B99A60" stroke-width="6.5" stroke-linecap="round"/>
+  <!-- Gentle voice cadence arcs -->
+  <path d="M 62 94 Q 96 64 130 94" fill="none" stroke="#DCE5D8" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 75 112 Q 96 92 117 112" fill="none" stroke="#B99A60" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- Vitality focal point -->
+  <circle cx="96" cy="52" r="8.5" fill="#B99A60"/>
+  <circle cx="96" cy="52" r="3" fill="#FFFCF7"/>
+</svg>

@@ -1,253 +1,544 @@
 <!DOCTYPE html>
-<html lang="en">
-
+<html lang="en" data-ui-lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#3D6B59">
-  <title>SvaraPrana (स्वरप्राण) — Voice-First Eldercare Companion</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#173C34">
+  <meta name="description" content="SvaraPrana — Care that listens. Quiet luxury multilingual voice-first healthcare companion for elderly medication adherence and caregiver peace of mind.">
+  <title>SvaraPrana — Care that listens.</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/png" href="assets/icons/icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="assets/icons/svaraprana-mark.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/icon-512.png">
   <style>
-    :root {
-      --bg-canvas: #F7F5F0;
-      --bg-surface: #FFFFFF;
-      --bg-subtle: #EDEAE2;
-      --border: #E0DBD0;
-      --border-strong: #C9C2B4;
-      --ink-primary: #1D2621;
-      --ink-secondary: #55615B;
-      --ink-muted: #738079;
-      --sage: #3D6B59;
-      --sage-dark: #2B4D40;
-      --sage-soft: #E8F0EC;
-      --caution: #B45309;
-      --caution-soft: #FEF3C7;
-      --emergency: #B91C1C;
-      --emergency-soft: #FEE2E2;
-      --radius-sm: 8px;
-      --radius-md: 12px;
-      --radius-lg: 16px;
-      --shadow-card: 0 1px 3px rgba(29, 38, 33, 0.05);
-      --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    /* Bundled SIL OFL-1.1 Local Fonts (Zero External CDN Requests) */
+    @font-face {
+      font-family: "Cormorant Garamond";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/cormorant-garamond-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Cormorant Garamond";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Playfair Display";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/playfair-display-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Playfair Display";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/playfair-display-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 500;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-500-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Manrope";
+      font-style: normal;
+      font-weight: 700;
+      font-display: swap;
+      src: url("assets/fonts/manrope-latin-700-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-latin-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-latin-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Kannada";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-kannada-kannada-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Kannada";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-kannada-kannada-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Tamil";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-tamil-tamil-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Tamil";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-tamil-tamil-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Telugu";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-telugu-telugu-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Telugu";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-telugu-telugu-600-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Devanagari";
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-devanagari-devanagari-400-normal.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "Noto Sans Devanagari";
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url("assets/fonts/noto-sans-devanagari-devanagari-600-normal.woff2") format("woff2");
     }
 
-    *,
-    *::before,
-    *::after {
+    :root {
+      /* Mandatory Phase 5 Quiet Luxury Palette */
+      --forest: #173C34;
+      --forest-deep: #102B25;
+      --forest-hover: #1E4D42;
+      --ivory: #F7F4ED;
+      --ivory-tint: #EFEBE0;
+      --champagne: #B99A60;
+      --champagne-hairline: rgba(185, 154, 96, 0.34);
+      --sage: #DCE5D8;
+      --sage-hairline: rgba(23, 60, 52, 0.16);
+      --porcelain: #FFFCF7;
+      --charcoal: #222824;
+      --ink-muted: #4E5A53;
+      --terracotta: #AD5145;
+      --terracotta-ink: #84362C;
+      --terracotta-soft: #F9EAE7;
+      --amber: #8F6018;
+      --amber-soft: #F6ECD9;
+
+      --border-hairline: rgba(23, 60, 52, 0.12);
+      --border-strong: rgba(23, 60, 52, 0.24);
+      --shadow-editorial: 0 10px 30px rgba(23, 60, 52, 0.05);
+      --shadow-medallion: 0 18px 42px rgba(16, 43, 37, 0.22);
+
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --radius-pill: 999px;
+
+      --font-brand: "Cormorant Garamond", "Playfair Display", Georgia, serif;
+      --font-display: "Playfair Display", "Noto Sans", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Devanagari", Georgia, serif;
+      --font-sans: "Manrope", "Noto Sans", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+      --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+      --voice-amp: 0;
+    }
+
+    *, *::before, *::after {
       box-sizing: border-box;
     }
 
-    html,
-    body {
+    html, body {
       margin: 0;
       padding: 0;
-      background-color: var(--bg-canvas);
-      color: var(--ink-primary);
+      min-height: 100%;
+      background-color: var(--ivory);
+      color: var(--charcoal);
       font-family: var(--font-sans);
       font-size: 16px;
-      line-height: 1.55;
+      line-height: 1.6;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
-    button,
-    input,
-    select,
-    textarea {
+    /* Native Indic scripts render crisply in Noto Sans rather than falling back to mismatched Latin serif metrics */
+    [data-ui-lang="kn"] .editorial-title,
+    [data-ui-lang="ta"] .editorial-title,
+    [data-ui-lang="te"] .editorial-title,
+    [data-ui-lang="hi"] .editorial-title {
+      font-family: var(--font-sans);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    button, input, select, textarea {
       font: inherit;
       color: inherit;
     }
 
     :focus-visible {
-      outline: 2.5px solid var(--sage);
+      outline: 2.5px solid var(--forest);
       outline-offset: 2px;
     }
 
-    /* Top Application Shell */
-    .app-header {
-      background-color: var(--bg-surface);
-      border-bottom: 1px solid var(--border);
+    .forest-rail :focus-visible,
+    .hero-voice-card :focus-visible {
+      outline: 2.5px solid var(--champagne);
+      outline-offset: 2px;
+    }
+
+    /* Outer Responsive Shell */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 272px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Left Deep Forest Navigation Rail (Desktop / Tablet Landscape) */
+    .forest-rail {
+      background-color: var(--forest);
+      color: var(--porcelain);
       position: sticky;
       top: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 26px 20px 22px;
+      border-right: 1px solid var(--champagne-hairline);
+      overflow-y: auto;
       z-index: 30;
     }
 
-    .header-inner {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 14px 20px;
+    .rail-brand {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
+      gap: 13px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--champagne-hairline);
     }
 
-    .brand-group {
+    .brand-svg-mark {
+      width: 42px;
+      height: 42px;
+      flex-shrink: 0;
+      border-radius: 11px;
+      display: block;
+    }
+
+    .brand-wordmark {
+      font-family: var(--font-brand);
+      font-weight: 600;
+      font-size: 1.48rem;
+      line-height: 1.05;
+      letter-spacing: 0.01em;
+      color: var(--porcelain);
+      margin: 0;
+    }
+
+    .brand-tagline {
+      margin: 3px 0 0;
+      font-size: 0.78rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--sage);
+      opacity: 0.92;
+    }
+
+    .rail-patient-box {
+      margin-top: 18px;
+    }
+
+    .rail-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: rgba(255, 252, 247, 0.74);
+      margin-bottom: 6px;
+    }
+
+    .rail-select {
+      width: 100%;
+      min-height: 44px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(185, 154, 96, 0.42);
+      background-color: var(--forest-deep);
+      color: var(--porcelain);
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .rail-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 20px;
+    }
+
+    .rail-nav .nav-btn {
       display: flex;
       align-items: center;
       gap: 12px;
+      width: 100%;
+      min-height: 48px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(255, 252, 247, 0.86);
+      font-size: 0.94rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 180ms var(--ease-calm), border-color 180ms var(--ease-calm), color 180ms var(--ease-calm);
     }
 
-    .brand-mark {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background-color: var(--sage-soft);
-      border: 1px solid #C8DCD3;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--sage-dark);
+    .rail-nav .nav-btn:hover {
+      background-color: rgba(255, 252, 247, 0.08);
+      color: var(--porcelain);
+    }
+
+    .rail-nav .nav-btn[aria-selected="true"] {
+      background-color: var(--porcelain);
+      color: var(--forest);
+      border-color: var(--champagne);
       font-weight: 700;
-      font-size: 18px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+    }
+
+    .nav-icon {
+      width: 19px;
+      height: 19px;
       flex-shrink: 0;
     }
 
-    .brand-title {
-      font-size: 1.15rem;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-      margin: 0;
-      color: var(--ink-primary);
-    }
-
-    .brand-subtitle {
-      font-size: 0.8rem;
-      color: var(--ink-secondary);
-      margin: 0;
-    }
-
-    .header-status-group {
+    .rail-status-foot {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--champagne-hairline);
       display: flex;
-      align-items: center;
+      flex-direction: column;
       gap: 8px;
-      flex-wrap: wrap;
     }
 
-    .badge {
+    .rail-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      font-size: 0.78rem;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-pill);
+      background-color: rgba(255, 252, 247, 0.09);
+      border: 1px solid rgba(255, 252, 247, 0.14);
+      color: var(--porcelain);
+      font-size: 0.77rem;
       font-weight: 600;
-      border: 1px solid var(--border);
-      background-color: var(--bg-canvas);
-      color: var(--ink-secondary);
-    }
-
-    .badge--sage {
-      background-color: var(--sage-soft);
-      border-color: #C8DCD3;
-      color: var(--sage-dark);
-    }
-
-    .badge--caution {
-      background-color: var(--caution-soft);
-      border-color: #FCD34D;
-      color: #92400E;
-    }
-
-    .badge--emergency {
-      background-color: var(--emergency-soft);
-      border-color: #FECACA;
-      color: var(--emergency);
+      line-height: 1.3;
     }
 
     .status-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background-color: var(--ink-muted);
+      background-color: var(--champagne);
+      flex-shrink: 0;
     }
 
     .status-dot--ok {
-      background-color: var(--sage);
+      background-color: #6EE7B7;
     }
 
     .status-dot--warn {
-      background-color: var(--caution);
+      background-color: #FBBF24;
     }
 
-    /* Main Workspace Layout */
-    .workspace {
-      max-width: 1180px;
-      margin: 0 auto;
-      padding: 20px;
-      display: grid;
-      grid-template-columns: 230px minmax(0, 1fr);
-      gap: 24px;
-      align-items: start;
+    /* Mobile Header & Bottom Navigation (hidden on Desktop) */
+    .mobile-topbar {
+      display: none;
     }
 
-    .side-nav {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 10px;
+    .mobile-bottom-nav {
+      display: none;
+    }
+
+    /* Main Editorial Canvas */
+    .editorial-main {
+      min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      position: sticky;
-      top: 86px;
-    }
-
-    .nav-btn {
-      width: 100%;
-      text-align: left;
-      padding: 11px 14px;
-      border-radius: var(--radius-md);
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--ink-secondary);
-      font-size: 0.94rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
       justify-content: space-between;
-      transition: background-color 0.15s ease, color 0.15s ease;
+      background-color: var(--ivory);
     }
 
-    .nav-btn:hover {
-      background-color: var(--bg-canvas);
-      color: var(--ink-primary);
+    .editorial-stage {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 32px 36px 40px;
     }
 
-    .nav-btn[aria-selected="true"] {
-      background-color: var(--sage-soft);
-      color: var(--sage-dark);
-      border-color: #C8DCD3;
+    /* Connection Banner */
+    .connection-alert {
+      display: none;
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      background-color: var(--amber-soft);
+      border: 1px solid rgba(143, 96, 24, 0.35);
+      color: var(--amber);
+      font-size: 0.9rem;
+      font-weight: 600;
     }
 
-    .side-note {
-      margin-top: 8px;
-      padding: 12px;
-      border-top: 1px solid var(--border);
-      font-size: 0.78rem;
-      color: var(--ink-muted);
-      line-height: 1.45;
-    }
-
+    /* Tab Panels with Subtle Transition */
     .tab-panel {
       display: none;
-      flex-direction: column;
-      gap: 18px;
+      opacity: 0;
     }
 
     .tab-panel.active {
-      display: flex;
+      display: block;
+      animation: pageReveal 220ms var(--ease-calm) forwards;
     }
 
-    /* Cards & Grids */
+    @keyframes pageReveal {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Editorial Page Header */
+    .page-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--ink-muted);
+      margin: 0 0 6px;
+    }
+
+    .editorial-title {
+      font-family: var(--font-display);
+      font-size: clamp(1.7rem, 2.5vw, 2.25rem);
+      font-weight: 600;
+      line-height: 1.18;
+      letter-spacing: -0.015em;
+      color: var(--forest);
+      margin: 0;
+    }
+
+    .page-lead {
+      margin: 6px 0 0;
+      color: var(--ink-muted);
+      font-size: 0.96rem;
+      max-width: 64ch;
+    }
+
+    /* Asymmetric Editorial Grids */
+    .grid-home {
+      display: grid;
+      grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.92fr);
+      gap: 22px;
+      align-items: start;
+    }
+
+    .grid-voice {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 22px;
+      align-items: start;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+
+    /* Quiet Luxury Porcelain Cards */
     .card {
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 20px;
-      box-shadow: var(--shadow-card);
+      background-color: var(--porcelain);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 22px 24px;
+      box-shadow: var(--shadow-editorial);
+      min-width: 0;
+    }
+
+    .card--sage {
+      background-color: var(--sage);
+      border-color: var(--sage-hairline);
+    }
+
+    .card--forest {
+      background-color: var(--forest);
+      color: var(--porcelain);
+      border-color: var(--champagne-hairline);
+      box-shadow: var(--shadow-medallion);
     }
 
     .card-header {
@@ -255,68 +546,97 @@
       align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 14px;
       flex-wrap: wrap;
+      margin-bottom: 14px;
     }
 
     .card-title {
-      margin: 0;
-      font-size: 1.08rem;
-      font-weight: 700;
-      color: var(--ink-primary);
-    }
-
-    .card-desc {
-      margin: 4px 0 0;
-      font-size: 0.88rem;
-      color: var(--ink-secondary);
-    }
-
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
-    }
-
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-
-    /* Form Controls */
-    .field-group {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-
-    .field-label {
-      font-size: 0.8rem;
+      font-family: var(--font-display);
+      font-size: 1.24rem;
       font-weight: 600;
-      color: var(--ink-secondary);
+      color: var(--forest);
+      margin: 0;
+      line-height: 1.25;
     }
 
-    .input,
-    .select {
-      width: 100%;
-      min-height: 42px;
-      padding: 9px 12px;
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-sm);
-      background-color: var(--bg-surface);
-      color: var(--ink-primary);
-      font-size: 0.94rem;
+    [data-ui-lang="kn"] .card-title,
+    [data-ui-lang="ta"] .card-title,
+    [data-ui-lang="te"] .card-title,
+    [data-ui-lang="hi"] .card-title {
+      font-family: var(--font-sans);
+      font-weight: 700;
     }
 
-    .input:focus,
-    .select:focus {
-      border-color: var(--sage);
-      outline: none;
-      box-shadow: 0 0 0 3px rgba(61, 107, 89, 0.14);
+    .card--forest .card-title {
+      color: var(--porcelain);
     }
 
-    /* Buttons */
+    .card-subtitle {
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+      margin: 4px 0 0;
+    }
+
+    .card--forest .card-subtitle {
+      color: var(--sage);
+    }
+
+    /* Badges & Status Pills (Accessible Text + Icon + Restraint) */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 0.78rem;
+      font-weight: 700;
+      line-height: 1.3;
+      background-color: var(--ivory);
+      border: 1px solid var(--border-hairline);
+      color: var(--charcoal);
+      white-space: nowrap;
+      max-width: 100%;
+    }
+
+    .badge--sage {
+      background-color: var(--sage);
+      border-color: var(--sage-hairline);
+      color: var(--forest);
+    }
+
+    .badge--caution {
+      background-color: var(--amber-soft);
+      border-color: rgba(143, 96, 24, 0.36);
+      color: var(--amber);
+    }
+
+    .badge--emergency {
+      background-color: var(--terracotta-soft);
+      border-color: rgba(173, 81, 69, 0.42);
+      color: var(--terracotta-ink);
+    }
+
+    /* In Deep Forest rail badges need contrast on dark ground */
+    .forest-rail .badge {
+      background-color: rgba(255, 252, 247, 0.10);
+      border-color: rgba(185, 154, 96, 0.35);
+      color: var(--porcelain);
+      white-space: normal;
+    }
+
+    .forest-rail .badge--sage {
+      background-color: rgba(220, 229, 216, 0.16);
+      border-color: rgba(220, 229, 216, 0.42);
+      color: var(--sage);
+    }
+
+    .forest-rail .badge--caution {
+      background-color: rgba(246, 236, 217, 0.15);
+      border-color: rgba(185, 154, 96, 0.55);
+      color: #F6ECD9;
+    }
+
+    /* Buttons (Minimum 48px primary touch target) */
     .btn-row {
       display: flex;
       flex-wrap: wrap;
@@ -328,159 +648,409 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
-      min-height: 42px;
-      padding: 9px 16px;
-      border-radius: 10px;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 20px;
+      border-radius: var(--radius-pill);
+      border: 1px solid transparent;
       font-size: 0.92rem;
       font-weight: 600;
       cursor: pointer;
-      border: 1px solid transparent;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      text-decoration: none;
+      transition: background-color 180ms var(--ease-calm), border-color 180ms var(--ease-calm), color 180ms var(--ease-calm), transform 140ms var(--ease-calm);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.985);
     }
 
     .btn:disabled {
-      opacity: 0.55;
+      opacity: 0.48;
       cursor: not-allowed;
     }
 
     .btn-primary {
-      background-color: var(--sage);
-      color: #FFFFFF;
+      background-color: var(--forest);
+      color: var(--porcelain);
+      border-color: var(--forest);
     }
 
     .btn-primary:hover:not(:disabled) {
-      background-color: var(--sage-dark);
+      background-color: var(--forest-hover);
+    }
+
+    .btn-porcelain {
+      background-color: var(--porcelain);
+      color: var(--forest);
+      border-color: var(--champagne);
+      font-weight: 700;
+    }
+
+    .btn-porcelain:hover:not(:disabled) {
+      background-color: var(--sage);
     }
 
     .btn-secondary {
-      background-color: var(--bg-canvas);
+      background-color: var(--ivory);
+      color: var(--forest);
       border-color: var(--border-strong);
-      color: var(--ink-primary);
     }
 
     .btn-secondary:hover:not(:disabled) {
-      background-color: var(--bg-subtle);
-    }
-
-    .btn-danger {
-      background-color: var(--emergency);
-      color: #FFFFFF;
-    }
-
-    .btn-danger:hover:not(:disabled) {
-      background-color: #991B1B;
+      background-color: var(--sage);
+      border-color: var(--forest);
     }
 
     .btn-danger-outline {
       background-color: transparent;
-      border-color: #FCA5A5;
-      color: var(--emergency);
+      color: var(--terracotta-ink);
+      border-color: rgba(173, 81, 69, 0.55);
     }
 
     .btn-danger-outline:hover:not(:disabled) {
-      background-color: var(--emergency-soft);
+      background-color: var(--terracotta-soft);
+    }
+
+    .btn-danger-solid {
+      background-color: var(--terracotta);
+      color: var(--porcelain);
+      border-color: var(--terracotta);
+    }
+
+    .btn-danger-solid:hover:not(:disabled) {
+      background-color: var(--terracotta-ink);
     }
 
     .btn-sm {
-      min-height: 34px;
-      padding: 6px 12px;
+      min-height: 40px;
+      padding: 0 14px;
       font-size: 0.84rem;
     }
 
-    /* Voice Stage & Level Meter */
-    .voice-stage {
-      background-color: var(--bg-canvas);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 16px;
+    /* Progress Bar on Home */
+    .progress-track {
+      height: 10px;
+      border-radius: var(--radius-pill);
+      background-color: var(--ivory-tint);
+      border: 1px solid var(--border-hairline);
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--forest);
+      border-radius: var(--radius-pill);
+      transition: width 240ms var(--ease-calm);
+    }
+
+    /* SIGNATURE VOICE COMPANION MEDALLION */
+    .voice-stage-card {
+      background-color: var(--porcelain);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 24px 22px;
+      box-shadow: var(--shadow-editorial);
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      align-items: center;
+      text-align: center;
     }
 
-    .meter-wrap {
+    .voice-stage-top {
+      width: 100%;
       display: flex;
       align-items: center;
-      gap: 12px;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
     }
 
-    .meter-track {
-      flex: 1;
-      height: 10px;
-      background-color: var(--bg-subtle);
-      border-radius: 999px;
+    .medallion-wrap {
+      position: relative;
+      width: 224px;
+      height: 224px;
+      display: grid;
+      place-items: center;
+      margin: 8px 0 14px;
+    }
+
+    .medallion-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+      border: 1px solid rgba(185, 154, 96, 0.36);
+      transform: scale(1);
+      transition: transform 120ms ease-out, border-color 200ms ease, opacity 200ms ease;
+    }
+
+    .medallion-ring--outer {
+      inset: 0px;
+      border-width: 1px;
+      border-color: rgba(185, 154, 96, 0.30);
+      transform: scale(calc(1 + var(--voice-amp) * 0.14));
+    }
+
+    .medallion-ring--mid {
+      inset: 14px;
+      border-width: 1.5px;
+      border-color: rgba(185, 154, 96, 0.52);
+      transform: scale(calc(1 + var(--voice-amp) * 0.08));
+    }
+
+    .medallion-core {
+      position: relative;
+      z-index: 2;
+      width: 164px;
+      height: 164px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 28%, #215247 0%, var(--forest) 68%, var(--forest-deep) 100%);
+      border: 2px solid var(--champagne);
+      color: var(--porcelain);
+      box-shadow: var(--shadow-medallion);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      padding: 12px;
+      transition: transform 180ms var(--ease-calm), box-shadow 180ms var(--ease-calm), border-color 180ms var(--ease-calm);
+    }
+
+    .medallion-core:hover:not(:disabled) {
+      transform: scale(1.025);
+      border-color: #D2B783;
+    }
+
+    .medallion-wrap[data-voice-phase="listening"] .medallion-ring--outer,
+    .medallion-wrap[data-voice-phase="speech_detected"] .medallion-ring--outer {
+      border-color: rgba(185, 154, 96, 0.72);
+    }
+
+    .medallion-wrap[data-voice-phase="speech_detected"] .medallion-core {
+      box-shadow: 0 0 0 8px rgba(185, 154, 96, 0.18), var(--shadow-medallion);
+    }
+
+    .medallion-wrap[data-voice-phase="speaking"] .medallion-ring--mid {
+      border-color: var(--forest);
+      opacity: 0.75;
+    }
+
+    .medallion-wrap[data-voice-phase="clarification_required"] .medallion-core,
+    .medallion-wrap[data-voice-phase="confirmation_required"] .medallion-core {
+      border-color: #E2BE74;
+    }
+
+    .medallion-wrap[data-voice-phase="mic_error"] .medallion-core,
+    .medallion-wrap[data-voice-phase="audio_quality_warning"] .medallion-core {
+      border-color: #E39589;
+    }
+
+    .medallion-mic-svg {
+      width: 40px;
+      height: 40px;
+      stroke: var(--porcelain);
+    }
+
+    .medallion-caption {
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--sage);
+    }
+
+    /* Hero Mini Medallion on Home Page */
+    .mini-medallion-badge {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      border: 1.5px solid var(--champagne);
+      background-color: var(--forest-deep);
+      display: grid;
+      place-items: center;
+      margin-bottom: 14px;
+      box-shadow: 0 0 0 6px rgba(185, 154, 96, 0.14);
+    }
+
+    /* Live RMS Level Bar */
+    .vu-wrap {
+      width: 100%;
+      max-width: 340px;
+      margin-top: 12px;
+      text-align: left;
+    }
+
+    .vu-bar {
+      height: 6px;
+      width: 100%;
+      border-radius: var(--radius-pill);
+      background-color: var(--ivory-tint);
+      border: 1px solid var(--border-hairline);
       overflow: hidden;
     }
 
-    .meter-fill {
+    .vu-fill {
       height: 100%;
       width: 0%;
-      background-color: var(--sage);
-      transition: width 0.08s linear;
+      background-color: var(--forest);
+      transition: width 90ms linear;
     }
 
-    .transcript-log {
+    /* Editorial Dialogue Thread */
+    .chat-thread {
+      max-height: 330px;
+      overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 10px;
-      max-height: 290px;
-      overflow-y: auto;
-      padding-right: 4px;
+      padding: 4px 2px;
     }
 
     .bubble {
-      padding: 11px 14px;
-      border-radius: var(--radius-md);
-      max-width: 88%;
-      font-size: 0.94rem;
+      padding: 13px 16px;
+      border-radius: 14px;
+      font-size: 0.96rem;
+      line-height: 1.55;
+      max-width: 94%;
     }
 
     .bubble--assistant {
       align-self: flex-start;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
+      background-color: var(--ivory);
+      border: 1px solid var(--border-hairline);
+      border-left: 3px solid var(--champagne);
+      color: var(--charcoal);
     }
 
     .bubble--elder {
       align-self: flex-end;
-      background-color: var(--sage-soft);
-      border: 1px solid #C8DCD3;
-      color: var(--ink-primary);
+      background-color: var(--sage);
+      border: 1px solid var(--sage-hairline);
+      color: var(--forest-deep);
     }
 
     .bubble-meta {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
+      font-weight: 700;
       color: var(--ink-muted);
-      margin-bottom: 3px;
-      font-weight: 600;
+      margin-bottom: 4px;
+      letter-spacing: 0.02em;
     }
 
-    /* Metrics & List Items */
+    /* Keypad Fallback Grid */
+    .dtmf-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      width: 100%;
+    }
+
+    .dtmf-btn {
+      min-height: 48px;
+      padding: 8px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background-color: var(--ivory);
+      color: var(--forest);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 160ms var(--ease-calm), border-color 160ms var(--ease-calm);
+    }
+
+    .dtmf-btn:hover {
+      background-color: var(--sage);
+      border-color: var(--forest);
+    }
+
+    /* Form Controls */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-field--full {
+      grid-column: 1 / -1;
+    }
+
+    label.field-label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="tel"],
+    select {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background-color: var(--porcelain);
+      color: var(--charcoal);
+      font-size: 0.94rem;
+    }
+
+    input[type="text"]:focus,
+    input[type="number"]:focus,
+    input[type="tel"]:focus,
+    select:focus {
+      border-color: var(--forest);
+    }
+
+    .inline-form {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .inline-form input[type="text"],
+    .inline-form select {
+      flex: 1;
+      min-width: 140px;
+    }
+
+    /* Item Rows & Metric Grids */
     .metric-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 10px;
     }
 
     .metric-tile {
-      background-color: var(--bg-canvas);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
+      background-color: var(--ivory);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
     }
 
     .metric-label {
-      font-size: 0.76rem;
-      color: var(--ink-secondary);
-      font-weight: 600;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--ink-muted);
+      line-height: 1.3;
     }
 
     .metric-value {
-      font-size: 1.05rem;
+      font-size: 1.15rem;
       font-weight: 700;
-      color: var(--ink-primary);
-      margin-top: 3px;
+      color: var(--forest);
+      margin-top: 4px;
     }
 
     .item-list {
@@ -493,11 +1063,11 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 13px 14px;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      background-color: var(--bg-canvas);
+      gap: 14px;
+      padding: 14px 16px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--ivory);
       flex-wrap: wrap;
     }
 
@@ -508,41 +1078,47 @@
 
     .item-title {
       font-weight: 700;
-      font-size: 0.96rem;
+      font-size: 0.98rem;
+      color: var(--charcoal);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
 
     .item-sub {
-      font-size: 0.84rem;
-      color: var(--ink-secondary);
-      margin-top: 2px;
+      font-size: 0.85rem;
+      color: var(--ink-muted);
+      margin-top: 4px;
     }
 
-    /* Banners & Alerts */
+    /* Notice Banners */
     .notice {
-      padding: 12px 14px;
-      border-radius: 10px;
-      font-size: 0.88rem;
-      border: 1px solid var(--border);
-      background-color: var(--bg-canvas);
-      color: var(--ink-secondary);
-    }
-
-    .notice--caution {
-      background-color: var(--caution-soft);
-      border-color: #FCD34D;
-      color: #78350F;
-    }
-
-    .notice--emergency {
-      background-color: var(--emergency-soft);
-      border-color: #FECACA;
-      color: #7F1D1D;
+      padding: 12px 15px;
+      border-radius: var(--radius-sm);
+      font-size: 0.89rem;
+      border: 1px solid var(--border-hairline);
+      background-color: var(--ivory);
+      color: var(--charcoal);
+      line-height: 1.5;
     }
 
     .notice--sage {
-      background-color: var(--sage-soft);
-      border-color: #C8DCD3;
-      color: var(--sage-dark);
+      background-color: var(--sage);
+      border-color: var(--sage-hairline);
+      color: var(--forest-deep);
+    }
+
+    .notice--caution {
+      background-color: var(--amber-soft);
+      border-color: rgba(143, 96, 24, 0.36);
+      color: var(--amber);
+    }
+
+    .notice--emergency {
+      background-color: var(--terracotta-soft);
+      border-color: rgba(173, 81, 69, 0.42);
+      color: var(--terracotta-ink);
     }
 
     .switch-row {
@@ -550,466 +1126,824 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--border);
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-hairline);
     }
 
     .switch-row:last-of-type {
       border-bottom: none;
     }
 
+    input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--forest);
+      cursor: pointer;
+    }
+
+    /* Subtle Signal Telemetry Disclosure */
+    details.quiet-disclosure {
+      margin-top: 18px;
+      background-color: var(--porcelain);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 14px 20px;
+    }
+
+    details.quiet-disclosure > summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--forest);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      list-style: none;
+      min-height: 36px;
+    }
+
+    details.quiet-disclosure > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .disclosure-body {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Hairline Champagne Rule */
+    .hairline-gold {
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--champagne), transparent);
+      border: 0;
+      margin: 18px 0;
+      opacity: 0.6;
+    }
+
+    /* Toast Feedback */
     .toast-region {
       position: fixed;
-      bottom: 18px;
-      right: 18px;
-      z-index: 60;
-      max-width: 400px;
+      top: 20px;
+      right: 24px;
+      z-index: 70;
+      max-width: 360px;
       display: flex;
       flex-direction: column;
       gap: 8px;
+      pointer-events: none;
     }
 
     .toast {
-      padding: 12px 16px;
-      border-radius: 10px;
-      background-color: var(--ink-primary);
-      color: #FFFFFF;
-      font-size: 0.88rem;
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+      padding: 13px 18px;
+      border-radius: var(--radius-sm);
+      background-color: var(--forest);
+      color: var(--porcelain);
+      border: 1px solid var(--champagne);
+      font-size: 0.9rem;
+      box-shadow: 0 10px 26px rgba(16, 43, 37, 0.25);
     }
 
     .toast--error {
-      background-color: var(--emergency);
+      background-color: var(--terracotta);
+      border-color: var(--terracotta-soft);
     }
 
-    .app-footer {
-      max-width: 1180px;
-      margin: 8px auto 28px;
-      padding: 0 20px;
+    .editorial-footer {
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px 36px 26px;
+      border-top: 1px solid var(--border-hairline);
       font-size: 0.8rem;
       color: var(--ink-muted);
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
     }
 
-    @media (max-width: 840px) {
-      .workspace {
+    /* Tablet & Narrow Laptop Tuning */
+    @media (max-width: 1080px) {
+      .grid-home,
+      .grid-voice {
         grid-template-columns: 1fr;
-        padding: 14px;
       }
-
-      .side-nav {
-        position: static;
-        flex-direction: row;
-        overflow-x: auto;
+      .editorial-stage {
+        padding: 24px 24px 36px;
       }
+    }
 
-      .side-note {
+    /* Mobile Adaptive Shell (360px - 880px) */
+    @media (max-width: 880px) {
+      .home-voice-col {
+        order: -1;
+      }
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+      .forest-rail {
         display: none;
       }
-
-      .nav-btn {
-        white-space: nowrap;
-        justify-content: center;
+      .mobile-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background-color: var(--forest);
+        color: var(--porcelain);
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--champagne-hairline);
       }
-
-      .grid-2,
-      .grid-3 {
+      .mobile-topbar-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .mobile-topbar-title {
+        font-family: var(--font-brand);
+        font-size: 1.24rem;
+        font-weight: 600;
+        color: var(--porcelain);
+        margin: 0;
+        line-height: 1.1;
+      }
+      .mobile-topbar-tag {
+        font-size: 0.7rem;
+        color: var(--sage);
+        margin: 1px 0 0;
+      }
+      .mobile-topbar-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .mobile-select {
+        min-height: 40px;
+        max-width: 146px;
+        padding: 4px 8px;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--champagne-hairline);
+        background-color: var(--forest-deep);
+        color: var(--porcelain);
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .editorial-stage {
+        padding: 18px 14px calc(92px + env(safe-area-inset-bottom));
+      }
+      .editorial-footer {
+        padding: 12px 14px calc(92px + env(safe-area-inset-bottom));
+      }
+      .card {
+        padding: 18px 16px;
+      }
+      .grid-2, .grid-3, .form-grid {
         grid-template-columns: 1fr;
+      }
+      .dtmf-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .medallion-wrap {
+        width: 196px;
+        height: 196px;
+      }
+      .medallion-core {
+        width: 146px;
+        height: 146px;
+      }
+      .mobile-bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 50;
+        background-color: var(--porcelain);
+        border-top: 1px solid var(--champagne-hairline);
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+        box-shadow: 0 -6px 22px rgba(23, 60, 52, 0.08);
+      }
+      .mobile-bottom-nav .nav-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-height: 50px;
+        padding: 4px 2px;
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--ink-muted);
+        font-size: 0.69rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: center;
+      }
+      .mobile-bottom-nav .nav-btn[aria-selected="true"] {
+        background-color: var(--sage);
+        color: var(--forest);
+        font-weight: 700;
+      }
+      .toast-region {
+        top: 64px;
+        bottom: auto;
+        right: 12px;
+        left: 12px;
+        max-width: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .medallion-ring--outer,
+      .medallion-ring--mid {
+        transform: scale(1) !important;
       }
     }
   </style>
 </head>
-
 <body>
-  <header class="app-header">
-    <div class="header-inner">
-      <div class="brand-group">
-        <div class="brand-mark" aria-hidden="true">स्व</div>
-        <div>
-          <h1 class="brand-title">SvaraPrana (स्वरप्राण)</h1>
-          <p class="brand-subtitle">Voice-First Eldercare Companion · Scaler × Wispr Flow Hackathon 2026</p>
-        </div>
+  <!-- Mobile Porcelain/Forest Header -->
+  <header class="mobile-topbar">
+    <div class="mobile-topbar-left">
+      <img src="assets/icons/svaraprana-mark.svg" alt="" width="34" height="34" class="brand-svg-mark" style="width:34px;height:34px;">
+      <div>
+        <div class="mobile-topbar-title">SvaraPrana</div>
+        <div class="mobile-topbar-tag" data-i18n="tagline">Care that listens.</div>
       </div>
-      <div class="header-status-group">
-        <span id="backendBadge" class="badge">
+    </div>
+    <div class="mobile-topbar-right">
+      <select id="mobilePatientMirror" class="mobile-select" aria-label="Active elder profile"></select>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Desktop Deep Forest Navigation Rail -->
+    <aside class="forest-rail" aria-label="Primary Care Navigation">
+      <div>
+        <div class="rail-brand">
+          <img src="assets/icons/svaraprana-mark.svg" alt="" width="42" height="42" class="brand-svg-mark">
+          <div>
+            <h1 class="brand-wordmark">SvaraPrana</h1>
+            <p class="brand-tagline" data-i18n="tagline">Care that listens.</p>
+          </div>
+        </div>
+
+        <div class="rail-patient-box">
+          <label class="rail-label" for="patientSelect" data-i18n="active_elder">Active Elder</label>
+          <select id="patientSelect" class="rail-select"></select>
+        </div>
+
+        <nav class="rail-nav" role="tablist" aria-label="SvaraPrana Workspace Sections">
+          <button id="sideTabHome" class="nav-btn" type="button" role="tab" aria-selected="true" data-tab="tab-home">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg>
+            <span data-i18n="nav_home">Patient Home</span>
+          </button>
+          <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-vitality">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/><path d="M9 21h6"/></svg>
+            <span data-i18n="nav_voice">Voice Companion</span>
+          </button>
+          <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-medication">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 6V4h8v2"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>
+            <span data-i18n="nav_meds">Medications</span>
+          </button>
+          <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-escalation">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9.5 12.5l1.8 1.8 3.4-3.8"/></svg>
+            <span data-i18n="nav_caregiver">Caregiver Hub</span>
+          </button>
+          <button id="sideTabProfile" class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-profile">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+            <span data-i18n="nav_profile">Profile & Language</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="rail-status-foot">
+        <span id="backendBadge" class="rail-chip">
           <span id="backendDot" class="status-dot"></span>
           <span id="backendLabel">Checking server…</span>
         </span>
         <span id="telephonyBadge" class="badge badge--caution">Checking telephony…</span>
+        <span id="ttsEngineBadge" class="badge badge--caution">Voice: Offline Engine (checking…)</span>
       </div>
-    </div>
-  </header>
+    </aside>
 
-  <main class="workspace">
-    <nav class="side-nav" aria-label="Caregiver Navigation">
-      <button id="sideTabVitality" class="nav-btn" type="button" role="tab" aria-selected="true"
-        data-tab="tab-vitality">
-        <span>Voice Check-In</span>
-      </button>
-      <button id="sideTabMedication" class="nav-btn" type="button" role="tab" aria-selected="false"
-        data-tab="tab-medication">
-        <span>Medications &amp; Refills</span>
-        <span id="medBadgeCount" class="badge" style="padding:2px 8px;font-size:0.74rem;">0/0</span>
-      </button>
-      <button id="sideTabEscalation" class="nav-btn" type="button" role="tab" aria-selected="false"
-        data-tab="tab-escalation">
-        <span>Care Circle &amp; Safety</span>
-      </button>
-      <div class="side-note">
-        Voice audio stays in temporary memory, clears immediately after feature extraction, and never overwrites
-        clinical diagnosis.
-      </div>
-    </nav>
-
-    <div style="display:flex;flex-direction:column;gap:18px;min-width:0;">
-      <div id="connectionAlert" class="notice notice--caution" style="display:none;" role="alert">
-        Backend API is not reachable at the configured URL. Start <code>python server.py</code> on port 8000 to persist
-        check-ins, medications, refills, and acoustic telemetry.
-      </div>
-
-      <!-- TAB 1: VOICE CHECK-IN & ACOUSTIC TELEMETRY -->
-      <section id="tab-vitality" class="tab-panel active" role="tabpanel" aria-labelledby="sideTabVitality">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Elder Profile &amp; Language Setup</h2>
-              <p class="card-desc">Supports Kannada, Tamil, Telugu, Hindi, English, and mixed-language conversation.</p>
-            </div>
-            <button id="btnStartCallOrDemo" class="btn btn-secondary btn-sm" type="button">
-              Call / Voice Demo
-            </button>
-          </div>
-
-          <div class="grid-3">
-            <div class="field-group">
-              <label class="field-label" for="patientSelect">Active Care Profile</label>
-              <select id="patientSelect" class="select"></select>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="langSelect">Elder Spoken Language</label>
-              <select id="langSelect" class="select">
-                <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                <option value="ta">Tamil (தமிழ்)</option>
-                <option value="te">Telugu (తెలుగు)</option>
-                <option value="hi">Hindi (हिन्दी)</option>
-                <option value="en">English (India)</option>
-              </select>
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="caregiverLangSelect">Caregiver UI Preference</label>
-              <select id="caregiverLangSelect" class="select">
-                <option value="en">English (India)</option>
-                <option value="kn">Kannada (ಕನ್ನಡ)</option>
-                <option value="ta">Tamil (தமிழ்)</option>
-                <option value="te">Telugu (తెలుగు)</option>
-                <option value="hi">Hindi (हिन्दी)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="btn-row" style="margin-top:10px;justify-content:space-between;">
-            <span id="ttsEngineBadge" class="badge">Checking Offline Voice Engine…</span>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;color:var(--ink-secondary);cursor:pointer;">
-              <input id="autoListenToggle" type="checkbox" style="width:16px;height:16px;accent-color:var(--sage);">
-              Auto-activate mic after bot finishes speaking
-            </label>
-          </div>
-
-          <div id="telephonyBanner" class="notice" style="margin-top:12px;">
-            Checking telephony configuration…
-          </div>
-          <div id="consentWarningBanner" class="notice notice--caution" style="margin-top:10px;display:none;">
-            Voice processing consent is disabled for this profile. <button id="btnQuickEnableVoiceConsent"
-              class="btn btn-secondary btn-sm" type="button" style="margin-left:8px;">Grant Voice Consent</button>
-          </div>
+    <!-- Main Editorial Content Area -->
+    <div class="editorial-main">
+      <main class="editorial-stage">
+        <div id="connectionAlert" class="connection-alert" role="alert">
+          Backend server disconnected. Verify the local FastAPI service on port 8010 to enable database persistence and voice check-in actions.
         </div>
 
-        <div class="card">
-          <div class="card-header">
+        <!-- 1. PATIENT HOME -->
+        <section id="tab-home" class="tab-panel active" role="tabpanel" aria-labelledby="sideTabHome">
+          <div class="page-header">
             <div>
-              <h2 class="card-title">Voice Check-In Conversation</h2>
-              <p id="voiceStateText" class="card-desc">Press Start Check-In to speak or use microphone, text, or keypad
-                fallback.</p>
+              <p class="eyebrow" data-i18n="home_eyebrow">Daily Care Sanctuary</p>
+              <h2 id="homeGreetingTitle" class="editorial-title">Good morning, Savithri Devi</h2>
+              <p id="homeGreetingLead" class="page-lead" data-i18n="home_lead">A calm summary of today’s verified medicines and voice check-in readiness.</p>
             </div>
             <div class="btn-row">
-              <button id="btnStartVoiceSession" class="btn btn-primary" type="button">Start Check-In</button>
-              <button id="btnListenMic" class="btn btn-secondary" type="button">Speak / Retry Mic</button>
-              <button id="btnStopVoice" class="btn btn-danger-outline" type="button" disabled>Stop / Interrupt</button>
-              <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled>Repeat Response</button>
+              <span id="homeSpokenLangPill" class="badge badge--sage">Kannada (ಕನ್ನಡ)</span>
             </div>
           </div>
 
-          <div class="voice-stage">
-            <div id="sessionContextBanner" class="notice" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <span>Current Medication Context: Start Check-In to load active schedule.</span>
-              <span style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <span id="smartIndicatorBadge" class="badge badge--sage">Ready to listen</span>
-                <span id="confirmStateBadge" class="badge">Not yet checked in</span>
-              </span>
-            </div>
-
-            <div id="audioQualityNotice" class="notice notice--caution" style="display:none;" role="status" aria-live="polite"></div>
-
-            <div class="meter-wrap" aria-label="Microphone audio level">
-              <span class="field-label" style="min-width:95px;">Mic Level</span>
-              <div class="meter-track">
-                <div id="micLevelFill" class="meter-fill"></div>
+          <div class="grid-home">
+            <div class="stack">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="home_progress_title">Today’s Medication Progress</h3>
+                    <p class="card-subtitle" id="homeProgressText">0 of 0 daily medications verified today.</p>
+                  </div>
+                  <span id="homeLastInteractionChip" class="badge">Checking record…</span>
+                </div>
+                <div class="progress-track" aria-hidden="true">
+                  <div id="homeProgressBarFill" class="progress-fill"></div>
+                </div>
+                <div id="homeFollowupAlert" class="notice notice--sage" style="margin-top: 12px;">
+                  No unresolved follow-ups logged right now.
+                </div>
               </div>
-              <span id="speechSupportTag" class="badge">Ready to listen</span>
-            </div>
 
-            <div id="conversationLog" class="transcript-log" aria-live="polite">
-              <div class="notice">No conversation turns yet. Start a voice check-in or initiate Voice Demo Mode above.
-              </div>
-            </div>
-
-            <form id="voiceTurnForm" class="btn-row" style="align-items:stretch;">
-              <input id="voiceTextInput" class="input" type="text" style="flex:1;min-width:220px;"
-                placeholder="Speak or type elder reply (e.g. 'ಹೌದು ತಗೊಂಡೆ', 'Aama saaptuten', 'Not taken yet')…"
-                aria-label="Elder spoken or typed response">
-              <button class="btn btn-primary" type="submit">Send Reply</button>
-            </form>
-
-            <div>
-              <div class="field-label" style="margin-bottom:6px;">Keypad / Quick Fallback (Feature-Phone DTMF
-                Equivalent)</div>
-              <div class="btn-row">
-                <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="1" type="button">1 · Taken</button>
-                <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="2" type="button">2 · Not Taken Yet</button>
-                <button class="btn btn-secondary btn-sm dtmf-btn" data-dtmf="0" type="button">0 · Repeat /
-                  Unclear</button>
-                <button class="btn btn-danger-outline btn-sm dtmf-btn" data-dtmf="9" type="button">9 · Need
-                  Help</button>
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="home_next_dose_title">Next Scheduled Dose</h3>
+                    <p class="card-subtitle" data-i18n="home_next_dose_sub">Explicit elder confirmation updates adherence safely.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnHomeOpenMeds" data-i18n="view_schedule">View Schedule</button>
+                </div>
+                <div id="homeNextDoseCard" class="notice">
+                  Loading scheduled medicines…
+                </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        <div class="card">
-          <div class="card-header">
+            <div class="stack home-voice-col">
+              <div class="card card--forest hero-voice-card">
+                <div class="mini-medallion-badge" aria-hidden="true">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#FFFCF7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+                </div>
+                <p class="eyebrow" style="color: var(--champagne);" data-i18n="voice_focus_label">Gentle Conversation</p>
+                <h3 class="card-title" style="font-size: 1.55rem;" data-i18n="home_voice_card_title">Ready for Today’s Check-In</h3>
+                <p class="card-subtitle" id="homeVoiceCardSub" style="margin-bottom: 18px;" data-i18n="home_voice_card_sub">
+                  Speak naturally at your own pace in your chosen mother tongue. Ambiguous replies are gently clarified before logging.
+                </p>
+                <div class="btn-row">
+                  <button id="btnHomeStartVoice" type="button" class="btn btn-porcelain" data-i18n="begin_checkin">Begin Voice Check-In</button>
+                </div>
+              </div>
+
+              <div id="telephonyBanner" class="notice">
+                Checking telephony and local voice channel…
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. SIGNATURE VOICE COMPANION -->
+        <section id="tab-vitality" class="tab-panel" role="tabpanel" aria-labelledby="sideTabVitality">
+          <div class="page-header">
             <div>
-              <h2 class="card-title">Measured Acoustic Signals (Volatile RAM)</h2>
-              <p class="card-desc">Computed exclusively from real captured audio samples. Low-SNR or silent segments
-                show N/A rather than fabricated metrics.</p>
+              <p class="eyebrow" data-i18n="voice_eyebrow">Patient Listening Sanctuary</p>
+              <h2 class="editorial-title" data-i18n="voice_title">Voice Companion</h2>
+              <p class="page-lead" data-i18n="voice_lead">Patient, respectful voice guidance with adaptive pause tolerance and immediate manual safety fallbacks.</p>
             </div>
-            <span id="ramPurgeBadge" class="badge">No audio buffer active</span>
-          </div>
-          <div id="acousticMetricsGrid" class="metric-grid">
-            <div class="metric-tile">
-              <div class="metric-label">Signal Quality</div>
-              <div class="metric-value">Awaiting mic capture</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-label">Fundamental Pitch (F0)</div>
-              <div class="metric-value">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-label">Pitch Variation</div>
-              <div class="metric-value">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-label">RMS Energy</div>
-              <div class="metric-value">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-label">Pause Duration</div>
-              <div class="metric-value">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-label">SNR / Jitter</div>
-              <div class="metric-value">—</div>
+            <div class="inline-form" style="max-width: 260px;">
+              <select id="quickVoiceLangSelect" aria-label="Elder Voice Language"></select>
             </div>
           </div>
-          <div id="hesitationGuidanceBox" class="notice" style="margin-top:12px;">
-            Hesitation cues are used solely to prompt gentle clarification or caregiver follow-up — never to infer
-            deception or medical diagnoses.
-          </div>
-        </div>
-      </section>
 
-      <!-- TAB 2: MEDICATIONS, REMINDERS & REFILLS -->
-      <section id="tab-medication" class="tab-panel" role="tabpanel" aria-labelledby="sideTabMedication">
-        <div class="card" id="caregiverFollowupCard">
-          <div class="card-header">
+          <div id="consentWarningBanner" class="notice notice--caution" style="display:none; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+            <span data-i18n="consent_banner">Voice processing consent is paused for this elder profile.</span>
+            <button id="btnQuickEnableVoiceConsent" class="btn btn-primary btn-sm" type="button" data-i18n="enable_consent">Grant Consent</button>
+          </div>
+
+          <div id="sessionContextBanner" class="notice" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
+            <span data-i18n="session_context_default">Current Medication Context: Start Check-In to load active schedule.</span>
+            <span id="confirmStateBadge" class="badge">Not yet checked in</span>
+          </div>
+
+          <div class="grid-voice">
+            <!-- Dominant Focal Medallion Composition -->
+            <div class="voice-stage-card">
+              <div class="voice-stage-top">
+                <span id="smartIndicatorBadge" class="badge badge--sage">Ready</span>
+                <span id="speechSupportTag" class="item-sub" style="margin:0;">Local microphone &amp; offline speech ready</span>
+              </div>
+
+              <div id="voiceMedallion" class="medallion-wrap" data-voice-phase="ready">
+                <div class="medallion-ring medallion-ring--outer"></div>
+                <div class="medallion-ring medallion-ring--mid"></div>
+                <button id="btnMedallionTrigger" type="button" class="medallion-core" data-i18n-aria="tap_to_speak" aria-label="Tap to Speak">
+                  <svg class="medallion-mic-svg" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3"/>
+                    <path d="M5 11a7 7 0 0 0 14 0"/>
+                    <path d="M12 18v3"/>
+                    <path d="M9 21h6"/>
+                  </svg>
+                  <span id="medallionCaption" class="medallion-caption" data-i18n="tap_to_speak">Tap to Speak</span>
+                </button>
+              </div>
+
+              <p id="voiceStateText" class="card-subtitle" style="margin: 0 0 14px; max-width: 44ch;">
+                Start Check-In to hear the greeting in your elder’s chosen language.
+              </p>
+
+              <div class="btn-row" style="justify-content: center; width: 100%;">
+                <button id="btnStartVoiceSession" class="btn btn-primary" type="button" data-i18n="btn_start_checkin">Start Check-In</button>
+                <button id="btnListenMic" class="btn btn-secondary" type="button" data-i18n="btn_speak_now">Speak / Retry Mic</button>
+              </div>
+              <div class="btn-row" style="justify-content: center; margin-top: 8px;">
+                <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="btn_repeat">Repeat Response</button>
+                <button id="btnStopVoice" class="btn btn-danger-outline btn-sm" type="button" disabled data-i18n="btn_stop">Stop / Interrupt</button>
+              </div>
+
+              <div class="vu-wrap">
+                <div class="vu-bar" aria-label="Live microphone input level">
+                  <div id="micLevelFill" class="vu-fill"></div>
+                </div>
+              </div>
+
+              <hr class="hairline-gold" style="width:100%;">
+
+              <div style="width:100%; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <label class="inline-form" style="gap:8px; cursor:pointer; font-size:0.86rem; color:var(--ink-muted);">
+                  <input id="autoListenToggle" type="checkbox">
+                  <span data-i18n="auto_listen">Auto-listen after companion prompt</span>
+                </label>
+                <button id="btnStartCallOrDemo" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_demo_call">Start Voice Call / Demo</button>
+              </div>
+            </div>
+
+            <!-- Editorial Dialogue Log + Reliable Manual Fallbacks -->
+            <div class="stack">
+              <div id="audioQualityNotice" class="notice notice--caution" style="display:none;"></div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="dialogue_title">Check-In Transcript</h3>
+                    <p class="card-subtitle" data-i18n="dialogue_sub">Real responses captured cleanly; unclear words pause for gentle clarification.</p>
+                  </div>
+                </div>
+                <div id="conversationLog" class="chat-thread" aria-live="polite"></div>
+
+                <hr class="hairline-gold">
+
+                <form id="voiceTurnForm" class="inline-form" style="margin-bottom: 12px;">
+                  <input id="voiceTextInput" type="text" data-i18n-placeholder="reply_placeholder" placeholder="Type elder response (Kannada, Tamil, Telugu, Hindi, English)…" autocomplete="off" aria-label="Manual typed response">
+                  <button class="btn btn-primary" type="submit" data-i18n="btn_send_reply">Send Reply</button>
+                </form>
+
+                <div class="dtmf-row" aria-label="Keypad confirmation fallback">
+                  <button class="dtmf-btn" type="button" data-dtmf="1">1 · <span data-i18n="keypad_taken">Taken</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="2">2 · <span data-i18n="keypad_not_yet">Not Yet</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="0">0 · <span data-i18n="keypad_repeat">Repeat</span></button>
+                  <button class="dtmf-btn" type="button" data-dtmf="9">9 · <span data-i18n="keypad_help">Help</span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Collapsible Non-Clinical Acoustic Telemetry & RAM Zeroing -->
+          <details class="quiet-disclosure">
+            <summary>
+              <span data-i18n="acoustic_title">Signal Readability &amp; Acoustic Memory Protection (Non-Clinical)</span>
+              <span id="ramPurgeBadge" class="badge">No audio buffer active</span>
+            </summary>
+            <div class="disclosure-body">
+              <div id="acousticMetricsGrid" class="metric-grid">
+                <div class="metric-tile"><div class="metric-label">Status</div><div class="metric-value">Awaiting microphone sample</div></div>
+              </div>
+              <div id="hesitationGuidanceBox" class="notice">
+                Short natural thinking pauses are normal. Response pacing and background noise clarity are tracked for gentle conversation adaptation only.
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <!-- 3. MEDICATIONS & CARE SCHEDULE -->
+        <section id="tab-medication" class="tab-panel" role="tabpanel" aria-labelledby="sideTabMedication">
+          <div class="page-header">
             <div>
-              <h2 class="card-title">Caregiver Follow-Up Intelligence</h2>
-              <p id="followupSummaryMeta" class="card-desc">Explicit 6-state adherence tracking from verified voice/app check-ins (non-diagnostic).</p>
+              <p class="eyebrow" data-i18n="meds_eyebrow">Adherence &amp; Pharmacy Safety</p>
+              <h2 class="editorial-title" data-i18n="meds_title">Medications &amp; Care Schedule</h2>
+              <p id="adherenceSummaryText" class="page-lead">0 of 0 daily medications verified confirmed today.</p>
             </div>
-            <span id="followupLastSuccessBadge" class="badge">No verified check-in yet</span>
+            <span id="medBadgeCount" class="badge badge--sage">0/0</span>
           </div>
-          <div id="followupCountsGrid" class="metric-grid" style="margin-bottom:12px;"></div>
-          <div id="followupDetailsBox" class="item-list"></div>
-        </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Daily Medication Schedule</h2>
-              <p id="adherenceSummaryText" class="card-desc">Loading schedule…</p>
-            </div>
-          </div>
-          <div id="medicationList" class="item-list"></div>
+          <div class="stack">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="med_list_title">Daily Prescriptions &amp; Blister Stock</h3>
+                  <p class="card-subtitle" data-i18n="med_list_sub">Only explicit elder confirmation increments taken status; caregivers can manually verify or undo corrections.</p>
+                </div>
+              </div>
+              <div id="medicationList" class="item-list"></div>
 
-          <form id="addMedicationForm" class="grid-3"
-            style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border);align-items:end;">
-            <div class="field-group">
-              <label class="field-label" for="medNameInput">Medication Name</label>
-              <input id="medNameInput" class="input" type="text" required placeholder="e.g. Amlodipine">
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="medDosageInput">Dosage &amp; Slot</label>
-              <div style="display:flex;gap:8px;">
-                <input id="medDosageInput" class="input" type="text" value="5mg" placeholder="5mg">
-                <select id="medSlotSelect" class="select">
-                  <option value="Morning">Morning</option>
-                  <option value="Afternoon">Afternoon</option>
-                  <option value="Evening">Evening</option>
+              <hr class="hairline-gold">
+
+              <form id="addMedicationForm" class="inline-form">
+                <input id="medNameInput" type="text" placeholder="Medicine name (e.g., Metformin)" required aria-label="Medicine name">
+                <input id="medDosageInput" type="text" placeholder="Dosage (e.g., 500mg)" aria-label="Dosage" style="flex: 0 1 195px; min-width: 175px;">
+                <select id="medSlotSelect" aria-label="Time slot" style="max-width: 170px;">
+                  <option value="Morning">Morning (08:00)</option>
+                  <option value="Afternoon">Afternoon (13:30)</option>
+                  <option value="Evening">Evening (20:30)</option>
+                  <option value="Night">Night (21:30)</option>
                 </select>
+                <button class="btn btn-primary" type="submit" data-i18n="btn_add_med">Add Medicine</button>
+              </form>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="reminders_title">Gentle Reminders</h3>
+                    <p class="card-subtitle" data-i18n="reminders_sub">Routine-anchored call &amp; companion prompts</p>
+                  </div>
+                </div>
+                <div id="reminderList" class="item-list" style="margin-bottom: 14px;"></div>
+                <form id="addReminderForm" class="inline-form">
+                  <input id="remTitleInput" type="text" placeholder="Reminder label" required aria-label="Reminder label">
+                  <input id="remTimeInput" type="text" value="20:30" aria-label="Reminder time" style="max-width: 110px;">
+                  <button class="btn btn-secondary" type="submit" data-i18n="btn_schedule">Schedule</button>
+                </form>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="refills_title">Jan Aushadhi Refill Drafts</h3>
+                    <p class="card-subtitle" data-i18n="refills_sub">Generic cost transparency; requires explicit caregiver sign-off</p>
+                  </div>
+                  <button id="btnRequestRefill" class="btn btn-primary btn-sm" type="button" data-i18n="btn_new_refill">Create Draft</button>
+                </div>
+                <div id="refillList" class="item-list"></div>
               </div>
             </div>
-            <button class="btn btn-primary" type="submit">Add Medication</button>
-          </form>
-        </div>
 
-        <div class="card">
-          <div class="card-header">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="adherence_history_title">Verified Check-In Log</h3>
+                  <p class="card-subtitle" data-i18n="adherence_history_sub">Chronological SQLite adherence record</p>
+                </div>
+              </div>
+              <div id="adherenceLogList" class="item-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. CAREGIVER WORKSPACE -->
+        <section id="tab-escalation" class="tab-panel" role="tabpanel" aria-labelledby="sideTabEscalation">
+          <div class="page-header">
             <div>
-              <h2 class="card-title">Scheduled Reminders</h2>
-              <p class="card-desc">Persistent check-in and dose reminders persisted in SQLite.</p>
+              <p class="eyebrow" data-i18n="caregiver_eyebrow">Family Coordination &amp; Safety</p>
+              <h2 class="editorial-title" data-i18n="caregiver_title">Caregiver Workspace</h2>
+              <p class="page-lead" data-i18n="caregiver_lead">Explainable check-in states, honest escalation readiness, care circle contacts, and DPDP data controls.</p>
             </div>
-          </div>
-          <div id="reminderList" class="item-list"></div>
-
-          <form id="addReminderForm" class="grid-3"
-            style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
-            <div class="field-group">
-              <label class="field-label" for="remTitleInput">Reminder Title</label>
-              <input id="remTitleInput" class="input" type="text" required placeholder="Evening BP Medicine Check">
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="remTimeInput">Time (HH:MM)</label>
-              <input id="remTimeInput" class="input" type="text" value="20:30" pattern="[0-9]{2}:[0-9]{2}">
-            </div>
-            <button class="btn btn-secondary" type="submit">Schedule Reminder</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Jan Aushadhi Refill Tracking</h2>
-              <p class="card-desc">Refill drafts always remain paused until a registered family caregiver explicitly
-                approves dispatch.</p>
-            </div>
-            <button id="btnRequestRefill" class="btn btn-primary btn-sm" type="button">Request Refill Draft</button>
-          </div>
-          <div id="refillList" class="item-list"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Adherence Confirmation Log</h2>
-              <p class="card-desc">Idempotency keys prevent duplicate same-day dose entries.</p>
-            </div>
-          </div>
-          <div id="adherenceLogList" class="item-list"></div>
-        </div>
-      </section>
-
-      <!-- TAB 3: CARE CIRCLE, SAFETY ESCALATION & PRIVACY -->
-      <section id="tab-escalation" class="tab-panel" role="tabpanel" aria-labelledby="sideTabEscalation">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title" style="color:var(--emergency);">Emergency Escalation &amp; Location Status</h2>
-              <p class="card-desc">Simulated emergency drills record caregiver alerts clearly and NEVER claim live 108
-                ambulance dispatch.</p>
-            </div>
+            <span id="caregiverFollowupChip" class="badge badge--sage">Monitoring Active</span>
           </div>
 
-          <div id="gpsStatusBanner" class="notice" style="margin-bottom:12px;">
-            Browser GPS not queried yet. Registered home address will be used unless device location permission is
-            granted.
-          </div>
-
-          <div class="btn-row">
-            <button id="btnCheckGps" class="btn btn-secondary" type="button">Check Browser GPS</button>
-            <button id="btnTriggerSOSDrill" class="btn btn-danger" type="button">Run Simulated SOS Escalation</button>
-            <a class="btn btn-secondary" href="tel:108">Dial 108 (Phone Link)</a>
-          </div>
-
-          <div id="escalationList" class="item-list" style="margin-top:14px;"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Care Circle Contacts &amp; WhatsApp Summary</h2>
-              <p class="card-desc">Prepare a transparent daily summary message via official WhatsApp click-to-chat.</p>
-            </div>
-            <button id="btnShareWhatsApp" class="btn btn-secondary btn-sm" type="button">Open WhatsApp Summary</button>
-          </div>
-          <div id="careCircleList" class="item-list"></div>
-
-          <form id="addContactForm" class="grid-3"
-            style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);align-items:end;">
-            <div class="field-group">
-              <label class="field-label" for="contactNameInput">Contact Name</label>
-              <input id="contactNameInput" class="input" type="text" required placeholder="e.g. Dr. Nair">
-            </div>
-            <div class="field-group">
-              <label class="field-label" for="contactPhoneInput">Phone Number</label>
-              <input id="contactPhoneInput" class="input" type="tel" required placeholder="+91-98450-11223">
-            </div>
-            <button class="btn btn-secondary" type="submit">Add Contact</button>
-          </form>
-        </div>
-
-        <div id="privacyCard" class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Privacy, Consent &amp; Data Deletion (DPDP Act 2023)</h2>
-              <p class="card-desc">Manage consent flags, API endpoint URL, and immediate erasure of stored patient
-                records.</p>
-            </div>
-          </div>
-
-          <div class="switch-row">
-            <div>
-              <div class="item-title">Voice Processing Consent</div>
-              <div class="item-sub">Required before microphone capture, transcription, or spoken check-ins.</div>
-            </div>
-            <input id="consentVoiceToggle" type="checkbox" style="width:20px;height:20px;accent-color:var(--sage);">
-          </div>
-
-          <div class="switch-row">
-            <div>
-              <div class="item-title">Ephemeral Acoustic Telemetry Consent</div>
-              <div class="item-sub">Extracts pitch/pause/SNR metrics in RAM only; raw voice waveform is never saved.
+          <div class="stack">
+            <!-- Elder Context Summary & Timestamp -->
+            <div class="card card--sage">
+              <div class="card-header" style="margin-bottom: 6px;">
+                <div>
+                  <h3 id="caregiverPatientSummaryName" class="card-title">Savithri Devi · Mother (Amma)</h3>
+                  <p id="caregiverPatientSummaryMeta" class="card-subtitle">Bengaluru · Feature Phone · Voice &amp; Telemetry Consent Active</p>
+                </div>
+                <span id="caregiverLastSuccessText" class="badge badge--sage">Last successful interaction: checking…</span>
               </div>
             </div>
-            <input id="consentTelemetryToggle" type="checkbox" style="width:20px;height:20px;accent-color:var(--sage);">
+
+            <!-- 6-State Caregiver Follow-Up Intelligence (Required IDs preserved) -->
+            <div id="caregiverFollowupCard" class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="followup_title">Caregiver Follow-Up Intelligence</h3>
+                  <p id="followupSummaryMeta" class="card-subtitle">Explicit 6-state adherence tracking from verified voice/app check-ins (non-diagnostic).</p>
+                </div>
+                <span id="followupLastSuccessBadge" class="badge">No verified check-in yet</span>
+              </div>
+              <div id="followupCountsGrid" class="metric-grid" style="margin-bottom: 14px;"></div>
+              <div id="followupDetailsBox" class="stack" style="gap: 8px;"></div>
+            </div>
+
+            <div class="grid-2">
+              <!-- Care Circle & WhatsApp Summary -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="circle_title">Care Circle &amp; Family Digest</h3>
+                    <p class="card-subtitle" data-i18n="circle_sub">Trusted family &amp; neighborhood responders</p>
+                  </div>
+                  <button id="btnShareWhatsApp" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_whatsapp">WhatsApp Summary</button>
+                </div>
+                <div id="careCircleList" class="item-list" style="margin-bottom: 14px;"></div>
+                <form id="addContactForm" class="inline-form">
+                  <input id="contactNameInput" type="text" placeholder="Contact name" required aria-label="Contact name">
+                  <input id="contactPhoneInput" type="tel" placeholder="+9198..." required aria-label="Contact phone">
+                  <button class="btn btn-primary" type="submit" data-i18n="btn_add_contact">Add Contact</button>
+                </form>
+              </div>
+
+              <!-- Safety, Honest GPS & Simulated 108 Drill -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h3 class="card-title" data-i18n="safety_title">Emergency Protocol &amp; Honest GPS</h3>
+                    <p class="card-subtitle" data-i18n="safety_sub">Simulated escalation drill only; prototype never places live ambulance dispatches.</p>
+                  </div>
+                </div>
+                <div id="gpsStatusBanner" class="notice" style="margin-bottom: 12px;">
+                  Registered address used unless browser device GPS permission is explicitly granted.
+                </div>
+                <div class="btn-row" style="margin-bottom: 14px;">
+                  <button id="btnCheckGps" class="btn btn-secondary" type="button" data-i18n="btn_check_gps">Verify Device GPS</button>
+                  <button id="btnTriggerSOSDrill" class="btn btn-danger-solid" type="button" data-i18n="btn_sos_drill">Run 108 Simulation Drill</button>
+                </div>
+                <div id="escalationList" class="item-list"></div>
+              </div>
+            </div>
+
+            <!-- DPDP Consent & Privacy Shield -->
+            <div id="privacyCard" class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="privacy_title">DPDP Consent &amp; Data Erasure</h3>
+                  <p class="card-subtitle" data-i18n="privacy_sub">Audio buffers zeroed in RAM immediately after signal check; instant patient telemetry deletion supported.</p>
+                </div>
+                <button id="btnPrivacyShield" class="btn btn-danger-outline btn-sm" type="button" data-i18n="btn_erase_data">Erase Active Elder Telemetry</button>
+              </div>
+
+              <div class="switch-row">
+                <div>
+                  <div style="font-weight: 700;" data-i18n="consent_voice_title">Voice Processing Consent</div>
+                  <div class="item-sub" data-i18n="consent_voice_sub">Allow local Faster-Whisper recognition and spoken medicine check-ins.</div>
+                </div>
+                <input id="consentVoiceToggle" type="checkbox" aria-label="Voice processing consent">
+              </div>
+
+              <div class="switch-row" style="margin-bottom: 14px;">
+                <div>
+                  <div style="font-weight: 700;" data-i18n="consent_tel_title">Signal Quality &amp; Adherence Telemetry</div>
+                  <div class="item-sub" data-i18n="consent_tel_sub">Save verified daily check-in states and non-clinical response pacing notes.</div>
+                </div>
+                <input id="consentTelemetryToggle" type="checkbox" aria-label="Adherence and signal telemetry consent">
+              </div>
+
+              <h4 class="eyebrow" style="margin: 12px 0 8px;" data-i18n="audit_title">Recent Audit Receipts</h4>
+              <div id="auditLogList" class="item-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. PROFILE & LANGUAGE -->
+        <section id="tab-profile" class="tab-panel" role="tabpanel" aria-labelledby="sideTabProfile">
+          <div class="page-header">
+            <div>
+              <p class="eyebrow" data-i18n="profile_eyebrow">Identity &amp; Mother Tongue</p>
+              <h2 class="editorial-title" data-i18n="profile_title">Profile &amp; Language</h2>
+              <p class="page-lead" data-i18n="profile_lead">Independent language controls keep the elder’s spoken check-in separate from the caregiver’s interface language.</p>
+            </div>
           </div>
 
-          <div class="btn-row" style="margin-top:16px;">
-            <button id="btnPrivacyShield" class="btn btn-danger-outline" type="button">Delete All Telemetry Data for
-              Active Elder</button>
-          </div>
+          <div class="grid-2">
+            <!-- Dual Language Controls -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="lang_panel_title">Language Preferences</h3>
+                  <p class="card-subtitle" data-i18n="lang_panel_sub">Persisted cleanly to SQLite across refreshes.</p>
+                </div>
+              </div>
 
-          <div id="auditLogList" class="item-list" style="margin-top:16px;"></div>
-        </div>
-      </section>
+              <div class="stack">
+                <div class="form-field">
+                  <label class="field-label" for="langSelect" data-i18n="elder_lang_label">Elder Spoken Voice Language</label>
+                  <select id="langSelect">
+                    <option value="kn">ಕನ್ನಡ · Kannada (kn-IN)</option>
+                    <option value="ta">தமிழ் · Tamil (ta-IN)</option>
+                    <option value="te">తెలుగు · Telugu (te-IN)</option>
+                    <option value="hi">हिन्दी · Hindi (hi-IN)</option>
+                    <option value="en">English (India · en-IN)</option>
+                  </select>
+                  <span class="item-sub" data-i18n="elder_lang_hint">Controls greeting, NLU recognition, and offline VITS/Kokoro spoken audio.</span>
+                </div>
+
+                <div class="form-field">
+                  <label class="field-label" for="caregiverLangSelect" data-i18n="caregiver_lang_label">Caregiver Dashboard Language (Independent)</label>
+                  <select id="caregiverLangSelect">
+                    <option value="en">English (India)</option>
+                    <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                    <option value="ta">தமிழ் (Tamil)</option>
+                    <option value="te">తెలుగు (Telugu)</option>
+                    <option value="hi">हिन्दी (Hindi)</option>
+                  </select>
+                  <span class="item-sub" data-i18n="caregiver_lang_hint">Translates navigation, headings, recovery notices, and confirmations without altering the elder’s voice prompt.</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Elder Care Profile Editor (PUT /api/patients/{id}) -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title" data-i18n="profile_editor_title">Elder Care Profile</h3>
+                  <p class="card-subtitle" data-i18n="profile_editor_sub">Updates Home greeting, emergency address context, and device profile.</p>
+                </div>
+              </div>
+
+              <form id="editPatientForm" class="form-grid">
+                <div class="form-field">
+                  <label class="field-label" for="profNameInput" data-i18n="field_name">Full Name</label>
+                  <input id="profNameInput" type="text" required>
+                </div>
+                <div class="form-field">
+                  <label class="field-label" for="profRelationInput" data-i18n="field_relation">Family Relation</label>
+                  <input id="profRelationInput" type="text" required>
+                </div>
+                <div class="form-field">
+                  <label class="field-label" for="profAgeInput" data-i18n="field_age">Age</label>
+                  <input id="profAgeInput" type="number" min="40" max="115" required>
+                </div>
+                <div class="form-field">
+                  <label class="field-label" for="profPhoneInput" data-i18n="field_phone">Phone Number</label>
+                  <input id="profPhoneInput" type="tel" required>
+                </div>
+                <div class="form-field">
+                  <label class="field-label" for="profCityInput" data-i18n="field_city">City / State</label>
+                  <input id="profCityInput" type="text">
+                </div>
+                <div class="form-field">
+                  <label class="field-label" for="profPhoneTypeInput" data-i18n="field_device">Phone Device</label>
+                  <input id="profPhoneTypeInput" type="text">
+                </div>
+                <div class="form-field form-field--full">
+                  <label class="field-label" for="profAddressInput" data-i18n="field_address">Registered Home Address</label>
+                  <input id="profAddressInput" type="text">
+                </div>
+                <div class="form-field form-field--full">
+                  <button class="btn btn-primary" type="submit" data-i18n="btn_save_profile">Save Profile</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="editorial-footer">
+        <span>SvaraPrana · Care that listens. · Scaler × Wispr Flow Hackathon 2026</span>
+        <span>Zero paid cloud voice dependencies · DPDP RAM-zero compliant</span>
+      </footer>
     </div>
-  </main>
+  </div>
 
-  <footer class="app-footer">
-    <span>SvaraPrana (स्वरप्राण) by Harish Hari — Scaler × Wispr Flow Hackathon 2026</span>
-    <span>No raw voice persistence · Simulated SOS labeled explicitly</span>
-  </footer>
+  <!-- Mobile Bottom Navigation Dock -->
+  <nav class="mobile-bottom-nav" role="tablist" aria-label="Mobile Navigation">
+    <button class="nav-btn" type="button" role="tab" aria-selected="true" data-tab="tab-home">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 10v9a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-9"/></svg>
+      <span data-i18n="mob_home">Home</span>
+    </button>
+    <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-vitality">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+      <span data-i18n="mob_voice">Voice</span>
+    </button>
+    <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-medication">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>
+      <span data-i18n="mob_meds">Meds</span>
+    </button>
+    <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-escalation">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/></svg>
+      <span data-i18n="mob_care">Care</span>
+    </button>
+    <button class="nav-btn" type="button" role="tab" aria-selected="false" data-tab="tab-profile">
+      <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+      <span data-i18n="mob_profile">Profile</span>
+    </button>
+  </nav>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>
 
@@ -1024,6 +1958,641 @@
         te: 'te-IN',
         hi: 'hi-IN',
         en: 'en-IN'
+      };
+      const LANG_DISPLAY = {
+        kn: 'ಕನ್ನಡ · Kannada',
+        ta: 'தமிழ் · Tamil',
+        te: 'తెలుగు · Telugu',
+        hi: 'हिन्दी · Hindi',
+        en: 'English (India)'
+      };
+
+      const I18N = {
+        en: {
+          tagline: 'Care that listens.',
+          active_elder: 'Active Elder',
+          nav_home: 'Patient Home',
+          nav_voice: 'Voice Companion',
+          nav_meds: 'Medications',
+          nav_caregiver: 'Caregiver Hub',
+          nav_profile: 'Profile & Language',
+          mob_home: 'Home',
+          mob_voice: 'Voice',
+          mob_meds: 'Meds',
+          mob_care: 'Care',
+          mob_profile: 'Profile',
+          greet_morning: 'Good morning',
+          greet_afternoon: 'Good afternoon',
+          greet_evening: 'Good evening',
+          home_eyebrow: 'Daily Care Sanctuary',
+          home_lead: 'A calm summary of today’s verified medicines and voice check-in readiness.',
+          home_progress_title: 'Today’s Medication Progress',
+          home_next_dose_title: 'Next Scheduled Dose',
+          home_next_dose_sub: 'Explicit elder confirmation updates adherence safely.',
+          view_schedule: 'View Schedule',
+          voice_focus_label: 'Gentle Conversation',
+          home_voice_card_title: 'Ready for Today’s Check-In',
+          home_voice_card_sub: 'Speak naturally at your own pace in your chosen mother tongue. Ambiguous replies are gently clarified before logging.',
+          home_ready_followup: 'Ready for gentle voice confirmation.',
+          tel_demo_notice: 'Voice Demo Mode active: genuine microphone listening & offline local speech active.',
+          tel_live_notice: 'Live cellular carrier mode ready; microphone companion remains active.',
+          begin_checkin: 'Begin Voice Check-In',
+          voice_eyebrow: 'Patient Listening Sanctuary',
+          voice_title: 'Voice Companion',
+          voice_lead: 'Patient, respectful voice guidance with adaptive pause tolerance and immediate manual safety fallbacks.',
+          consent_banner: 'Voice processing consent is paused for this elder profile.',
+          enable_consent: 'Grant Consent',
+          session_context_default: 'Current Medication Context: Start Check-In to load active schedule.',
+          tap_to_speak: 'Tap to Speak',
+          btn_start_checkin: 'Start Check-In',
+          btn_speak_now: 'Speak / Retry Mic',
+          btn_finish_send: 'Finish & Send',
+          btn_repeat: 'Repeat Response',
+          btn_stop: 'Stop / Interrupt',
+          auto_listen: 'Auto-listen after companion prompt',
+          btn_demo_call: 'Start Voice Call / Demo',
+          dialogue_title: 'Check-In Transcript',
+          dialogue_sub: 'Real responses captured cleanly; unclear words pause for gentle clarification.',
+          reply_placeholder: 'Type elder response (Kannada, Tamil, Telugu, Hindi, English)…',
+          btn_send_reply: 'Send Reply',
+          keypad_taken: 'Taken',
+          keypad_not_yet: 'Not Yet',
+          keypad_repeat: 'Repeat',
+          keypad_help: 'Help',
+          acoustic_title: 'Signal Readability & Acoustic Memory Protection (Non-Clinical)',
+          meds_eyebrow: 'Adherence & Pharmacy Safety',
+          meds_title: 'Medications & Care Schedule',
+          med_list_title: 'Daily Prescriptions & Blister Stock',
+          med_list_sub: 'Only explicit elder confirmation increments taken status; caregivers can manually verify or undo corrections.',
+          btn_add_med: 'Add Medicine',
+          reminders_title: 'Gentle Reminders',
+          reminders_sub: 'Routine-anchored call & companion prompts',
+          btn_schedule: 'Schedule',
+          refills_title: 'Jan Aushadhi Refill Drafts',
+          refills_sub: 'Generic cost transparency; requires explicit caregiver sign-off',
+          btn_new_refill: 'Create Draft',
+          adherence_history_title: 'Verified Check-In Log',
+          adherence_history_sub: 'Chronological SQLite adherence record',
+          caregiver_eyebrow: 'Family Coordination & Safety',
+          caregiver_title: 'Caregiver Workspace',
+          caregiver_lead: 'Explainable check-in states, honest escalation readiness, care circle contacts, and DPDP data controls.',
+          followup_title: 'Caregiver Follow-Up Intelligence',
+          circle_title: 'Care Circle & Family Digest',
+          circle_sub: 'Trusted family & neighborhood responders',
+          btn_whatsapp: 'WhatsApp Summary',
+          btn_add_contact: 'Add Contact',
+          safety_title: 'Emergency Protocol & Honest GPS',
+          safety_sub: 'Simulated escalation drill only; prototype never places live ambulance dispatches.',
+          btn_check_gps: 'Verify Device GPS',
+          btn_sos_drill: 'Run 108 Simulation Drill',
+          privacy_title: 'DPDP Consent & Data Erasure',
+          privacy_sub: 'Audio buffers zeroed in RAM immediately after signal check; instant patient telemetry deletion supported.',
+          btn_erase_data: 'Erase Active Elder Telemetry',
+          consent_voice_title: 'Voice Processing Consent',
+          consent_voice_sub: 'Allow local Faster-Whisper recognition and spoken medicine check-ins.',
+          consent_tel_title: 'Signal Quality & Adherence Telemetry',
+          consent_tel_sub: 'Save verified daily check-in states and non-clinical response pacing notes.',
+          audit_title: 'Recent Audit Receipts',
+          profile_eyebrow: 'Identity & Mother Tongue',
+          profile_title: 'Profile & Language',
+          profile_lead: 'Independent language controls keep the elder’s spoken check-in separate from the caregiver’s interface language.',
+          lang_panel_title: 'Language Preferences',
+          lang_panel_sub: 'Persisted cleanly to SQLite across refreshes.',
+          elder_lang_label: 'Elder Spoken Voice Language',
+          elder_lang_hint: 'Controls greeting, NLU recognition, and offline VITS/Kokoro spoken audio.',
+          caregiver_lang_label: 'Caregiver Dashboard Language (Independent)',
+          caregiver_lang_hint: 'Translates navigation, headings, recovery notices, and confirmations without altering the elder’s voice prompt.',
+          profile_editor_title: 'Elder Care Profile',
+          profile_editor_sub: 'Updates Home greeting, emergency address context, and device profile.',
+          field_name: 'Full Name',
+          field_relation: 'Family Relation',
+          field_age: 'Age',
+          field_phone: 'Phone Number',
+          field_city: 'City / State',
+          field_device: 'Phone Device',
+          field_address: 'Registered Home Address',
+          btn_save_profile: 'Save Profile',
+          st_ready: 'Ready',
+          st_listening: 'Listening',
+          st_speech_detected: 'Speech detected',
+          st_waiting: 'Waiting',
+          st_processing: 'Processing',
+          st_speaking: 'Speaking',
+          st_clarification: 'Clarification required',
+          st_confirmation: 'Confirmation required',
+          st_mic_error: 'Microphone error',
+          st_quality_warn: 'Audio quality warning',
+          st_expired: 'Session expired',
+          adh_confirmed: 'Confirmed taken',
+          adh_not_taken: 'Reported not taken',
+          adh_uncertain: 'Uncertain',
+          adh_pending: 'Pending confirmation',
+          adh_unable: 'Unable to complete check-in',
+          adh_not_yet: 'Not yet checked in',
+          act_mark_confirmed: 'Mark Confirmed',
+          act_undo_confirm: 'Undo Confirmation',
+          act_remove: 'Remove'
+        },
+        kn: {
+          tagline: 'ಆಲಿಸುವ ಆರೈಕೆ.',
+          active_elder: 'ಸಕ್ರಿಯ ಹಿರಿಯರು',
+          nav_home: 'ಮುಖಪುಟ',
+          nav_voice: 'ಧ್ವನಿ ಸಂಗಾತಿ',
+          nav_meds: 'ಔಷಧಿಗಳು',
+          nav_caregiver: 'ಆರೈಕೆ ಕೇಂದ್ರ',
+          nav_profile: 'ಪ್ರೊಫೈಲ್ ಮತ್ತು ಭಾಷೆ',
+          mob_home: 'ಮನೆ',
+          mob_voice: 'ಧ್ವನಿ',
+          mob_meds: 'ಔಷಧಿ',
+          mob_care: 'ಆರೈಕೆ',
+          mob_profile: 'ಭಾಷೆ',
+          greet_morning: 'ಶುಭೋದಯ',
+          greet_afternoon: 'ಶುಭ ಮಧ್ಯಾಹ್ನ',
+          greet_evening: 'ಶುಭ ಸಂಜೆ',
+          home_eyebrow: 'ದೈನಂದಿನ ಆರೈಕೆ ಸಾರಾಂಶ',
+          home_lead: 'ಇಂದಿನ ದೃಢೀಕೃತ ಔಷಧಿಗಳು ಮತ್ತು ಧ್ವನಿ ತಪಾಸಣೆಯ ಶಾಂತ ಸಾರಾಂಶ.',
+          home_progress_title: 'ಇಂದಿನ ಔಷಧಿ ಪ್ರಗತಿ',
+          home_next_dose_title: 'ಮುಂದಿನ ನಿಗದಿತ ಔಷಧಿ',
+          home_next_dose_sub: 'ಸ್ಪಷ್ಟ ದೃಢೀಕರಣದ ನಂತರವೇ ಮಾತ್ರೆಯನ್ನು ತೆಗೆದುಕೊಂಡಂತೆ ದಾಖಲಿಸಲಾಗುತ್ತದೆ.',
+          view_schedule: 'ವೇಳಾಪಟ್ಟಿ ನೋಡಿ',
+          voice_focus_label: 'ಆತ್ಮೀಯ ಸಂಭಾಷಣೆ',
+          home_voice_card_title: 'ಇಂದಿನ ತಪಾಸಣೆಗೆ ಸಿದ್ಧವಾಗಿದೆ',
+          home_voice_card_sub: 'ನಿಮ್ಮ ಮಾತೃಭಾಷೆಯಲ್ಲಿ ನಿಧಾನವಾಗಿ ಮಾತನಾಡಿ. ಅಸ್ಪಷ್ಟ ಉತ್ತರಗಳನ್ನು ಮೃದುವಾಗಿ ಮರುಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ.',
+          home_ready_followup: 'ಧ್ವನಿ ದೃಢೀಕರಣಕ್ಕೆ ಸಿದ್ಧವಾಗಿದೆ.',
+          tel_demo_notice: 'ಸ್ಥಳೀಯ ಮೈಕ್ರೊಫೋನ್ ಧ್ವನಿ ತಪಾಸಣೆ ಸಕ್ರಿಯವಾಗಿದೆ.',
+          tel_live_notice: 'ಲೈವ್ ಕರೆ ಸೇವೆ ಸಿದ್ಧವಾಗಿದೆ.',
+          begin_checkin: 'ಧ್ವನಿ ತಪಾಸಣೆ ಪ್ರಾರಂಭಿಸಿ',
+          voice_eyebrow: 'ಹಿರಿಯರ ಆಲಿಸುವ ಸ್ಥಳ',
+          voice_title: 'ಧ್ವನಿ ಸಂಗಾತಿ',
+          voice_lead: 'ಸಹನೆಯಿಂದ ಆಲಿಸುವ ಧ್ವನಿ ಮಾರ್ಗದರ್ಶನ ಮತ್ತು ಕೀಪ್ಯಾಡ್ ಸುರಕ್ಷತಾ ಆಯ್ಕೆಗಳು.',
+          consent_banner: 'ಈ ಪ್ರೊಫೈಲ್‌ಗೆ ಧ್ವನಿ ಅನುಮತಿಯನ್ನು ನಿಲ್ಲಿಸಲಾಗಿದೆ.',
+          enable_consent: 'ಅನುಮತಿ ನೀಡಿ',
+          session_context_default: 'ಪ್ರಸ್ತುತ ಔಷಧಿ: ವೇಳಾಪಟ್ಟಿ ಲೋಡ್ ಮಾಡಲು ತಪಾಸಣೆ ಪ್ರಾರಂಭಿಸಿ.',
+          tap_to_speak: 'ಮಾತನಾಡಲು ಒತ್ತಿರಿ',
+          btn_start_checkin: 'ತಪಾಸಣೆ ಪ್ರಾರಂಭಿಸಿ',
+          btn_speak_now: 'ಮಾತನಾಡಿ / ಮರುಪ್ರಯತ್ನಿಸಿ',
+          btn_finish_send: 'ಮುಗಿಸಿ ಕಳುಹಿಸಿ',
+          btn_repeat: 'ಮತ್ತೆ ಕೇಳಿ',
+          btn_stop: 'ನಿಲ್ಲಿಸಿ',
+          auto_listen: 'ಮಾತಿನ ನಂತರ ಸ್ವಯಂ ಆಲಿಸಿ',
+          btn_demo_call: 'ಧ್ವನಿ ಕರೆ / ಡೆಮೊ',
+          dialogue_title: 'ಸಂಭಾಷಣೆ ದಾಖಲೆ',
+          dialogue_sub: 'ಸ್ಪಷ್ಟ ಉತ್ತರಗಳನ್ನು ಮಾತ್ರ ದೃಢೀಕರಿಸಲಾಗುತ್ತದೆ.',
+          reply_placeholder: 'ಹಿರಿಯರ ಉತ್ತರವನ್ನು ಟೈಪ್ ಮಾಡಿ…',
+          btn_send_reply: 'ಉತ್ತರ ಕಳುಹಿಸಿ',
+          keypad_taken: 'ತೆಗೆದುಕೊಂಡೆ',
+          keypad_not_yet: 'ಇನ್ನೂ ಇಲ್ಲ',
+          keypad_repeat: 'ಮತ್ತೆ ಹೇಳಿ',
+          keypad_help: 'ಸಹಾಯ',
+          acoustic_title: 'ಧ್ವನಿ ಗುಣಮಟ್ಟ ಮತ್ತು RAM ಸುರಕ್ಷತೆ (ವೈದ್ಯಕೀಯ ರೋಗನಿರ್ಣಯವಲ್ಲ)',
+          meds_eyebrow: 'ಔಷಧಿ ಪಾಲನೆ ಮತ್ತು ಸುರಕ್ಷತೆ',
+          meds_title: 'ಔಷಧಿಗಳು ಮತ್ತು ಆರೈಕೆ ವೇಳಾಪಟ್ಟಿ',
+          med_list_title: 'ದೈನಂದಿನ ಔಷಧಿಗಳು ಮತ್ತು ಸ್ಟಾಕ್',
+          med_list_sub: 'ಸ್ಪಷ್ಟ ದೃಢೀಕರಣದ ನಂತರವೇ ತೆಗೆದುಕೊಂಡಂತೆ ದಾಖಲಾಗುತ್ತದೆ; ಆರೈಕೆದಾರರು ಸರಿಪಡಿಸಬಹುದು.',
+          btn_add_med: 'ಔಷಧಿ ಸೇರಿಸಿ',
+          reminders_title: 'ಜ್ಞಾಪನೆಗಳು',
+          reminders_sub: 'ದಿನಚರಿ ಆಧಾರಿತ ಔಷಧಿ ಎಚ್ಚರಿಕೆಗಳು',
+          btn_schedule: 'ನಿಗದಿಪಡಿಸಿ',
+          refills_title: 'ಜನ ಔಷಧಿ ಮರುಪೂರಣ',
+          refills_sub: 'ಕಡಿಮೆ ವೆಚ್ಚದ ಔಷಧಿ ಪಟ್ಟಿ; ಆರೈಕೆದಾರರ ಅನುಮತಿ ಅಗತ್ಯ',
+          btn_new_refill: 'ಕರಡು ರಚಿಸಿ',
+          adherence_history_title: 'ದೃಢೀಕೃತ ತಪಾಸಣೆ ಲಾಗ್',
+          adherence_history_sub: 'SQLite ದೈನಂದಿನ ದಾಖಲೆ',
+          caregiver_eyebrow: 'ಕುಟುಂಬ ಸಮನ್ವಯ ಮತ್ತು ಸುರಕ್ಷತೆ',
+          caregiver_title: 'ಆರೈಕೆದಾರರ ಕಾರ್ಯಕ್ಷೇತ್ರ',
+          caregiver_lead: '6-ಹಂತದ ತಪಾಸಣೆ ಸ್ಥಿತಿ, ಸಂಪರ್ಕಗಳು ಮತ್ತು DPDP ಗೌಪ್ಯತೆ ನಿಯಂತ್ರಣಗಳು.',
+          followup_title: 'ಆರೈಕೆದಾರರ ಅನುಸರಣಾ ಮಾಹಿತಿ',
+          circle_title: 'ಆರೈಕೆ ವಲಯ ಮತ್ತು ವರದಿ',
+          circle_sub: 'ಕುಟುಂಬ ಮತ್ತು ನೆರೆಹೊರೆಯ ಸಂಪರ್ಕಗಳು',
+          btn_whatsapp: 'WhatsApp ಸಾರಾಂಶ',
+          btn_add_contact: 'ಸಂಪರ್ಕ ಸೇರಿಸಿ',
+          safety_title: 'ತುರ್ತು ಪ್ರೋಟೋಕಾಲ್ ಮತ್ತು GPS',
+          safety_sub: 'ಇದು 108 ಪರೀಕ್ಷಾ ಅಭ್ಯಾಸ ಮಾತ್ರ; ನಿಜವಾದ ಆಂಬ್ಯುಲೆನ್ಸ್ ಕಳುಹಿಸುವುದಿಲ್ಲ.',
+          btn_check_gps: 'GPS ಪರಿಶೀಲಿಸಿ',
+          btn_sos_drill: '108 ಪರೀಕ್ಷಾ ಅಭ್ಯಾಸ',
+          privacy_title: 'DPDP ಅನುಮತಿ ಮತ್ತು ದತ್ತಾಂಶ ಅಳಿಸುವಿಕೆ',
+          privacy_sub: 'ಧ್ವನಿ ಬಫರ್ ತಕ್ಷಣ RAM ನಲ್ಲಿ ಶೂನ್ಯವಾಗುತ್ತದೆ.',
+          btn_erase_data: 'ಹಿರಿಯರ ದತ್ತಾಂಶ ಅಳಿಸಿ',
+          consent_voice_title: 'ಧ್ವನಿ ಪ್ರಕ್ರಿಯೆ ಅನುಮತಿ',
+          consent_voice_sub: 'ಸ್ಥಳೀಯ ಭಾಷೆಯ ಧ್ವನಿ ತಪಾಸಣೆಗೆ ಅನುಮತಿಸಿ.',
+          consent_tel_title: 'ಧ್ವನಿ ಗುಣಮಟ್ಟ ಮತ್ತು ಔಷಧಿ ದಾಖಲೆ',
+          consent_tel_sub: 'ದೈನಂದಿನ ದೃಢೀಕೃತ ಸ್ಥಿತಿಗಳನ್ನು ಉಳಿಸಿ.',
+          audit_title: 'ಇತ್ತೀಚಿನ ಆಡಿಟ್ ದಾಖಲೆಗಳು',
+          profile_eyebrow: 'ಗುರುತು ಮತ್ತು ಮಾತೃಭಾಷೆ',
+          profile_title: 'ಪ್ರೊಫೈಲ್ ಮತ್ತು ಭಾಷೆ',
+          profile_lead: 'ಹಿರಿಯರ ಧ್ವನಿ ಭಾಷೆ ಮತ್ತು ಆರೈಕೆದಾರರ ಪರದೆಯ ಭಾಷೆ ಪ್ರತ್ಯೇಕವಾಗಿ ಉಳಿಯುತ್ತವೆ.',
+          lang_panel_title: 'ಭಾಷಾ ಆಯ್ಕೆಗಳು',
+          lang_panel_sub: 'ಪೇಜ್ ರಿಫ್ರೆಶ್ ನಂತರವೂ SQLite ನಲ್ಲಿ ಉಳಿಯುತ್ತದೆ.',
+          elder_lang_label: 'ಹಿರಿಯರ ಧ್ವನಿ ಭಾಷೆ',
+          elder_lang_hint: 'ಸ್ವಾಗತ, ಆಲಿಸುವಿಕೆ ಮತ್ತು ಸ್ಥಳೀಯ ಧ್ವನಿ ಉತ್ತರವನ್ನು ನಿಯಂತ್ರಿಸುತ್ತದೆ.',
+          caregiver_lang_label: 'ಆರೈಕೆದಾರರ ಪರದೆಯ ಭಾಷೆ (ಸ್ವತಂತ್ರ)',
+          caregiver_lang_hint: 'ಹಿರಿಯರ ಧ್ವನಿ ಭಾಷೆಯನ್ನು ಬದಲಾಯಿಸದೆ ಮೆನು ಮತ್ತು ಸೂಚನೆಗಳನ್ನು ಅನುವಾದಿಸುತ್ತದೆ.',
+          profile_editor_title: 'ಹಿರಿಯರ ವಿವರ ತಿದ್ದುಪಡಿ',
+          profile_editor_sub: 'ಮುಖಪುಟದ ಸ್ವಾಗತ ಮತ್ತು ವಿಳಾಸ ಮಾಹಿತಿಯನ್ನು ನವೀಕರಿಸುತ್ತದೆ.',
+          field_name: 'ಪೂರ್ಣ ಹೆಸರು',
+          field_relation: 'ಸಂಬಂಧ',
+          field_age: 'ವಯಸ್ಸು',
+          field_phone: 'ದೂರವಾಣಿ ಸಂಖ್ಯೆ',
+          field_city: 'ನಗರ / ರಾಜ್ಯ',
+          field_device: 'ಫೋನ್ ಮಾದರಿ',
+          field_address: 'ನೋಂದಾಯಿತ ಮನೆ ವಿಳಾಸ',
+          btn_save_profile: 'ಪ್ರೊಫೈಲ್ ಉಳಿಸಿ',
+          st_ready: 'ಸಿದ್ಧವಾಗಿದೆ',
+          st_listening: 'ಆಲಿಸಲಾಗುತ್ತಿದೆ',
+          st_speech_detected: 'ಮಾತು ಗುರುತಿಸಲಾಗಿದೆ',
+          st_waiting: 'ನಿರೀಕ್ಷಿಸಲಾಗುತ್ತಿದೆ',
+          st_processing: 'ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ',
+          st_speaking: 'ಮಾತನಾಡುತ್ತಿದೆ',
+          st_clarification: 'ಸ್ಪಷ್ಟೀಕರಣ ಅಗತ್ಯವಿದೆ',
+          st_confirmation: 'ದೃಢೀಕರಣ ಅಗತ್ಯವಿದೆ',
+          st_mic_error: 'ಮೈಕ್ರೊಫೋನ್ ದೋಷ',
+          st_quality_warn: 'ಧ್ವನಿ ಗುಣಮಟ್ಟದ ಎಚ್ಚರಿಕೆ',
+          st_expired: 'ಅವಧಿ ಮುಗಿದಿದೆ',
+          adh_confirmed: 'ತೆಗೆದುಕೊಂಡಿರುವುದು ದೃಢಪಟ್ಟಿದೆ',
+          adh_not_taken: 'ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದು ತಿಳಿಸಲಾಗಿದೆ',
+          adh_uncertain: 'ಅಸ್ಪಷ್ಟವಾಗಿದೆ',
+          adh_pending: 'ದೃಢೀಕರಣ ಬಾಕಿ ಇದೆ',
+          adh_unable: 'ತಪಾಸಣೆ ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ',
+          adh_not_yet: 'ಇನ್ನೂ ತಪಾಸಣೆ ನಡೆದಿಲ್ಲ',
+          act_mark_confirmed: 'ದೃಢೀಕರಿಸಿ',
+          act_undo_confirm: 'ದೃಢೀಕರಣ ರದ್ದುಮಾಡಿ',
+          act_remove: 'ತೆಗೆದುಹಾಕಿ'
+        },
+        ta: {
+          tagline: 'செவிசாய்க்கும் பராமரிப்பு.',
+          active_elder: 'செயலில் உள்ள பெரியவர்',
+          nav_home: 'முகப்பு',
+          nav_voice: 'குரல் துணை',
+          nav_meds: 'மருந்துகள்',
+          nav_caregiver: 'பராமரிப்பு மையம்',
+          nav_profile: 'சுயவிவரம் & மொழி',
+          mob_home: 'முகப்பு',
+          mob_voice: 'குரல்',
+          mob_meds: 'மருந்து',
+          mob_care: 'பராமரிப்பு',
+          mob_profile: 'மொழி',
+          greet_morning: 'காலை வணக்கம்',
+          greet_afternoon: 'மதிய வணக்கம்',
+          greet_evening: 'மாலை வணக்கம்',
+          home_eyebrow: 'தினசரி பராமரிப்புச் சுருக்கம்',
+          home_lead: 'இன்றைய உறுதிப்படுத்தப்பட்ட மருந்துகள் மற்றும் குரல் சரிபார்ப்பு நிலை.',
+          home_progress_title: 'இன்றைய மருந்து முன்னேற்றம்',
+          home_next_dose_title: 'அடுத்த நேர மருந்து',
+          home_next_dose_sub: 'தெளிவான ஒப்புதலுக்குப் பிறகே மருந்து எடுத்ததாகப் பதிவு செய்யப்படும்.',
+          view_schedule: 'அட்டவணை காண்க',
+          voice_focus_label: 'அமைதியான உரையாடல்',
+          home_voice_card_title: 'இன்றைய சரிபார்ப்புக்குத் தயார்',
+          home_voice_card_sub: 'உங்கள் தாய்மொழியில் நிதானமாகப் பேசுங்கள். தெளிவற்ற பதில்கள் மென்மையாக உறுதிப்படுத்தப்படும்.',
+          home_ready_followup: 'குரல் சரிபார்ப்புக்குத் தயாராக உள்ளது.',
+          tel_demo_notice: 'உள்ளூர் மைக்ரோஃபோன் மற்றும் குரல் துணை செயலில் உள்ளது.',
+          tel_live_notice: 'நேரடி தொலைபேசி அழைப்பு இணைப்பு தயார்.',
+          begin_checkin: 'குரல் சரிபார்ப்பைத் தொடங்குக',
+          voice_eyebrow: 'அமைதியான குரல் இடம்',
+          voice_title: 'குரல் துணை',
+          voice_lead: 'பொறுமையான குரல் வழிகாட்டுதலும் உடனடி கைமுறைப் பாதுகாப்பு வழிகளும்.',
+          consent_banner: 'இந்தப் பெரியவருக்குக் குரல் அனுமதி நிறுத்தப்பட்டுள்ளது.',
+          enable_consent: 'அனுமதி அளி',
+          session_context_default: 'தற்போதைய மருந்து: அட்டவணையை ஏற்றச் சரிபார்ப்பைத் தொடங்கவும்.',
+          tap_to_speak: 'பேசத் தட்டவும்',
+          btn_start_checkin: 'சரிபார்ப்பைத் தொடங்கு',
+          btn_speak_now: 'பேசு / மீண்டும் முயற்சி',
+          btn_finish_send: 'முடித்து அனுப்பு',
+          btn_repeat: 'மீண்டும் கேள்',
+          btn_stop: 'நிறுத்து',
+          auto_listen: 'பதிலுக்குப் பின் தானாகக் கேள்',
+          btn_demo_call: 'குரல் அழைப்பு / டெமோ',
+          dialogue_title: 'உரையாடல் பதிவு',
+          dialogue_sub: 'தெளிவான பதில்கள் மட்டுமே உறுதிப்படுத்தப்படும்.',
+          reply_placeholder: 'பெரியவரின் பதிலை தட்டச்சு செய்க…',
+          btn_send_reply: 'பதில் அனுப்பு',
+          keypad_taken: 'எடுத்தேன்',
+          keypad_not_yet: 'இல்லை',
+          keypad_repeat: 'மீண்டும்',
+          keypad_help: 'உதவி',
+          acoustic_title: 'ஒலித் தரம் மற்றும் RAM பாதுகாப்பு (மருத்துவ நோயறிதல் அல்ல)',
+          meds_eyebrow: 'மருந்து ஒழுங்கு & பாதுகாப்பு',
+          meds_title: 'மருந்துகள் & நேர அட்டவணை',
+          med_list_title: 'தினசரி மருந்துகள் & இருப்பு',
+          med_list_sub: 'தெளிவான உறுதிப்படுத்தல் மட்டுமே கணக்கில் சேரும்; பராமரிப்பாளர் திருத்தலாம்.',
+          btn_add_med: 'மருந்து சேர்',
+          reminders_title: 'நினைவூட்டல்கள்',
+          reminders_sub: 'வழக்கமான மருந்து அறிவிப்புகள்',
+          btn_schedule: 'அட்டவணை சேர்',
+          refills_title: 'ஜன் ஔஷதி மறுநிரப்பல்',
+          refills_sub: 'மலிவு விலை ஒப்பீடு; பராமரிப்பாளர் ஒப்புதல் அவசியம்',
+          btn_new_refill: 'வரைவு உருவாக்கு',
+          adherence_history_title: 'உறுதிப்படுத்தப்பட்ட பதிவுகள்',
+          adherence_history_sub: 'தினசரி SQLite வரலாறு',
+          caregiver_eyebrow: 'குடும்ப ஒருங்கிணைப்பு & பாதுகாப்பு',
+          caregiver_title: 'பராமரிப்பாளர் பணியிடம்',
+          caregiver_lead: '6-நிலை சரிபார்ப்பு விவரம், அவசர ஒத்திகை மற்றும் DPDP தனியுரிமை.',
+          followup_title: 'பராமரிப்பாளர் பின்தொடர்தல் தகவல்',
+          circle_title: 'பராமரிப்பு வட்டம் & அறிக்கை',
+          circle_sub: 'குடும்பம் மற்றும் அண்டை தொடர்புகள்',
+          btn_whatsapp: 'WhatsApp சுருக்கம்',
+          btn_add_contact: 'தொடர்பு சேர்',
+          safety_title: 'அவசர நெறிமுறை & GPS',
+          safety_sub: '108 ஒத்திகை மட்டுமே; நேரடி ஆம்புலன்ஸ் அனுப்பப்படாது.',
+          btn_check_gps: 'GPS சரிபார்',
+          btn_sos_drill: '108 ஒத்திகை நடத்து',
+          privacy_title: 'DPDP அனுமதி & தரவு அழிப்பு',
+          privacy_sub: 'ஒலித் தகவல் RAM-ல் உடனடியாக அழிக்கப்படுகிறது.',
+          btn_erase_data: 'தரவை அழி',
+          consent_voice_title: 'குரல் செயலாக்க அனுமதி',
+          consent_voice_sub: 'உள்ளூர் குரல் அறிதல் மற்றும் சரிபார்ப்பை அனுமதி.',
+          consent_tel_title: 'ஒலித் தரம் & மருந்துப் பதிவு',
+          consent_tel_sub: 'உறுதிப்படுத்தப்பட்ட தினசரி நிலைகளைச் சேமி.',
+          audit_title: 'சமீபத்திய தணிக்கைப் பதிவுகள்',
+          profile_eyebrow: 'சுயவிவரம் & தாய்மொழி',
+          profile_title: 'சுயவிவரம் & மொழி',
+          profile_lead: 'பெரியவரின் பேச்சு மொழியும் பராமரிப்பாளர் திரை மொழியும் தனித்தனியாக இயங்கும்.',
+          lang_panel_title: 'மொழி விருப்பங்கள்',
+          lang_panel_sub: 'SQLite-ல் நிரந்தரமாகச் சேமிக்கப்படும்.',
+          elder_lang_label: 'பெரியவரின் குரல் மொழி',
+          elder_lang_hint: 'வாழ்த்து, பேச்சு அறிதல் மற்றும் குரல் பதிலைக் கட்டுப்படுத்தும்.',
+          caregiver_lang_label: 'பராமரிப்பாளர் திரை மொழி (தனி)',
+          caregiver_lang_hint: 'பெரியவரின் குரலை மாற்றாமல் திரை மொழியை மட்டும் மாற்றும்.',
+          profile_editor_title: 'பெரியவர் சுயவிவரம்',
+          profile_editor_sub: 'முகப்பு வாழ்த்து மற்றும் முகவரி விவரங்களைப் புதுப்பிக்கும்.',
+          field_name: 'முழுப் பெயர்',
+          field_relation: 'உறவு',
+          field_age: 'வயது',
+          field_phone: 'தொலைபேசி எண்',
+          field_city: 'நகரம் / மாநிலம்',
+          field_device: 'தொலைபேசி வகை',
+          field_address: 'பதிவு முகவரி',
+          btn_save_profile: 'சுயவிவரம் சேமி',
+          st_ready: 'தயார்',
+          st_listening: 'கேட்கிறது',
+          st_speech_detected: 'பேச்சு கண்டறியப்பட்டது',
+          st_waiting: 'காத்திருக்கிறது',
+          st_processing: 'செயலாக்குகிறது',
+          st_speaking: 'பேசுகிறது',
+          st_clarification: 'தெளிவுபடுத்தல் தேவை',
+          st_confirmation: 'உறுதிப்படுத்தல் தேவை',
+          st_mic_error: 'மைக்ரோஃபோன் பிழை',
+          st_quality_warn: 'ஒலித் தர எச்சரிக்கை',
+          st_expired: 'அமர்வு முடிந்தது',
+          adh_confirmed: 'எடுத்தது உறுதி',
+          adh_not_taken: 'எடுக்கவில்லை எனப் பதிவு',
+          adh_uncertain: 'தெளிவற்ற நிலை',
+          adh_pending: 'உறுதிப்படுத்தல் நிலுவை',
+          adh_unable: 'சரிபார்ப்பு முழுமையடையவில்லை',
+          adh_not_yet: 'இன்னும் சரிபார்க்கவில்லை',
+          act_mark_confirmed: 'உறுதிப்படுத்து',
+          act_undo_confirm: 'உறுதியை நீக்கு',
+          act_remove: 'நீக்கு'
+        },
+        te: {
+          tagline: 'వినిపించే ఆప్యాయ సంరక్షణ.',
+          active_elder: 'ప్రస్తుత పెద్దవారు',
+          nav_home: 'హోమ్',
+          nav_voice: 'వాయిస్ సహాయకుడు',
+          nav_meds: 'మందులు',
+          nav_caregiver: 'సంరక్షకుల వేదిక',
+          nav_profile: 'ప్రొఫైల్ & భాష',
+          mob_home: 'హోమ్',
+          mob_voice: 'వాయిస్',
+          mob_meds: 'మందులు',
+          mob_care: 'సంరక్షణ',
+          mob_profile: 'భాష',
+          greet_morning: 'శుభోదయం',
+          greet_afternoon: 'శుభ మధ్యాహ్నం',
+          greet_evening: 'శుభ సాయంత్రం',
+          home_eyebrow: 'దైనందిన సంరక్షణ సారాంశం',
+          home_lead: 'ఈరోజు నిర్ధారించబడిన మందులు మరియు వాయిస్ తనిఖీ స్థితి.',
+          home_progress_title: 'ఈరోజు మందుల పురోగతి',
+          home_next_dose_title: 'తదుపరి మందు సమయం',
+          home_next_dose_sub: 'స్పష్టమైన నిర్ధారణ తర్వాతే మందు వేసుకున్నట్లు నమోదవుతుంది.',
+          view_schedule: 'షెడ్యూల్ చూడండి',
+          voice_focus_label: 'ప్రశాంత సంభాషణ',
+          home_voice_card_title: 'ఈరోజు తనిఖీకి సిద్ధంగా ఉంది',
+          home_voice_card_sub: 'మీ మాతృభాషలో నెమ్మదిగా మాట్లాడండి. సందేహాస్పద సమాధానాలను మృదువుగా నిర్ధారిస్తాము.',
+          home_ready_followup: 'వాయిస్ నిర్ధారణకు సిద్ధంగా ఉంది.',
+          tel_demo_notice: 'స్థానిక మైక్రోఫోన్ మరియు వాయిస్ మోడ్ సిద్ధంగా ఉంది.',
+          tel_live_notice: 'లైవ్ టెలిఫోనీ మోడ్ సిద్ధంగా ఉంది.',
+          begin_checkin: 'వాయిస్ తనిఖీ ప్రారంభించండి',
+          voice_eyebrow: 'వినే ప్రశాంత వేదిక',
+          voice_title: 'వాయిస్ సహాయకుడు',
+          voice_lead: 'ఓపికగా వినే వాయిస్ మార్గదర్శకం మరియు మాన్యువల్ భద్రతా ఎంపికలు.',
+          consent_banner: 'ఈ ప్రొఫైల్‌కు వాయిస్ అనుమతి నిలిపివేయబడింది.',
+          enable_consent: 'అనుమతి ఇవ్వండి',
+          session_context_default: 'ప్రస్తుత మందు: వివరాలు లోడ్ చేయడానికి తనిఖీ ప్రారంభించండి.',
+          tap_to_speak: 'మాట్లాడటానికి నొక్కండి',
+          btn_start_checkin: 'తనిఖీ ప్రారంభించండి',
+          btn_speak_now: 'మాట్లాడండి / మళ్ళీ ప్రయత్నించండి',
+          btn_finish_send: 'పూర్తి చేసి పంపండి',
+          btn_repeat: 'మళ్ళీ వినండి',
+          btn_stop: 'ఆపండి',
+          auto_listen: 'సూచన తర్వాత స్వయంచాలకంగా వినండి',
+          btn_demo_call: 'వాయిస్ కాల్ / డెమో',
+          dialogue_title: 'సంభాషణ వివరాలు',
+          dialogue_sub: 'స్పష్టమైన సమాధానాలు మాత్రమే నిర్ధారించబడతాయి.',
+          reply_placeholder: 'పెద్దవారి సమాధానాన్ని టైప్ చేయండి…',
+          btn_send_reply: 'సమాధానం పంపండి',
+          keypad_taken: 'వేసుకున్నాను',
+          keypad_not_yet: 'ఇంకా లేదు',
+          keypad_repeat: 'మళ్ళీ చెప్పు',
+          keypad_help: 'సహాయం',
+          acoustic_title: 'సిగ్నల్ నాణ్యత & RAM భద్రత (వైద్య నిర్ధారణ కాదు)',
+          meds_eyebrow: 'మందుల క్రమం & భద్రత',
+          meds_title: 'మందులు & సంరక్షణ షెడ్యూల్',
+          med_list_title: 'దైనందిన మందులు & నిల్వ',
+          med_list_sub: 'స్పష్టమైన నిర్ధారణ మాత్రమే నమోదవుతుంది; సంరక్షకులు సవరించవచ్చు.',
+          btn_add_med: 'మందు చేర్చండి',
+          reminders_title: 'గుర్తుచేసే సూచనలు',
+          reminders_sub: 'దినచర్య ఆధారిత మందుల రిమైండర్లు',
+          btn_schedule: 'షెడ్యూల్ చేయండి',
+          refills_title: 'జన్ ఔషధి రీఫిల్ అభ్యర్థనలు',
+          refills_sub: 'ధరల పారదర్శకత; సంరక్షకుల అనుమతి అవసరం',
+          btn_new_refill: 'డ్రాఫ్ట్ సృష్టించండి',
+          adherence_history_title: 'నిర్ధారించిన తనిఖీ లాగ్',
+          adherence_history_sub: 'రోజువారీ SQLite రికార్డు',
+          caregiver_eyebrow: 'కుటుంబ సమన్వయం & భద్రత',
+          caregiver_title: 'సంరక్షకుల కార్యస్థలం',
+          caregiver_lead: '6-దశల ఫాలో-అప్ స్థితి, అత్యవసర డ్రిల్ మరియు DPDP గోప్యత.',
+          followup_title: 'సంరక్షకుల ఫాలో-అప్ సమాచారం',
+          circle_title: 'కేర్ సర్కిల్ & సారాంశం',
+          circle_sub: 'కుటుంబం మరియు ఇరుగుపొరుగు సంప్రదింపులు',
+          btn_whatsapp: 'WhatsApp సారాంశం',
+          btn_add_contact: 'సంప్రదింపు చేర్చండి',
+          safety_title: 'అత్యవసర విధానం & GPS',
+          safety_sub: '108 నమూనా డ్రిల్ మాత్రమే; నిజమైన అంబులెన్స్ పంపబడదు.',
+          btn_check_gps: 'GPS తనిఖీ',
+          btn_sos_drill: '108 డ్రిల్ నిర్వహించండి',
+          privacy_title: 'DPDP అనుమతి & డేటా తొలగింపు',
+          privacy_sub: 'ఆడియో బఫర్లు RAM లో తక్షణమే సున్నా చేయబడతాయి.',
+          btn_erase_data: 'డేటా తొలగించండి',
+          consent_voice_title: 'వాయిస్ ప్రాసెసింగ్ అనుమతి',
+          consent_voice_sub: 'స్థానిక వాయిస్ గుర్తింపు మరియు తనిఖీలకు అనుమతించండి.',
+          consent_tel_title: 'సిగ్నల్ & మందుల టెలిమెట్రీ',
+          consent_tel_sub: 'నిర్ధారించిన రోజువారీ స్థితులను భద్రపరచండి.',
+          audit_title: 'ఇటీవలి ఆడిట్ రసీదులు',
+          profile_eyebrow: 'గుర్తింపు & మాతృభాష',
+          profile_title: 'ప్రొఫైల్ & భాష',
+          profile_lead: 'పెద్దవారి మాట్లాడే భాష మరియు సంరక్షకుల డాష్‌బోర్డ్ భాష వేర్వేరుగా ఉంటాయి.',
+          lang_panel_title: 'భాషా ప్రాధాన్యతలు',
+          lang_panel_sub: 'రిఫ్రెష్ తర్వాత కూడా SQLite లో నిల్వ ఉంటుంది.',
+          elder_lang_label: 'పెద్దవారి వాయిస్ భాష',
+          elder_lang_hint: 'పలకరింపు, వాయిస్ గుర్తింపు మరియు స్థానిక ఆడియోను నియంత్రిస్తుంది.',
+          caregiver_lang_label: 'సంరక్షకుల స్క్రీన్ భాష (స్వతంత్రం)',
+          caregiver_lang_hint: 'పెద్దవారి వాయిస్ భాషను మార్చకుండా మెనూలను అనువదిస్తుంది.',
+          profile_editor_title: 'పెద్దవారి ప్రొఫైల్',
+          profile_editor_sub: 'హోమ్ పలకరింపు మరియు చిరునామాను అప్‌డేట్ చేస్తుంది.',
+          field_name: 'పూర్తి పేరు',
+          field_relation: 'బంధుత్వం',
+          field_age: 'వయస్సు',
+          field_phone: 'ఫోన్ నంబర్',
+          field_city: 'నగరం / రాష్ట్రం',
+          field_device: 'ఫోన్ రకం',
+          field_address: 'నమోదిత ఇంటి చిరునామా',
+          btn_save_profile: 'ప్రొఫైల్ సేవ్ చేయండి',
+          st_ready: 'సిద్ధం',
+          st_listening: 'వింటోంది',
+          st_speech_detected: 'మాట గుర్తించబడింది',
+          st_waiting: 'వేచి ఉంది',
+          st_processing: 'పరిశీలిస్తోంది',
+          st_speaking: 'మాట్లాడుతోంది',
+          st_clarification: 'స్పష్టత అవసరం',
+          st_confirmation: 'నిర్ధారణ అవసరం',
+          st_mic_error: 'మైక్రోఫోన్ లోపం',
+          st_quality_warn: 'ఆడియో నాణ్యత హెచ్చరిక',
+          st_expired: 'సెషన్ ముగిసింది',
+          adh_confirmed: 'వేసుకున్నట్లు నిర్ధారణ',
+          adh_not_taken: 'వేసుకోలేదని నమోదు',
+          adh_uncertain: 'సందేహాస్పదం',
+          adh_pending: 'నిర్ధారణ పెండింగ్',
+          adh_unable: 'తనిఖీ పూర్తికాలేదు',
+          adh_not_yet: 'ఇంకా తనిఖీ లేదు',
+          act_mark_confirmed: 'నిర్ధారించండి',
+          act_undo_confirm: 'నిర్ధారణ రద్దు',
+          act_remove: 'తొలగించు'
+        },
+        hi: {
+          tagline: 'संवेदनशील देखभाल जो सुनती है।',
+          active_elder: 'सक्रिय बुज़ुर्ग',
+          nav_home: 'मुख्य पृष्ठ',
+          nav_voice: 'वॉइस साथी',
+          nav_meds: 'दवाइयाँ',
+          nav_caregiver: 'देखभाल केंद्र',
+          nav_profile: 'प्रोफ़ाइल और भाषा',
+          mob_home: 'होम',
+          mob_voice: 'वॉइस',
+          mob_meds: 'दवा',
+          mob_care: 'देखभाल',
+          mob_profile: 'भाषा',
+          greet_morning: 'सुप्रभात',
+          greet_afternoon: 'नमस्कार',
+          greet_evening: 'शुभ संध्या',
+          home_eyebrow: 'दैनिक देखभाल सारांश',
+          home_lead: 'आज की सत्यापित दवाइयों और वॉइस जांच की शांत जानकारी।',
+          home_progress_title: 'आज की दवा प्रगति',
+          home_next_dose_title: 'अगली निर्धारित खुराक',
+          home_next_dose_sub: 'स्पष्ट पुष्टि के बाद ही दवा ली गई मानी जाती है।',
+          view_schedule: 'समय-सारणी देखें',
+          voice_focus_label: 'सहज संवाद',
+          home_voice_card_title: 'आज की बातचीत के लिए तैयार',
+          home_voice_card_sub: 'अपनी मातृभाषा में आराम से बोलें। अस्पष्ट उत्तरों की विनम्रता से पुष्टि की जाएगी।',
+          home_ready_followup: 'सौम्य वॉइस पुष्टि के लिए तैयार।',
+          tel_demo_notice: 'स्थानीय माइक्रोफ़ोन और ऑफ़लाइन वॉइस मोड सक्रिय है।',
+          tel_live_notice: 'लाइव टेलीफ़ोनी कॉल मोड तैयार है।',
+          begin_checkin: 'वॉइस जांच शुरू करें',
+          voice_eyebrow: 'बुज़ुर्ग सुनने का स्थान',
+          voice_title: 'वॉइस साथी',
+          voice_lead: 'धैर्यपूर्ण वॉइस मार्गदर्शन और त्वरित मैनुअल सुरक्षा विकल्प।',
+          consent_banner: 'इस प्रोफ़ाइल के लिए वॉइस अनुमति रुकी हुई है।',
+          enable_consent: 'अनुमति दें',
+          session_context_default: 'वर्तमान दवा संदर्भ: सक्रिय सूची लोड करने के लिए जांच शुरू करें।',
+          tap_to_speak: 'बोलने के लिए दबाएँ',
+          btn_start_checkin: 'जांच शुरू करें',
+          btn_speak_now: 'बोलें / पुनः प्रयास',
+          btn_finish_send: 'पूरा कर भेजें',
+          btn_repeat: 'दोहराएँ',
+          btn_stop: 'रोकें',
+          auto_listen: 'संदेश के बाद स्वतः सुनें',
+          btn_demo_call: 'वॉइस कॉल / डेमो',
+          dialogue_title: 'संवाद विवरण',
+          dialogue_sub: 'केवल स्पष्ट उत्तर ही सुरक्षित रूप से दर्ज होते हैं।',
+          reply_placeholder: 'बुज़ुर्ग का उत्तर लिखें…',
+          btn_send_reply: 'उत्तर भेजें',
+          keypad_taken: 'ले ली',
+          keypad_not_yet: 'अभी नहीं',
+          keypad_repeat: 'दोहराएँ',
+          keypad_help: 'मदद',
+          acoustic_title: 'ध्वनि गुणवत्ता एवं RAM सुरक्षा (गैर-नैदानिक)',
+          meds_eyebrow: 'दवा पालन और सुरक्षा',
+          meds_title: 'दवाइयाँ और समय-सारणी',
+          med_list_title: 'दैनिक दवाइयाँ और स्टॉक',
+          med_list_sub: 'स्पष्ट पुष्टि से ही खुराक दर्ज होती है; देखभालकर्ता सुधार कर सकते हैं।',
+          btn_add_med: 'दवा जोड़ें',
+          reminders_title: 'सौम्य अनुस्मारक',
+          reminders_sub: 'दिनचर्या आधारित दवा सूचनाएँ',
+          btn_schedule: 'समय तय करें',
+          refills_title: 'जन औषधि रिफ़िल ड्राफ़्ट',
+          refills_sub: 'सस्ती जेनेरिक तुलना; देखभालकर्ता अनुमोदन आवश्यक',
+          btn_new_refill: 'ड्राफ़्ट बनाएँ',
+          adherence_history_title: 'सत्यापित दैनिक रिकॉर्ड',
+          adherence_history_sub: 'SQLite द्वारा सुरक्षित लॉग',
+          caregiver_eyebrow: 'परिवार समन्वय और सुरक्षा',
+          caregiver_title: 'देखभालकर्ता कार्यक्षेत्र',
+          caregiver_lead: '6-चरणीय फ़ॉलो-अप स्थिति, 108 अभ्यास और DPDP गोपनीयता नियंत्रण।',
+          followup_title: 'देखभालकर्ता फ़ॉलो-अप स्थिति',
+          circle_title: 'केयर सर्कल और सारांश',
+          circle_sub: 'परिवार और भरोसेमंद पड़ोसी संपर्क',
+          btn_whatsapp: 'WhatsApp सारांश',
+          btn_add_contact: 'संपर्क जोड़ें',
+          safety_title: 'आपातकालीन अभ्यास और GPS',
+          safety_sub: 'केवल 108 सिमुलेशन अभ्यास; वास्तविक एम्बुलेंस नहीं भेजी जाती।',
+          btn_check_gps: 'GPS जांचें',
+          btn_sos_drill: '108 अभ्यास चलाएँ',
+          privacy_title: 'DPDP सहमति और डेटा विलोपन',
+          privacy_sub: 'जांच के तुरंत बाद ऑडियो बफ़र RAM में शून्य हो जाता है।',
+          btn_erase_data: 'टेलीमेट्री डेटा मिटाएँ',
+          consent_voice_title: 'वॉइस प्रोसेसिंग सहमति',
+          consent_voice_sub: 'स्थानीय स्पीच पहचान और वॉइस जांच की अनुमति दें।',
+          consent_tel_title: 'सिग्नल गुणवत्ता व दवा रिकॉर्ड',
+          consent_tel_sub: 'दैनिक सत्यापित स्थितियाँ सुरक्षित रखें।',
+          audit_title: 'हालिया ऑडिट रसीदें',
+          profile_eyebrow: 'पहचान और मातृभाषा',
+          profile_title: 'प्रोफ़ाइल और भाषा',
+          profile_lead: 'बुज़ुर्ग की बोलचाल भाषा और देखभालकर्ता स्क्रीन भाषा अलग-अलग सहेजी जाती हैं।',
+          lang_panel_title: 'भाषा प्राथमिकताएँ',
+          lang_panel_sub: 'पेज रीफ़्रेश के बाद भी SQLite में सुरक्षित रहती हैं।',
+          elder_lang_label: 'बुज़ुर्ग की वॉइस भाषा',
+          elder_lang_hint: 'अभिवादन, पहचान और ऑफ़लाइन वॉइस उत्तर तय करती है।',
+          caregiver_lang_label: 'देखभालकर्ता UI भाषा (स्वतंत्र)',
+          caregiver_lang_hint: 'बुज़ुर्ग की वॉइस भाषा बदले बिना सभी मेनू और लेबल अनुवादित करती है।',
+          profile_editor_title: 'बुज़ुर्ग प्रोफ़ाइल संपादन',
+          profile_editor_sub: 'होम अभिवादन और पंजीकृत पते को अद्यतन करता है।',
+          field_name: 'पूरा नाम',
+          field_relation: 'संबंध',
+          field_age: 'आयु',
+          field_phone: 'फ़ोन नंबर',
+          field_city: 'शहर / राज्य',
+          field_device: 'फ़ोन प्रकार',
+          field_address: 'पंजीकृत घर का पता',
+          btn_save_profile: 'प्रोफ़ाइल सहेजें',
+          st_ready: 'तैयार',
+          st_listening: 'सुन रहा है',
+          st_speech_detected: 'आवाज़ पहचानी गई',
+          st_waiting: 'प्रतीक्षा में',
+          st_processing: 'प्रोसेसिंग',
+          st_speaking: 'बोल रहा है',
+          st_clarification: 'स्पष्टीकरण आवश्यक',
+          st_confirmation: 'पुष्टि आवश्यक',
+          st_mic_error: 'माइक्रोफ़ोन त्रुटि',
+          st_quality_warn: 'ऑडियो गुणवत्ता चेतावनी',
+          st_expired: 'सत्र समाप्त',
+          adh_confirmed: 'ली गई (पुष्ट)',
+          adh_not_taken: 'नहीं ली गई',
+          adh_uncertain: 'अस्पष्ट',
+          adh_pending: 'पुष्टि शेष',
+          adh_unable: 'जांच पूरी नहीं हुई',
+          adh_not_yet: 'अभी जांच शेष',
+          act_mark_confirmed: 'पुष्टि करें',
+          act_undo_confirm: 'पुष्टि रद्द करें',
+          act_remove: 'हटाएँ'
+        }
       };
 
       const state = {
@@ -1045,6 +2614,7 @@
         isListening: false,
         isSpeaking: false,
         isSubmittingTurn: false,
+        voicePhase: 'ready',
         speechSeq: 0,
         turnSeq: 0,
         turnAbortController: null,
@@ -1068,17 +2638,71 @@
         lastPromptEndedAt: null,
         lastSpokenText: '',
         lastSpokenLang: 'kn',
+        uiLang: localStorage.getItem('svaraprana_ui_lang') || 'en',
         gps: { available: false, lat: null, lng: null, accuracy: null }
       };
 
       const el = (id) => document.getElementById(id);
 
+      function t(key) {
+        const dict = I18N[state.uiLang] || I18N.en;
+        return dict[key] || I18N.en[key] || key;
+      }
+
+      function svgStatusIcon(kind) {
+        if (kind === 'CONFIRMED_TAKEN') {
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+        }
+        if (kind === 'REPORTED_NOT_TAKEN') {
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>';
+        }
+        if (kind === 'UNABLE_TO_COMPLETE') {
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+        }
+        if (kind === 'UNCERTAIN' || kind === 'PENDING_CONFIRMATION') {
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2"/></svg>';
+        }
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
+      }
+
+      function applyCaregiverLocalization(langCode) {
+        const uiLang = I18N[langCode] ? langCode : 'en';
+        state.uiLang = uiLang;
+        try { localStorage.setItem('svaraprana_ui_lang', uiLang); } catch (_) { }
+        document.documentElement.setAttribute('data-ui-lang', uiLang);
+        document.documentElement.setAttribute('lang', uiLang);
+
+        document.querySelectorAll('[data-i18n]').forEach((node) => {
+          const key = node.getAttribute('data-i18n');
+          if (!key) return;
+          node.textContent = t(key);
+        });
+        document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => {
+          const key = node.getAttribute('data-i18n-placeholder');
+          if (key) node.setAttribute('placeholder', t(key));
+        });
+        document.querySelectorAll('[data-i18n-aria]').forEach((node) => {
+          const key = node.getAttribute('data-i18n-aria');
+          if (key) node.setAttribute('aria-label', t(key));
+        });
+
+        renderPatientHome();
+        renderTelephonyBanner();
+        setVoicePhase(state.voicePhase);
+        renderMedicationsAndWorkflows();
+        renderSafetyAndPrivacy();
+      }
+
       function showToast(msg, isError) {
+        const reg = el('toastRegion');
+        while (reg.children.length >= 2) {
+          reg.removeChild(reg.firstChild);
+        }
         const node = document.createElement('div');
         node.className = 'toast' + (isError ? ' toast--error' : '');
         node.textContent = msg;
-        el('toastRegion').appendChild(node);
-        setTimeout(() => node.remove(), 4200);
+        reg.appendChild(node);
+        setTimeout(() => node.remove(), 2600);
       }
 
       async function apiFetch(path, options) {
@@ -1105,12 +2729,17 @@
       function getActivePatient() {
         return state.patients.find((p) => p.id === state.activePatientId) || {
           id: state.activePatientId,
-          name: 'Elder Profile',
-          relation: 'Family',
+          name: 'Savithri Devi',
+          relation: 'Mother (Amma)',
+          age: 68,
+          phone: '+919845012345',
           language: el('langSelect').value || 'kn',
+          caregiver_language: state.uiLang || 'en',
+          city: 'Bengaluru, Karnataka',
+          address: 'Indiranagar, Bengaluru',
+          phone_type: 'Nokia 105 (2G Keypad)',
           consent_voice: 1,
-          consent_telemetry: 1,
-          address: 'Registered home address'
+          consent_telemetry: 1
         };
       }
 
@@ -1122,37 +2751,67 @@
       }
 
       function renderTelephonyBanner() {
-        const t = state.telephony;
-        if (!t) return;
+        const tInfo = state.telephony;
+        if (!tInfo) return;
         const badge = el('telephonyBadge');
         const banner = el('telephonyBanner');
-        if (t.live_telephony_available) {
+        if (tInfo.live_telephony_available) {
           badge.className = 'badge badge--sage';
-          badge.textContent = 'Telephony: ' + t.active_mode;
+          badge.textContent = 'Telephony: ' + tInfo.active_mode;
           banner.className = 'notice notice--sage';
-          banner.textContent = 'Live cellular provider configured (' + t.active_mode + '). Inbound and outbound calls are routed cleanly; microphone Voice Demo remains available.';
+          banner.textContent = t('tel_live_notice') + ' (' + tInfo.active_mode + ')';
         } else {
           badge.className = 'badge badge--caution';
           badge.textContent = 'Voice Demo Mode (No PSTN Keys)';
           banner.className = 'notice';
-          banner.textContent = 'Live PSTN telephony keys (Twilio/Exotel) are not set. Running in Genuine Microphone Voice Demo Mode. Cellular ACTION_CALL cannot access call audio on standard Android.';
+          banner.textContent = t('tel_demo_notice');
+        }
+      }
+
+      function populateProfileForm(active) {
+        if (!el('profNameInput')) return;
+        el('profNameInput').value = active.name || '';
+        el('profRelationInput').value = active.relation || '';
+        el('profAgeInput').value = active.age != null ? String(active.age) : '68';
+        el('profPhoneInput').value = active.phone || '';
+        el('profCityInput').value = active.city || '';
+        el('profPhoneTypeInput').value = active.phone_type || '';
+        el('profAddressInput').value = active.address || '';
+      }
+
+      function syncLanguageSelectors(elderLang, cgLang) {
+        if (el('langSelect') && elderLang) el('langSelect').value = elderLang;
+        if (el('quickVoiceLangSelect') && elderLang) el('quickVoiceLangSelect').value = elderLang;
+        if (el('caregiverLangSelect') && cgLang) el('caregiverLangSelect').value = cgLang;
+        if (el('homeSpokenLangPill') && elderLang) {
+          el('homeSpokenLangPill').textContent = LANG_DISPLAY[elderLang] || elderLang;
         }
       }
 
       function renderPatientSelector(syncLang) {
         const select = el('patientSelect');
-        select.innerHTML = '';
-        state.patients.forEach((p) => {
-          const opt = document.createElement('option');
-          opt.value = p.id;
-          opt.textContent = p.name + ' (' + p.relation + ' · ' + String(p.language || 'kn').toUpperCase() + ')';
-          if (p.id === state.activePatientId) opt.selected = true;
-          select.appendChild(opt);
+        const mirror = el('mobilePatientMirror');
+        [select, mirror].forEach((sel) => {
+          if (!sel) return;
+          sel.innerHTML = '';
+          state.patients.forEach((p) => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.name + ' · ' + String(p.language || 'kn').toUpperCase();
+            if (p.id === state.activePatientId) opt.selected = true;
+            sel.appendChild(opt);
+          });
         });
+
         const active = getActivePatient();
+        populateProfileForm(active);
         if (syncLang) {
-          el('langSelect').value = active.language || 'kn';
-          el('caregiverLangSelect').value = active.caregiver_language || 'en';
+          const eLang = active.language || 'kn';
+          const cLang = active.caregiver_language || state.uiLang || 'en';
+          syncLanguageSelectors(eLang, cLang);
+          if (cLang !== state.uiLang) {
+            applyCaregiverLocalization(cLang);
+          }
         }
         const voiceOk = Boolean(active.consent_voice);
         const telemetryOk = Boolean(active.consent_telemetry);
@@ -1161,13 +2820,92 @@
         el('consentWarningBanner').style.display = voiceOk ? 'none' : 'flex';
       }
 
+      function renderPatientHome() {
+        const active = getActivePatient();
+        const hour = new Date().getHours();
+        const greetKey = hour < 12 ? 'greet_morning' : (hour < 17 ? 'greet_afternoon' : 'greet_evening');
+        if (el('homeGreetingTitle')) {
+          el('homeGreetingTitle').textContent = t(greetKey) + ', ' + (active.name || 'Elder');
+        }
+        syncLanguageSelectors(el('langSelect') ? el('langSelect').value : active.language, null);
+
+        const summary = state.overview && state.overview.adherence_summary_today;
+        const verified = summary ? summary.verified_count : 0;
+        const total = summary ? summary.total_medications : state.medications.length;
+        const pct = total > 0 ? Math.round((verified / total) * 100) : 0;
+
+        if (el('homeProgressText')) {
+          el('homeProgressText').textContent = verified + ' / ' + total + ' (' + pct + '%)';
+        }
+        if (el('homeProgressBarFill')) {
+          el('homeProgressBarFill').style.width = pct + '%';
+        }
+
+        const cf = state.overview && state.overview.caregiver_followup;
+        if (el('homeLastInteractionChip')) {
+          el('homeLastInteractionChip').textContent = (cf && cf.last_successful_interaction_at)
+            ? cf.last_successful_interaction_at
+            : t('adh_not_yet');
+        }
+
+        const nextAlert = el('homeFollowupAlert');
+        if (nextAlert && cf) {
+          const reasons = cf.followup_reasons || [];
+          const incomplete = cf.incomplete_or_failed_checkins || [];
+          if (reasons.length || incomplete.length) {
+            nextAlert.className = incomplete.length ? 'notice notice--emergency' : 'notice notice--caution';
+            nextAlert.textContent = reasons[0] || ('Check-in #' + incomplete[0].session_id + ': ' + (incomplete[0].reason || incomplete[0].status));
+          } else {
+            nextAlert.className = 'notice notice--sage';
+            nextAlert.textContent = verified >= total && total > 0
+              ? t('adh_confirmed') + ' (' + verified + '/' + total + ')'
+              : t('home_ready_followup');
+          }
+        }
+
+        const nextBox = el('homeNextDoseCard');
+        if (nextBox) {
+          const pending = state.medications.find((m) => !m.taken_today) || state.medications[0];
+          nextBox.innerHTML = '';
+          if (!pending) {
+            nextBox.className = 'notice';
+            nextBox.textContent = 'No scheduled medications configured yet.';
+          } else {
+            const st = formatAdherenceBadge(pending.adherence_state || (pending.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
+            nextBox.className = 'item-row';
+            const info = document.createElement('div');
+            info.className = 'item-main';
+            const title = document.createElement('div');
+            title.className = 'item-title';
+            title.textContent = (pending.name || '') + ' ' + (pending.dosage || '');
+            const pill = document.createElement('span');
+            pill.className = st.cls;
+            pill.innerHTML = svgStatusIcon(st.key) + '<span>' + st.label + '</span>';
+            title.appendChild(pill);
+            const sub = document.createElement('div');
+            sub.className = 'item-sub';
+            sub.textContent = pending.slot + ' · ' + pending.scheduled_time + (pending.routine_anchor ? ' · ' + pending.routine_anchor : '') + ' · ' + pending.tablets_remaining + '/' + pending.pack_size + ' tablets left';
+            info.appendChild(title);
+            info.appendChild(sub);
+
+            const quickBtn = document.createElement('button');
+            quickBtn.type = 'button';
+            quickBtn.className = pending.taken_today ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+            quickBtn.textContent = pending.taken_today ? t('act_undo_confirm') : t('act_mark_confirmed');
+            quickBtn.addEventListener('click', () => handleToggleDose(pending));
+            nextBox.appendChild(info);
+            nextBox.appendChild(quickBtn);
+          }
+        }
+      }
+
       function renderConversation() {
         const log = el('conversationLog');
         log.innerHTML = '';
         if (!state.conversation.length) {
           const empty = document.createElement('div');
           empty.className = 'notice';
-          empty.textContent = 'Press Start Check-In to greet the elder in their preferred language and capture a real spoken or text reply.';
+          empty.textContent = 'Tap Start Check-In or the microphone medallion to greet the elder in their chosen language.';
           log.appendChild(empty);
           return;
         }
@@ -1233,31 +2971,61 @@
         }
       }
 
-      function setSmartIndicator(label, tone) {
+      /* Strict 11-state Voice Companion Indicator */
+      const VOICE_PHASE_META = {
+        ready: { i18n: 'st_ready', tone: 'sage' },
+        listening: { i18n: 'st_listening', tone: 'sage' },
+        speech_detected: { i18n: 'st_speech_detected', tone: 'sage' },
+        waiting: { i18n: 'st_waiting', tone: 'caution' },
+        processing: { i18n: 'st_processing', tone: 'caution' },
+        speaking: { i18n: 'st_speaking', tone: 'sage' },
+        clarification_required: { i18n: 'st_clarification', tone: 'caution' },
+        confirmation_required: { i18n: 'st_confirmation', tone: 'caution' },
+        mic_error: { i18n: 'st_mic_error', tone: 'emergency' },
+        audio_quality_warning: { i18n: 'st_quality_warn', tone: 'caution' },
+        session_expired: { i18n: 'st_expired', tone: 'emergency' }
+      };
+
+      function setVoicePhase(phaseKey, customSupportText) {
+        const key = VOICE_PHASE_META[phaseKey] ? phaseKey : 'ready';
+        state.voicePhase = key;
+        const meta = VOICE_PHASE_META[key];
+        const label = t(meta.i18n);
+
+        const wrap = el('voiceMedallion');
+        if (wrap) {
+          wrap.setAttribute('data-voice-phase', key);
+          if (key !== 'listening' && key !== 'speech_detected') {
+            wrap.style.setProperty('--voice-amp', '0');
+          }
+        }
         const pill = el('smartIndicatorBadge');
         if (pill) {
-          pill.className = tone === 'emergency' ? 'badge badge--emergency' : (tone === 'caution' ? 'badge badge--caution' : (tone === 'sage' ? 'badge badge--sage' : 'badge'));
+          pill.className = meta.tone === 'emergency' ? 'badge badge--emergency' : (meta.tone === 'caution' ? 'badge badge--caution' : 'badge badge--sage');
           pill.textContent = label;
         }
         if (el('speechSupportTag')) {
-          el('speechSupportTag').textContent = label;
+          el('speechSupportTag').textContent = customSupportText || (el('ttsEngineBadge') ? el('ttsEngineBadge').textContent : label);
+        }
+        if (el('medallionCaption')) {
+          el('medallionCaption').textContent = state.isListening ? t('btn_finish_send') : (state.isSpeaking ? t('st_speaking') : t('tap_to_speak'));
         }
       }
 
       function formatAdherenceBadge(adherenceState) {
         switch (adherenceState) {
           case 'CONFIRMED_TAKEN':
-            return { cls: 'badge badge--sage', label: 'Confirmed taken' };
+            return { key: adherenceState, cls: 'badge badge--sage', label: t('adh_confirmed') };
           case 'REPORTED_NOT_TAKEN':
-            return { cls: 'badge badge--caution', label: 'Reported not taken' };
+            return { key: adherenceState, cls: 'badge badge--caution', label: t('adh_not_taken') };
           case 'UNCERTAIN':
-            return { cls: 'badge badge--caution', label: 'Uncertain · Follow-up needed' };
+            return { key: adherenceState, cls: 'badge badge--caution', label: t('adh_uncertain') };
           case 'PENDING_CONFIRMATION':
-            return { cls: 'badge badge--caution', label: 'Pending confirmation' };
+            return { key: adherenceState, cls: 'badge badge--caution', label: t('adh_pending') };
           case 'UNABLE_TO_COMPLETE':
-            return { cls: 'badge badge--emergency', label: 'Unable to complete check-in' };
+            return { key: adherenceState, cls: 'badge badge--emergency', label: t('adh_unable') };
           default:
-            return { cls: 'badge', label: 'Not yet checked in' };
+            return { key: 'NOT_YET_CHECKED_IN', cls: 'badge', label: t('adh_not_yet') };
         }
       }
 
@@ -1267,12 +3035,12 @@
         if (!banner || !badge) return;
         const info = formatAdherenceBadge(adherenceState);
         badge.className = info.cls;
-        badge.textContent = info.label;
+        badge.innerHTML = svgStatusIcon(info.key) + '<span>' + info.label + '</span>';
         const labelSpan = banner.querySelector('span');
         if (labelSpan) {
           labelSpan.textContent = medLabel
             ? ('Medication Context: ' + medLabel + (slotLabel ? ' (' + slotLabel + ')' : ''))
-            : 'Current Medication Context: Start Check-In to load active schedule.';
+            : t('session_context_default');
         }
       }
 
@@ -1282,7 +3050,7 @@
         const verified = summary ? summary.verified_count : 0;
         const total = summary ? summary.total_medications : state.medications.length;
         el('medBadgeCount').textContent = verified + '/' + total;
-        el('adherenceSummaryText').textContent = verified + ' of ' + total + ' daily medications verified confirmed today (unconfirmed answers never count as taken).';
+        el('adherenceSummaryText').textContent = verified + ' of ' + total + ' daily medications verified confirmed today (unconfirmed replies never increment intake).';
 
         const cf = state.overview && state.overview.caregiver_followup;
         const cfGrid = el('followupCountsGrid');
@@ -1291,12 +3059,12 @@
         if (cf && cfGrid && cfBox) {
           const counts = cf.counts || {};
           const tiles = [
-            ['Confirmed taken', counts.CONFIRMED_TAKEN || 0],
-            ['Reported not taken', counts.REPORTED_NOT_TAKEN || 0],
-            ['Uncertain', counts.UNCERTAIN || 0],
-            ['Pending confirmation', counts.PENDING_CONFIRMATION || 0],
-            ['Unable to complete', counts.UNABLE_TO_COMPLETE || 0],
-            ['Not yet checked in', counts.NOT_YET_CHECKED_IN || 0],
+            [t('adh_confirmed'), counts.CONFIRMED_TAKEN || 0],
+            [t('adh_not_taken'), counts.REPORTED_NOT_TAKEN || 0],
+            [t('adh_uncertain'), counts.UNCERTAIN || 0],
+            [t('adh_pending'), counts.PENDING_CONFIRMATION || 0],
+            [t('adh_unable'), counts.UNABLE_TO_COMPLETE || 0],
+            [t('adh_not_yet'), counts.NOT_YET_CHECKED_IN || 0],
           ];
           cfGrid.innerHTML = '';
           tiles.forEach(([lbl, val]) => {
@@ -1361,21 +3129,22 @@
             row.className = 'item-row';
             const main = document.createElement('div');
             main.className = 'item-main';
-            const t = document.createElement('div');
-            t.className = 'item-title';
-            t.textContent = (m.name || '') + ' ' + (m.dosage || '');
+            const tTitle = document.createElement('div');
+            tTitle.className = 'item-title';
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = (m.name || '') + ' ' + (m.dosage || '');
             const stateInfo = formatAdherenceBadge(m.adherence_state || (m.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
             const stBadge = document.createElement('span');
             stBadge.className = stateInfo.cls;
-            stBadge.style.marginLeft = '8px';
-            stBadge.textContent = stateInfo.label;
-            t.appendChild(stBadge);
+            stBadge.innerHTML = svgStatusIcon(stateInfo.key) + '<span>' + stateInfo.label + '</span>';
+            tTitle.appendChild(nameSpan);
+            tTitle.appendChild(stBadge);
 
             const s = document.createElement('div');
             s.className = 'item-sub';
             const recordedTime = m.last_recorded_at ? (' · Updated: ' + m.last_recorded_at) : ' · No check-in logged today';
             s.textContent = m.slot + ' · ' + m.scheduled_time + ' · ' + m.tablets_remaining + '/' + m.pack_size + ' tablets left · Jan Aushadhi Rs ' + m.jan_aushadhi_price + ' (Retail Rs ' + m.retail_mrp + ')' + recordedTime;
-            main.appendChild(t);
+            main.appendChild(tTitle);
             main.appendChild(s);
 
             const actions = document.createElement('div');
@@ -1383,13 +3152,13 @@
             const toggleBtn = document.createElement('button');
             toggleBtn.type = 'button';
             toggleBtn.className = m.taken_today ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
-            toggleBtn.textContent = m.taken_today ? 'Undo Confirmation' : 'Mark Confirmed';
+            toggleBtn.textContent = m.taken_today ? t('act_undo_confirm') : t('act_mark_confirmed');
             toggleBtn.addEventListener('click', () => handleToggleDose(m));
 
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn btn-danger-outline btn-sm';
-            delBtn.textContent = 'Remove';
+            delBtn.textContent = t('act_remove');
             delBtn.addEventListener('click', () => handleDeleteMedication(m.id));
 
             actions.appendChild(toggleBtn);
@@ -1433,13 +3202,13 @@
             row.className = 'item-row';
             const main = document.createElement('div');
             main.className = 'item-main';
-            const t = document.createElement('div');
-            t.className = 'item-title';
-            t.textContent = 'Refill #' + rf.id + ' · ' + rf.pharmacy_name;
+            const tRf = document.createElement('div');
+            tRf.className = 'item-title';
+            tRf.textContent = 'Refill #' + rf.id + ' · ' + rf.pharmacy_name;
             const s = document.createElement('div');
             s.className = 'item-sub';
             s.textContent = 'Status: ' + rf.status + ' · Jan Aushadhi Rs ' + rf.jan_aushadhi_total + ' (Retail Rs ' + rf.retail_total + ')';
-            main.appendChild(t);
+            main.appendChild(tRf);
             main.appendChild(s);
             row.appendChild(main);
 
@@ -1485,17 +3254,19 @@
             const main = document.createElement('div');
             main.className = 'item-main';
             const stInfo = formatAdherenceBadge(mapLogBadge(l.status));
-            const t = document.createElement('div');
-            t.className = 'item-title';
-            t.textContent = l.medication + ' — ';
+            const tLog = document.createElement('div');
+            tLog.className = 'item-title';
+            const medTxt = document.createElement('span');
+            medTxt.textContent = l.medication;
             const b = document.createElement('span');
             b.className = stInfo.cls;
-            b.textContent = stInfo.label;
-            t.appendChild(b);
+            b.innerHTML = svgStatusIcon(stInfo.key) + '<span>' + stInfo.label + '</span>';
+            tLog.appendChild(medTxt);
+            tLog.appendChild(b);
             const s = document.createElement('div');
             s.className = 'item-sub';
             s.textContent = l.confirmation_method + ' · Recorded: ' + l.timestamp;
-            main.appendChild(t);
+            main.appendChild(tLog);
             main.appendChild(s);
             row.appendChild(main);
             logList.appendChild(row);
@@ -1504,6 +3275,25 @@
       }
 
       function renderSafetyAndPrivacy() {
+        const active = getActivePatient();
+        const cf = state.overview && state.overview.caregiver_followup;
+        if (el('caregiverPatientSummaryName')) {
+          el('caregiverPatientSummaryName').textContent = (active.name || 'Elder') + ' · ' + (active.relation || 'Family');
+        }
+        if (el('caregiverPatientSummaryMeta')) {
+          el('caregiverPatientSummaryMeta').textContent = (active.city || 'India') + ' · ' + (active.phone_type || 'Phone') + ' · ' + (active.address || '');
+        }
+        if (el('caregiverLastSuccessText')) {
+          el('caregiverLastSuccessText').textContent = (cf && cf.last_successful_interaction_at)
+            ? ('Last interaction: ' + cf.last_successful_interaction_at)
+            : 'No verified check-in yet';
+        }
+        if (el('caregiverFollowupChip') && cf) {
+          const hasAction = (cf.followup_reasons || []).length > 0 || (cf.incomplete_or_failed_checkins || []).length > 0;
+          el('caregiverFollowupChip').className = hasAction ? 'badge badge--caution' : 'badge badge--sage';
+          el('caregiverFollowupChip').textContent = hasAction ? 'Follow-up Needed' : 'All Clear';
+        }
+
         const escList = el('escalationList');
         escList.innerHTML = '';
         if (!state.escalations.length) {
@@ -1514,13 +3304,13 @@
             row.className = 'item-row';
             const main = document.createElement('div');
             main.className = 'item-main';
-            const t = document.createElement('div');
-            t.className = 'item-title';
-            t.textContent = 'Tier ' + esc.tier + ' (' + esc.status + '): ' + esc.trigger_reason;
+            const tEsc = document.createElement('div');
+            tEsc.className = 'item-title';
+            tEsc.textContent = 'Tier ' + esc.tier + ' (' + esc.status + '): ' + esc.trigger_reason;
             const s = document.createElement('div');
             s.className = 'item-sub';
-            s.textContent = 'Ambulance: ' + esc.ambulance_status + ' · Location: ' + esc.location_source + (esc.latitude != null ? (' (' + esc.latitude + ', ' + esc.longitude + ')') : ' (No GPS coordinates fabricated)');
-            main.appendChild(t);
+            s.textContent = 'Ambulance: ' + esc.ambulance_status + ' · Location: ' + esc.location_source + (esc.latitude != null ? (' (' + esc.latitude + ', ' + esc.longitude + ')') : ' (Registered address only)');
+            main.appendChild(tEsc);
             main.appendChild(s);
             row.appendChild(main);
             if (esc.status !== 'RESOLVED') {
@@ -1545,13 +3335,13 @@
             row.className = 'item-row';
             const main = document.createElement('div');
             main.className = 'item-main';
-            const t = document.createElement('div');
-            t.className = 'item-title';
-            t.textContent = c.name;
+            const tC = document.createElement('div');
+            tC.className = 'item-title';
+            tC.textContent = c.name;
             const s = document.createElement('div');
             s.className = 'item-sub';
             s.textContent = c.role + ' · ' + c.phone;
-            main.appendChild(t);
+            main.appendChild(tC);
             main.appendChild(s);
             const tel = document.createElement('a');
             tel.className = 'btn btn-secondary btn-sm';
@@ -1565,7 +3355,9 @@
 
         const auditList = el('auditLogList');
         auditList.innerHTML = '';
-        if (state.auditEvents.length) {
+        if (!state.auditEvents.length) {
+          auditList.innerHTML = '<div class="notice">No recent audit events.</div>';
+        } else {
           state.auditEvents.slice(0, 5).forEach((ev) => {
             const row = document.createElement('div');
             row.className = 'item-row';
@@ -1589,6 +3381,7 @@
         state.telephony = data.telephony || state.telephony;
         renderTelephonyBanner();
         renderPatientSelector(Boolean(syncLang));
+        renderPatientHome();
         renderMedicationsAndWorkflows();
         renderSafetyAndPrivacy();
       }
@@ -1612,6 +3405,7 @@
           await loadOverview(syncLang);
         } catch (err) {
           setBackendStatus(false);
+          renderPatientHome();
         }
       }
 
@@ -1632,11 +3426,11 @@
           const lang = el('langSelect').value || 'kn';
           const ok = tts.languages_ready && tts.languages_ready[lang];
           b.textContent = ok
-            ? 'Offline Voice Ready for ' + (LANG_BCP47[lang] || lang) + ' (Partial Cache)'
-            : 'Offline Voice Partial Cache (Run setup_models.py)';
+            ? 'Offline Voice Ready (' + (LANG_BCP47[lang] || lang) + ')'
+            : 'Offline Voice Partial Cache';
         } else {
           b.className = 'badge badge--caution';
-          b.textContent = 'Offline Voice Models Not Cached · Matching Native Voices Only';
+          b.textContent = 'Offline Voice Models Not Cached';
         }
       }
 
@@ -1694,11 +3488,11 @@
         }
         if (!state.isListening && !state.isSubmittingTurn) {
           el('btnStopVoice').disabled = true;
-          setSmartIndicator('Ready to listen', 'sage');
+          setVoicePhase('ready');
         }
         el('btnListenMic').disabled = state.isSubmittingTurn;
         if (!state.isListening && !state.isSubmittingTurn) {
-          el('btnListenMic').textContent = 'Speak / Retry Mic';
+          el('btnListenMic').textContent = t('btn_speak_now');
         }
       }
 
@@ -1711,7 +3505,7 @@
         state.isSubmittingTurn = false;
         stopActiveSpeech();
         stopAllAudioCaptureAndZeroBuffer(true);
-        setSmartIndicator('Ready to listen', 'sage');
+        setVoicePhase('ready');
         el('btnListenMic').disabled = false;
         el('btnStopVoice').disabled = true;
         if (notifyBackend && state.sessionId) {
@@ -1735,9 +3529,11 @@
         el('btnStopVoice').disabled = !state.isListening && !state.isSubmittingTurn;
         el('btnListenMic').disabled = state.isSubmittingTurn;
         if (!state.isListening && !state.isSubmittingTurn) {
-          el('btnListenMic').textContent = 'Speak / Retry Mic';
+          el('btnListenMic').textContent = t('btn_speak_now');
         }
-        setSmartIndicator('Ready to listen', 'sage');
+        if (state.voicePhase === 'speaking') {
+          setVoicePhase('ready');
+        }
         if (state.activeAudioUrl) {
           try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
           state.activeAudioUrl = null;
@@ -1756,7 +3552,6 @@
         const voices = await ensureBrowserVoicesLoaded();
         if (seqId !== state.speechSeq) return false;
         const matchedVoice = findMatchingBrowserVoice(voices, langCode);
-        // Never silently use an English browser voice for regional languages
         if (!matchedVoice) return false;
 
         return new Promise((resolve) => {
@@ -1768,7 +3563,7 @@
             state.isSpeaking = true;
             el('btnStopVoice').disabled = false;
             el('btnListenMic').disabled = true;
-            el('speechSupportTag').textContent = 'Speaking (Browser · ' + matchedVoice.name + ')';
+            setVoicePhase('speaking', 'Speaking (Browser · ' + matchedVoice.name + ')');
             utter.onend = () => {
               handleSpeechEnded(seqId);
               resolve(true);
@@ -1792,14 +3587,13 @@
         if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
         const mySeq = ++state.speechSeq;
 
-        // Prevent overlap & stop active microphone before emitting audio so mic cannot hear bot
         if (state.isListening) {
           stopAllAudioCaptureAndZeroBuffer();
         }
         stopActiveSpeech();
 
         el('btnStopVoice').disabled = false;
-        el('speechSupportTag').textContent = 'Synthesizing ' + (LANG_BCP47[lang] || lang) + '…';
+        setVoicePhase('speaking', 'Synthesizing ' + (LANG_BCP47[lang] || lang) + '…');
 
         try {
           const ctrl = new AbortController();
@@ -1839,7 +3633,7 @@
             const engineTag = data.provider === 'sarvam_bulbul' ? ('Sarvam ' + data.model) : data.model;
             el('ttsEngineBadge').className = 'badge badge--sage';
             el('ttsEngineBadge').textContent = 'TTS: ' + engineTag + (data.speaker ? ' (' + data.speaker + ')' : '');
-            el('speechSupportTag').textContent = 'Speaking (' + data.language_code + ' · ' + (data.speaker || engineTag) + ')';
+            setVoicePhase('speaking', 'Speaking (' + data.language_code + ' · ' + (data.speaker || engineTag) + ')');
 
             audio.onended = () => handleSpeechEnded(mySeq);
             audio.onerror = () => {
@@ -1850,12 +3644,11 @@
             return;
           }
 
-          // Offline model missing or unavailable -> allow matching native regional voice ONLY (never English fallback)
           const spokeNative = data.allow_native_fallback !== false && await speakNativeMatchingLocale(text, lang, mySeq);
           if (!spokeNative && mySeq === state.speechSeq) {
             state.isSpeaking = false;
             el('btnStopVoice').disabled = !state.isListening;
-            el('speechSupportTag').textContent = 'Audio unavailable (' + (data.error_code || ('HTTP_' + res.status)) + ')';
+            setVoicePhase('ready', 'Audio unavailable (' + (data.error_code || ('HTTP_' + res.status)) + ')');
             const notice = data.localized_notice || data.detail || 'Offline voice synthesis model unavailable; matching native voice unavailable.';
             showToast(notice, true);
           }
@@ -1866,7 +3659,7 @@
           if (!spokeNative && mySeq === state.speechSeq) {
             state.isSpeaking = false;
             el('btnStopVoice').disabled = !state.isListening;
-            el('speechSupportTag').textContent = 'TTS unreachable';
+            setVoicePhase('ready', 'TTS unreachable');
             showToast('Speech synthesis error: ' + err.message, true);
           }
         }
@@ -1889,10 +3682,13 @@
         }
         el('btnStopVoice').disabled = !state.isSpeaking && !state.isSubmittingTurn;
         el('btnListenMic').disabled = state.isSubmittingTurn || state.isSpeaking;
-        el('btnListenMic').textContent = 'Speak / Retry Mic';
+        el('btnListenMic').textContent = t('btn_speak_now');
         el('micLevelFill').style.width = '0%';
+        if (el('voiceMedallion')) {
+          el('voiceMedallion').style.setProperty('--voice-amp', '0');
+        }
         if (!state.isSpeaking && !state.isSubmittingTurn) {
-          setSmartIndicator('Ready to listen', 'sage');
+          setVoicePhase('ready');
         }
 
         if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
@@ -2007,7 +3803,6 @@
           showToast('Voice consent is disabled for this profile.', true);
           return;
         }
-        // Barge-in cancellation: abort any superseded in-flight turn safely
         if (state.isSubmittingTurn && state.turnAbortController) {
           try { state.turnAbortController.abort(); } catch (_) { }
         }
@@ -2018,7 +3813,7 @@
         state.isSubmittingTurn = true;
         el('btnListenMic').disabled = true;
         el('btnStopVoice').disabled = false;
-        setSmartIndicator('Processing', 'caution');
+        setVoicePhase('processing');
         el('voiceStateText').textContent = audioBase64 || (audioSamples && audioSamples.length)
           ? 'Recognizing speech locally via Faster-Whisper…'
           : 'Evaluating response…';
@@ -2073,7 +3868,7 @@
                 meta: 'Faster-Whisper STT' + confPct
               });
             } else if (res.stt_provider && res.stt_provider.error_code) {
-              showToast(res.stt_provider.error || 'Could not recognize speech cleanly. Please tap Speak Now to retry.', true);
+              showToast(res.stt_provider.error || 'Could not recognize speech cleanly. Please tap Speak / Retry Mic.', true);
             }
           }
 
@@ -2082,7 +3877,7 @@
           if (aq && aq.primary_issue && aq.primary_issue !== 'OK' && qBanner) {
             qBanner.style.display = 'block';
             qBanner.className = aq.acceptable_for_stt ? 'notice notice--caution' : 'notice notice--emergency';
-            qBanner.textContent = (aq.localized_message || aq.retry_reason || aq.primary_issue) + ' (Tap 1 · Taken or 2 · Not Yet anytime)';
+            qBanner.textContent = (aq.localized_message || aq.retry_reason || aq.primary_issue) + ' (1 · ' + t('keypad_taken') + ' / 2 · ' + t('keypad_not_yet') + ')';
           }
 
           const intentTag = res.nlu ? res.nlu.intent : 'PROCESSED';
@@ -2092,11 +3887,12 @@
             meta: 'Intent: ' + intentTag
           });
           renderConversation();
+
           if (res.session_expired) {
             state.sessionId = null;
             updateSessionContextBanner('', '', 'NOT_YET_CHECKED_IN');
-            setSmartIndicator('Manual confirmation available', 'caution');
-            el('voiceStateText').textContent = 'Session expired. Press Start Check-In for a new conversation.';
+            setVoicePhase('session_expired');
+            el('voiceStateText').textContent = t('st_expired') + ' — Start Check-In to begin a fresh conversation.';
           } else {
             const sctx = res.session && res.session.context ? res.session.context : {};
             const medIdKey = sctx.active_medication_id != null ? String(sctx.active_medication_id) : null;
@@ -2106,19 +3902,23 @@
               ? 'PENDING_CONFIRMATION'
               : (curStep === 'UNABLE_TO_COMPLETE' ? 'UNABLE_TO_COMPLETE' : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN'));
             updateSessionContextBanner(sctx.active_medication_name || '', sctx.active_slot || '', nextState);
-            el('voiceStateText').textContent = 'Active session #' + state.sessionId + ' · Step: ' + curStep;
+            el('voiceStateText').textContent = 'Session #' + state.sessionId + ' · ' + curStep;
 
-            if (aq && aq.primary_issue === 'EXCESSIVE_BACKGROUND_NOISE') {
-              setSmartIndicator('Background noise detected', 'caution');
-            } else if (curStep === 'MANUAL_FALLBACK_OFFERED' || curStep === 'UNABLE_TO_COMPLETE') {
-              setSmartIndicator('Manual confirmation available', 'caution');
-            } else if (curStep === 'PENDING_CONFIRMATION' || curStep === 'CLARIFICATION' || (res.nlu && res.nlu.needs_clarification)) {
-              setSmartIndicator('Clarification required', 'caution');
-            } else {
-              setSmartIndicator('Speaking', 'sage');
+            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+
+            if (aq && aq.primary_issue && aq.primary_issue !== 'OK' && (!aq.acceptable_for_stt || aq.primary_issue === 'EXCESSIVE_BACKGROUND_NOISE')) {
+              setVoicePhase('audio_quality_warning', aq.localized_message || aq.primary_issue);
+            } else if (curStep === 'PENDING_CONFIRMATION') {
+              setVoicePhase('confirmation_required');
+            } else if (curStep === 'CLARIFICATION' || curStep === 'MANUAL_FALLBACK_OFFERED' || curStep === 'UNABLE_TO_COMPLETE' || (res.nlu && res.nlu.needs_clarification)) {
+              setVoicePhase('clarification_required');
+            } else if (!state.isSpeaking) {
+              setVoicePhase('ready');
             }
           }
-          speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+          if (res.session_expired) {
+            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+          }
 
           if (res.acoustic_summary) {
             renderAcoustics(res.acoustic_summary, res.hesitation_assessment);
@@ -2131,9 +3931,9 @@
           await loadOverview();
         } catch (err) {
           if (err && err.name === 'AbortError') {
-            setSmartIndicator('Ready to listen', 'sage');
+            setVoicePhase('ready');
           } else {
-            setSmartIndicator('Manual confirmation available', 'caution');
+            setVoicePhase('clarification_required');
             showToast('Voice turn failed: ' + err.message, true);
           }
         } finally {
@@ -2181,8 +3981,8 @@
         if (fallbackSamples.length > 0) {
           await submitVoiceTurn({ audioSamples: fallbackSamples });
         } else {
-          el('speechSupportTag').textContent = 'No audio captured — Retry';
-          showToast('No speech captured. Tap Speak Now and speak clearly.', true);
+          setVoicePhase('audio_quality_warning', 'No audio captured — Retry');
+          showToast('No speech captured. Tap Speak / Retry Mic and speak clearly.', true);
         }
       }
 
@@ -2193,7 +3993,7 @@
           return;
         }
         if (state.isSpeaking) {
-          showToast('Please wait for assistant speech to finish or click Stop Speech first.', true);
+          showToast('Please wait for companion voice to finish or press Stop / Interrupt first.', true);
           return;
         }
         const active = getActivePatient();
@@ -2202,7 +4002,6 @@
           return;
         }
 
-        // Barge-in & echo guard: stop assistant speech before capturing microphone audio
         stopActiveSpeech();
         stopAllAudioCaptureAndZeroBuffer();
 
@@ -2212,8 +4011,8 @@
         stopActiveSpeech();
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          setSmartIndicator('Microphone unavailable', 'caution');
-          showToast('Microphone capture unavailable in this browser; Manual confirmation available via keypad buttons.', true);
+          setVoicePhase('mic_error', 'Microphone unavailable in this browser');
+          showToast('Microphone capture unavailable; manual keypad buttons ready.', true);
           return;
         }
 
@@ -2223,8 +4022,8 @@
         state.recordedChunks = [];
         state.mediaChunks = [];
         el('btnStopVoice').disabled = false;
-        el('btnListenMic').textContent = 'Finish & Send';
-        setSmartIndicator('Listening', 'sage');
+        el('btnListenMic').textContent = t('btn_finish_send');
+        setVoicePhase('listening');
         el('voiceStateText').textContent = 'Listening patiently for elder speech… Tap Finish & Send when done.';
 
         try {
@@ -2247,14 +4046,18 @@
               let sumSq = 0;
               for (let i = 0; i < vuBuf.length; i += 1) sumSq += vuBuf[i] * vuBuf[i];
               const rms = Math.sqrt(sumSq / vuBuf.length);
-              el('micLevelFill').style.width = Math.min(100, Math.round(rms * 420)) + '%';
+              const pct = Math.min(100, Math.round(rms * 420));
+              el('micLevelFill').style.width = pct + '%';
+              if (el('voiceMedallion')) {
+                el('voiceMedallion').style.setProperty('--voice-amp', String(Math.min(1, Number((rms * 4.5).toFixed(3)))));
+              }
               const nowMs = Date.now();
               if (rms >= 0.025) {
                 state.speechDetectedInTurn = true;
                 state.lastSpeechRmsAt = nowMs;
-                setSmartIndicator('Speech detected', 'sage');
+                setVoicePhase('speech_detected');
               } else if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 950) {
-                setSmartIndicator('Waiting for elder to finish', 'caution');
+                setVoicePhase('waiting');
               }
               state.vuRafId = requestAnimationFrame(tickVu);
             };
@@ -2277,7 +4080,7 @@
 
           if (typeof MediaRecorder !== 'undefined') {
             const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-            const mime = preferredTypes.find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+            const mime = preferredTypes.find((mt) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mt)) || '';
             const mr = mime ? new MediaRecorder(state.mediaStream, { mimeType: mime }) : new MediaRecorder(state.mediaStream);
             state.mediaRecorder = mr;
             mr.ondataavailable = (ev) => {
@@ -2291,8 +4094,8 @@
           }, 20000);
         } catch (micErr) {
           stopAllAudioCaptureAndZeroBuffer(true);
-          setSmartIndicator('Microphone unavailable', 'caution');
-          showToast('Microphone unavailable (' + micErr.name + '); manual confirmation available via typed or keypad input.', true);
+          setVoicePhase('mic_error', 'Microphone error (' + micErr.name + ')');
+          showToast('Microphone unavailable (' + micErr.name + '); manual keypad input ready.', true);
         }
       }
 
@@ -2366,7 +4169,46 @@
         }
       }
 
+      async function handleElderLanguageChange(newLang) {
+        syncLanguageSelectors(newLang, null);
+        renderTtsStatusBadge();
+        renderPatientHome();
+        stopActiveSpeech();
+        try {
+          await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
+            method: 'PATCH',
+            body: JSON.stringify({ elder_language: newLang })
+          });
+          if (state.sessionId) {
+            const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
+              method: 'PATCH',
+              body: JSON.stringify({ language: newLang })
+            });
+            state.conversation.push({
+              speaker: 'assistant',
+              text: updated.assistant_reply,
+              meta: 'Language switched (' + updated.bcp47 + ')'
+            });
+            renderConversation();
+            speakText(updated.assistant_reply, newLang);
+          }
+          showToast('Elder spoken language saved.');
+        } catch (err) {
+          showToast('Language switch error: ' + err.message, true);
+        }
+      }
+
+      function populateQuickVoiceLangOptions() {
+        const q = el('quickVoiceLangSelect');
+        const main = el('langSelect');
+        if (!q || !main) return;
+        q.innerHTML = main.innerHTML;
+        q.value = main.value;
+      }
+
       function bindEvents() {
+        populateQuickVoiceLangOptions();
+
         document.querySelectorAll('.nav-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             if (btn.dataset.tab !== 'tab-vitality') {
@@ -2377,55 +4219,84 @@
           });
         });
 
-        el('patientSelect').addEventListener('change', async (e) => {
+        if (el('btnHomeStartVoice')) {
+          el('btnHomeStartVoice').addEventListener('click', async () => {
+            switchTab('tab-vitality');
+            await startCheckInSession(false);
+          });
+        }
+        if (el('btnHomeOpenMeds')) {
+          el('btnHomeOpenMeds').addEventListener('click', () => switchTab('tab-medication'));
+        }
+        if (el('btnMedallionTrigger')) {
+          el('btnMedallionTrigger').addEventListener('click', startMicrophoneCapture);
+        }
+
+        const onPatientChange = async (newId) => {
           stopActiveSpeech();
           stopAllAudioCaptureAndZeroBuffer();
-          state.activePatientId = e.target.value;
+          state.activePatientId = newId;
           state.sessionId = null;
           state.conversation = [];
           renderConversation();
           await loadOverview(true);
           renderTtsStatusBadge();
-        });
+        };
 
-        el('langSelect').addEventListener('change', async (e) => {
-          const newLang = e.target.value;
-          renderTtsStatusBadge();
-          stopActiveSpeech();
-          try {
-            await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
-              method: 'PATCH',
-              body: JSON.stringify({ elder_language: newLang })
-            });
-            if (state.sessionId) {
-              const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
-                method: 'PATCH',
-                body: JSON.stringify({ language: newLang })
-              });
-              state.conversation.push({
-                speaker: 'assistant',
-                text: updated.assistant_reply,
-                meta: 'Language switched (' + updated.bcp47 + ')'
-              });
-              renderConversation();
-              speakText(updated.assistant_reply, newLang);
-            }
-          } catch (err) {
-            showToast('Language switch error: ' + err.message, true);
-          }
-        });
+        el('patientSelect').addEventListener('change', (e) => onPatientChange(e.target.value));
+        if (el('mobilePatientMirror')) {
+          el('mobilePatientMirror').addEventListener('change', (e) => onPatientChange(e.target.value));
+        }
+
+        el('langSelect').addEventListener('change', (e) => handleElderLanguageChange(e.target.value));
+        if (el('quickVoiceLangSelect')) {
+          el('quickVoiceLangSelect').addEventListener('change', (e) => handleElderLanguageChange(e.target.value));
+        }
 
         el('caregiverLangSelect').addEventListener('change', async (e) => {
+          const uiLang = e.target.value;
+          applyCaregiverLocalization(uiLang);
           try {
             await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
               method: 'PATCH',
-              body: JSON.stringify({ caregiver_language: e.target.value })
+              body: JSON.stringify({ caregiver_language: uiLang })
             });
-            showToast('Caregiver UI language preference saved.');
+            showToast('Caregiver UI language saved.');
           } catch (err) {
             showToast('Could not save caregiver preference: ' + err.message, true);
           }
         });
+
+        if (el('editPatientForm')) {
+          el('editPatientForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const active = getActivePatient();
+            const payload = {
+              id: state.activePatientId,
+              name: el('profNameInput').value.trim(),
+              relation: el('profRelationInput').value.trim(),
+              age: parseInt(el('profAgeInput').value, 10) || 68,
+              phone: el('profPhoneInput').value.trim(),
+              language: el('langSelect').value || active.language || 'kn',
+              caregiver_language: el('caregiverLangSelect').value || state.uiLang || 'en',
+              city: el('profCityInput').value.trim(),
+              address: el('profAddressInput').value.trim(),
+              phone_type: el('profPhoneTypeInput').value.trim(),
+              consent_voice: Boolean(active.consent_voice),
+              consent_telemetry: Boolean(active.consent_telemetry)
+            };
+            try {
+              await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId), {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+              });
+              await refreshAll(true);
+              showToast('Elder care profile updated.');
+            } catch (err) {
+              showToast('Profile update failed: ' + err.message, true);
+            }
+          });
+        }
 
         el('btnStartVoiceSession').addEventListener('click', () => startCheckInSession(false));
         el('btnStartCallOrDemo').addEventListener('click', () => startCheckInSession(true));
@@ -2464,7 +4335,7 @@
           const name = el('medNameInput').value.trim();
           const dosage = el('medDosageInput').value.trim() || '5mg';
           const slot = el('medSlotSelect').value;
-          const timeMap = { Morning: '08:00', Afternoon: '13:30', Evening: '20:30' };
+          const timeMap = { Morning: '08:00', Afternoon: '13:30', Evening: '20:30', Night: '21:30' };
           try {
             await apiFetch('/api/medications', {
               method: 'POST',
@@ -2477,6 +4348,7 @@
               })
             });
             el('medNameInput').value = '';
+            el('medDosageInput').value = '';
             await loadOverview();
             showToast('Medication saved.');
           } catch (err) {
@@ -2667,9 +4539,10 @@
       }
 
       bindEvents();
+      applyCaregiverLocalization(state.uiLang);
+      renderConversation();
       refreshAll(true);
     })();
   </script>
 </body>
-
 </html>

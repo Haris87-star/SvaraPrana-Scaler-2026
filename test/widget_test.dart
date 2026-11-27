@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:svaraprana/main.dart';
 import 'package:svaraprana/services/care_api_service.dart';
+import 'package:svaraprana/theme/svaraprana_theme.dart';
 
 void main() {
   testWidgets('SvaraPranaApp renders calm healthcare UI and navigates across tabs', (WidgetTester tester) async {
@@ -63,5 +64,16 @@ void main() {
     await tester.pumpWidget(const SvaraPranaApp(autoConnectBackend: false));
     expect(find.text('Ready to listen'), findsOneWidget);
     expect(find.text('Speak Now'), findsOneWidget);
+    expect(find.text('Care that listens. • Savithri Devi • Kannada (ಕನ್ನಡ)'), findsOneWidget);
+  });
+
+  test('SvaraPranaTheme enforces Quiet Luxury Phase 5 palette tokens', () {
+    expect(SvaraPranaTheme.deepForest.toARGB32(), 0xFF173C34);
+    expect(SvaraPranaTheme.warmIvory.toARGB32(), 0xFFF7F4ED);
+    expect(SvaraPranaTheme.champagneGold.toARGB32(), 0xFFB99A60);
+    expect(SvaraPranaTheme.softSage.toARGB32(), 0xFFDCE5D8);
+    expect(SvaraPranaTheme.cardPorcelain.toARGB32(), 0xFFFFFCF7);
+    expect(SvaraPranaTheme.charcoalInk.toARGB32(), 0xFF222824);
+    expect(SvaraPranaTheme.mutedTerracotta.toARGB32(), 0xFFAD5145);
   });
 }

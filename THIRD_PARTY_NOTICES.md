@@ -36,3 +36,18 @@
 - **Sarvam AI**: Disabled by default (`SVARAPRANA_SARVAM_ENABLED=false`) to guarantee zero paid API expenditure.
 - **Unofficial `edge-tts`**: Excluded from runtime dependencies and architecture due to Microsoft consumer service-term restrictions.
 - **GPL `phonemizer` / `espeakng-loader` / `eSpeak-NG` & LGPL `num2words`**: Excluded from runtime dependencies in favor of pure-Python `voice/text_frontend.py` + `misaki==0.7.4` JSON lexicons.
+
+## Bundled Frontend Typography (`assets/fonts/`, Offline SIL OFL-1.1)
+
+All web typography assets are bundled locally in `assets/fonts/` (and synchronized into `public/assets/fonts/` via `build_index.py`) so no external font CDN requests occur at runtime. Full per-package license texts are retained alongside the `.woff2` font files in `assets/fonts/*-LICENSE.txt`.
+
+| Font Family | Package / Source | License | Usage |
+| --- | --- | --- | --- |
+| **Cormorant Garamond** (`500`, `600`) | `@fontsource/cormorant-garamond` (Christian Thalmann / Catharsis Fonts) | **SIL OFL-1.1** | Brand wordmark ("SvaraPrana") |
+| **Playfair Display** (`500`, `600`) | `@fontsource/playfair-display` (Claus Eggers Sørensen) | **SIL OFL-1.1** | Selected English editorial headings |
+| **Manrope** (`400`, `500`, `600`, `700`) | `@fontsource/manrope` (Mikhail Sharanda) | **SIL OFL-1.1** | Readable English UI & body typography |
+| **Noto Sans** (`400`, `600`) | `@fontsource/noto-sans` (Google Fonts) | **SIL OFL-1.1** | Pan-Latin fallback & numerals |
+| **Noto Sans Kannada** (`400`, `600`) | `@fontsource/noto-sans-kannada` (Google Fonts) | **SIL OFL-1.1** | Native Kannada (`kn`) headings & copy |
+| **Noto Sans Tamil** (`400`, `600`) | `@fontsource/noto-sans-tamil` (Google Fonts) | **SIL OFL-1.1** | Native Tamil (`ta`) headings & copy |
+| **Noto Sans Telugu** (`400`, `600`) | `@fontsource/noto-sans-telugu` (Google Fonts) | **SIL OFL-1.1** | Native Telugu (`te`) headings & copy |
+| **Noto Sans Devanagari** (`400`, `600`) | `@fontsource/noto-sans-devanagari` (Google Fonts) | **SIL OFL-1.1** | Native Hindi (`hi`) headings & copy |

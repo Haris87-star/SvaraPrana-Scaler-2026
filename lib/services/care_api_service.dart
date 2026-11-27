@@ -59,6 +59,12 @@ class CareApiService {
   Future<Map<String, dynamic>> getOverview(String patientId) =>
       _request('GET', '/api/patients/$patientId/overview');
 
+  Future<Map<String, dynamic>> updatePatient(
+    String patientId,
+    Map<String, dynamic> payload,
+  ) =>
+      _request('PUT', '/api/patients/$patientId', body: payload);
+
   Future<Map<String, dynamic>> updatePatientLanguages(
     String patientId, {
     String? elderLanguage,
