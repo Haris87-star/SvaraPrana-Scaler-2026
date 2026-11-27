@@ -7,13 +7,16 @@ import 'http_transport_stub.dart'
 
 /// Cross-platform zero-dependency HTTP client communicating with the SvaraPrana FastAPI backend.
 class CareApiService {
+  static const String _envBaseUrl = String.fromEnvironment('SVARAPRANA_API_URL');
   String baseUrl;
 
   CareApiService({String? initialBaseUrl})
       : baseUrl = initialBaseUrl ??
-            ((!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                ? 'http://10.0.2.2:8000'
-                : 'http://127.0.0.1:8000');
+            (_envBaseUrl.isNotEmpty
+                ? _envBaseUrl
+                : ((!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                    ? 'http://10.0.2.2:8010'
+                    : 'http://127.0.0.1:8010'));
 
   Future<Map<String, dynamic>> _request(
     String method,

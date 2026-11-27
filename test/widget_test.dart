@@ -76,4 +76,9 @@ void main() {
     expect(SvaraPranaTheme.charcoalInk.toARGB32(), 0xFF222824);
     expect(SvaraPranaTheme.mutedTerracotta.toARGB32(), 0xFFAD5145);
   });
+
+  test('CareApiService defaults cleanly to SvaraPrana port 8010', () {
+    final api = CareApiService();
+    expect(api.baseUrl, endsWith(':8010'));
+  });
 }

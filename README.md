@@ -73,6 +73,30 @@ Built for the **Scaler × Wispr Flow Hackathon 2026 — Healthcare Access** by *
 
 ---
 
+## Round 2 Phase 6 (Integration, Reliability, Performance & APK Readiness)
+
+### 1. Speech Engine & Memory Optimization (`voice/local_stt.py`, `voice/offline_tts.py`, `dsp/acoustic_features.py`)
+- **Single-Pass Resampling & VAD Slicing**: Compressed browser audio (`WebM`/`Opus`) is resampled directly to `16 kHz` once inside PyAV (`decode_audio_payload(..., target_sr=16000)`), and `LocalFasterWhisperSTT` reuses already-computed `silero_vad` speech segments (`beam_size=2, best_of=1`) instead of executing a second Silero pass inside `model.transcribe()`.
+- **Bounded Memory Footprint (`enable_cpu_mem_arena=False`)**: Disabling unbounded ONNX CPU arena growth across variable-length TTS prompts kept 35-session stress-test Python RSS nearly flat (`825.85 MB -> 829.27 MB`, `+3.42 MB` delta vs `+620 MB` prior arena growth) and reduced loaded 3-model Docker Compose peak RAM from `1.311 GiB` down to **`1.104 GiB` (`1130.5 MiB / 2048 MiB`, `55.22%`)** with `6.99s` container startup to healthy.
+- **Measured CPU Latency Summary (Windows Host, Unloaded)**:
+  - **VITS Rasa 13 Warm Synthesis (`kn`/`ta`/`te`)**: `420.9–482.2 ms` (`~0.42–0.48s`; `23–25 KB` MP3)
+  - **Kokoro-82M Warm Synthesis (`hi`/`en`, bounded-RAM ORT)**: `1124.3–1363.1 ms` (`~1.12–1.36s`)
+  - **Faster-Whisper Small INT8 Warm STT (`kn`/`ta`/`te`/`hi`/`en`)**: `1219.6–1532.4 ms` (`~1.22–1.53s`)
+  - **Generic Non-Personalized Cache Hit**: `3.15 ms` (enforced privacy: `patient_id` / `session_id` always forces `is_personalized=True` with `0` personalized cache entries).
+  - **35-Session Sequential E2E Stress Test**: `0` failures, `p50 = 3.51s`, `p95 = 7.63s`, single atomic stock deduction (`30 -> 29`).
+
+### 2. Conversation Reliability, UX & Security Hardening (`voice/intent_nlu.py`, `server.py`, `index.html`, `docker-compose.yml`)
+- **Smooth Multi-Medication Context & Undo**: Both voice and keypad (`1`) confirmations advance smoothly across scheduled medicines to `Completed` while retaining `last_confirmed_medication_id` so `"Correct this entry"` (in Voice Companion or Daily Schedule) and verbal undo phrases revert the right dose and restore blister-pack stock atomically.
+- **Single-Flight Debounced Voice Trigger**: Home medallion, Voice Companion medallion, and primary action button share `acquireVoiceActionSlot()` (`420ms` cooldown + async `isStartingSession` / `isSubmittingTurn` lock) preventing duplicate session starts or turns from rapid double-clicks.
+- **Phase 5.1 UX Clarifications Across All 5 Languages (`kn`, `ta`, `te`, `hi`, `en`)**: Updated homepage copy to *"Your medicine is marked as taken only when you confirm."*, removed redundant `Latest check-in` pills from Care Updates, and clearly separated **live browser/app microphone voice check-in** from **planned keypad-phone (PSTN) calling** until external telephony credentials are configured.
+- **Payload Caps & Container Timezone**: Added strict pre-decode upload size limits (`14.5M` base64 chars / `1.44M` samples) across DSP/STT/voice routes, forced patient privacy even if `is_personalized=false` is passed with patient/session context, and set `TZ=Asia/Kolkata` in `docker-compose.yml`.
+
+### 3. Flutter & Android Integration (`lib/services/care_api_service.dart`, `MainActivity.kt`, `AndroidManifest.xml`)
+- Aligned default API base URL to `:8010` (`10.0.2.2:8010` on Android emulator, `127.0.0.1:8010` on desktop, plus `--dart-define=SVARAPRANA_API_URL=...`), updated Android `MediaPlayer` callbacks to `local_offline_tts`, and enabled `android:usesCleartextTraffic="true"` for local LAN testing.
+- Verified APK compilation with JDK 17 (`--android-skip-build-dependency-validation`): debug APK (`149,311,061` bytes) and debug-signed release APK (`50,719,673` bytes / `48.4 MB`). Live physical Android device/emulator runtime test remains pending (no handset attached).
+
+---
+
 ## Exact Commands to Start & Verify
 
 ### Option 1: One-Command Docker Compose (CPU-Only, Secret-Free, Port `8010`)
@@ -101,13 +125,23 @@ python server.py
 ### Automated Tests & Syntax Checks
 
 ```bash
-pytest -v
-python verify_all.py
 python build_index.py
+python -m pytest -v
+python verify_all.py
 flutter analyze --no-fatal-infos
 flutter test
 docker compose config -q
 ```
+
+### Android APK Build Verification (Local LAN Prototype)
+
+```bash
+# Requires JDK 17 on PATH / JAVA_HOME (uses Android debug signing key in build.gradle)
+flutter build apk --debug --android-skip-build-dependency-validation
+flutter build apk --release --android-skip-build-dependency-validation
+```
+
+- **Physical Device Installation**: Run `adb install -r build/app/outputs/flutter-apk/app-debug.apk`, start the backend (`python server.py` on port `8010`), and enter `http://<PC-LAN-IP>:8010` in SvaraPrana Settings on the phone (or `http://10.0.2.2:8010` automatically on an Android emulator).
 
 ---
 

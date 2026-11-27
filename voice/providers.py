@@ -168,6 +168,12 @@ class VoiceProviderRouter:
     def get_stt_status(self) -> Dict[str, Any]:
         return self.stt_provider.get_status()
 
+    def prewarm(self) -> Dict[str, Any]:
+        """Warms locally cached offline STT/TTS engines without downloading anything."""
+        stt_info = self.stt_provider.prewarm() if hasattr(self.stt_provider, "prewarm") else {"prewarmed": False}
+        tts_info = self.tts_provider.prewarm() if hasattr(self.tts_provider, "prewarm") else {"prewarmed": False}
+        return {"stt": stt_info, "tts": tts_info}
+
 
 _default_router: Optional[VoiceProviderRouter] = None
 

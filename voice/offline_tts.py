@@ -73,6 +73,32 @@ _KOKORO_VOICE_MAP: Dict[str, Dict[str, Any]] = {
 _HPF_SOS = signal.butter(2, 75.0, btype="highpass", fs=TTS_SAMPLE_RATE, output="sos")
 
 
+def _effective_ort_threads() -> int:
+    """Returns ONNX Runtime CPU thread count respecting container sched_affinity cleanly."""
+    env_val = os.getenv("SVARAPRANA_ORT_THREADS", "").strip()
+    if env_val.isdigit() and int(env_val) > 0:
+        return min(8, int(env_val))
+    try:
+        if hasattr(os, "sched_getaffinity"):
+            avail = len(os.sched_getaffinity(0))
+            if avail > 0:
+                return min(4, max(1, avail))
+    except Exception:
+        pass
+    return min(4, max(1, os.cpu_count() or 2))
+
+
+def _build_ort_session_options(ort: Any) -> Any:
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = _effective_ort_threads()
+    opts.inter_op_num_threads = 1
+    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    # Keep variable-length TTS allocations bounded under strict container memory limits
+    opts.enable_mem_pattern = False
+    opts.enable_cpu_mem_arena = False
+    return opts
+
+
 class OfflineTTSError(Exception):
     """Structured TTS failure preserving native-fallback & zero-English-fallback guarantees."""
 
@@ -278,6 +304,8 @@ class LocalOfflineTTS(BaseTTSProvider):
 
         self._generic_cache: "OrderedDict[Tuple[str, str, float, str], Tuple[bytes, str, str, str, str, float, Dict[str, Any]]]" = OrderedDict()
         self._cache_lock = threading.Lock()
+        self._cache_hits = 0
+        self._cache_misses = 0
 
     def _effective_cache_dir(self) -> Path:
         return get_model_cache_dir(self._cache_dir)
@@ -342,7 +370,30 @@ class LocalOfflineTTS(BaseTTSProvider):
                 "consent_required_for_patient_speech": True,
                 "silent_english_fallback_disabled": True,
             },
+            "generic_cache": {
+                "items": len(self._generic_cache),
+                "max_items": MAX_GENERIC_CACHE_ITEMS,
+                "hits": self._cache_hits,
+                "misses": self._cache_misses,
+                "personalized_entries": 0,
+            },
         }
+
+    def prewarm(self, languages: Tuple[str, ...] = ("kn", "en")) -> Dict[str, Any]:
+        """Preloads locally cached VITS/Kokoro ONNX sessions cleanly without downloading."""
+        warmed: Dict[str, Any] = {}
+        for lang in languages:
+            code = normalize_language_code(lang)
+            try:
+                if code in _VITS_VOICE_MAP:
+                    self._get_vits_engine(code)
+                    warmed[code] = {"ready": True, "load_time_ms": self._vits_load_ms}
+                else:
+                    self._get_kokoro_engine(code)
+                    warmed[code] = {"ready": True, "load_time_ms": self._kokoro_load_ms}
+            except OfflineTTSError as exc:
+                warmed[code] = {"ready": False, "error": exc.error_code}
+        return warmed
 
     def _get_vits_engine(self, language: str) -> Tuple[Any, Dict[str, int]]:
         spec = get_vits_rasa_spec()
@@ -365,9 +416,7 @@ class LocalOfflineTTS(BaseTTSProvider):
 
             t0 = time.perf_counter()
             model_dir = Path(info["path"])
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = min(4, max(1, os.cpu_count() or 2))
-            opts.inter_op_num_threads = 1
+            opts = _build_ort_session_options(ort)
             sess = ort.InferenceSession(
                 str(model_dir / "model.onnx"),
                 sess_options=opts,
@@ -408,9 +457,7 @@ class LocalOfflineTTS(BaseTTSProvider):
 
                 t0 = time.perf_counter()
                 onnx_rel = next(k for k in spec.required_files if k.endswith(".onnx"))
-                opts = ort.SessionOptions()
-                opts.intra_op_num_threads = min(4, max(1, os.cpu_count() or 2))
-                opts.inter_op_num_threads = 1
+                opts = _build_ort_session_options(ort)
                 self._kokoro_sess = ort.InferenceSession(
                     str(model_dir / onnx_rel),
                     sess_options=opts,
@@ -517,14 +564,14 @@ class LocalOfflineTTS(BaseTTSProvider):
             )
         return _smooth_join_chunks(pieces, TTS_SAMPLE_RATE, pause_sec=0.22), "hexgrad/Kokoro-82M", cfg["label"]
 
-    def synthesize_waveform_dual(
+    def synthesize_waveform(
         self,
         *,
         text: str,
         language: str,
         pace: float = 0.92,
     ) -> Dict[str, Any]:
-        """Synthesizes ONE postprocessed waveform and exports both WAV and MP3 from identical audio."""
+        """Synthesizes ONE postprocessed float32 mono waveform once without redundant multi-codec encoding."""
         lang = normalize_language_code(language)
         clean_text = (text or "").strip()
         if not clean_text:
@@ -556,9 +603,6 @@ class LocalOfflineTTS(BaseTTSProvider):
                 http_status=500,
                 allow_native_fallback=True,
             )
-
-        wav_bytes = _encode_pcm_to_wav_bytes(wav, TTS_SAMPLE_RATE)
-        mp3_bytes, mp3_codec, mp3_mime = _encode_pcm_to_mp3_or_wav(wav, "mp3", TTS_SAMPLE_RATE)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "language": lang,
@@ -568,6 +612,25 @@ class LocalOfflineTTS(BaseTTSProvider):
             "duration_sec": dur_sec,
             "inference_ms": elapsed_ms,
             "audio_metrics": audio_metrics,
+            "wav": wav,
+        }
+
+    def synthesize_waveform_dual(
+        self,
+        *,
+        text: str,
+        language: str,
+        pace: float = 0.92,
+    ) -> Dict[str, Any]:
+        """Synthesizes ONE postprocessed waveform and exports both WAV and MP3 from identical audio."""
+        synth = self.synthesize_waveform(text=text, language=language, pace=pace)
+        wav = synth.pop("wav")
+        t_enc = time.perf_counter()
+        wav_bytes = _encode_pcm_to_wav_bytes(wav, TTS_SAMPLE_RATE)
+        mp3_bytes, mp3_codec, mp3_mime = _encode_pcm_to_mp3_or_wav(wav, "mp3", TTS_SAMPLE_RATE)
+        synth["inference_ms"] = round(float(synth["inference_ms"]) + (time.perf_counter() - t_enc) * 1000.0, 2)
+        return {
+            **synth,
             "wav_bytes": wav_bytes,
             "mp3_bytes": mp3_bytes,
             "mp3_codec": mp3_codec,
@@ -596,14 +659,16 @@ class LocalOfflineTTS(BaseTTSProvider):
 
         rounded_pace = round(float(max(0.75, min(1.15, pace))), 2)
         pref_codec = "wav" if str(codec).strip().lower() == "wav" else "mp3"
-        bcp47 = PHASE_2_TTS_CANDIDATES[lang]["bcp47"]
+        # Privacy safety: never cache personalized patient prompts or long dynamic messages
+        cacheable_generic = (is_personalized is False) and len(clean_text) <= 220
         cache_key = (lang, clean_text, rounded_pace, pref_codec)
 
-        if not is_personalized:
+        if cacheable_generic:
             with self._cache_lock:
                 hit = self._generic_cache.get(cache_key)
                 if hit is not None:
                     self._generic_cache.move_to_end(cache_key)
+                    self._cache_hits += 1
                     raw_bytes, actual_codec, mime_type, model_name, speaker_label, dur_sec, audio_metrics = hit
                     return {
                         "ok": True,
@@ -611,7 +676,7 @@ class LocalOfflineTTS(BaseTTSProvider):
                         "model": model_name,
                         "speaker": speaker_label,
                         "language": lang,
-                        "language_code": bcp47,
+                        "language_code": PHASE_2_TTS_CANDIDATES[lang]["bcp47"],
                         "codec": actual_codec,
                         "mime_type": mime_type,
                         "sample_rate": TTS_SAMPLE_RATE,
@@ -625,18 +690,16 @@ class LocalOfflineTTS(BaseTTSProvider):
                         "audio_bytes": len(raw_bytes),
                         "audio_base64": base64.b64encode(raw_bytes).decode("ascii"),
                     }
+                self._cache_misses += 1
 
-        synth = self.synthesize_waveform_dual(text=clean_text, language=lang, pace=rounded_pace)
-        if pref_codec == "wav":
-            audio_bytes = synth["wav_bytes"]
-            actual_codec = "wav"
-            mime_type = "audio/wav"
-        else:
-            audio_bytes = synth["mp3_bytes"]
-            actual_codec = synth["mp3_codec"]
-            mime_type = synth["mp3_mime"]
+        bcp47 = PHASE_2_TTS_CANDIDATES[lang]["bcp47"]
+        synth = self.synthesize_waveform(text=clean_text, language=lang, pace=rounded_pace)
+        wav = synth.pop("wav")
+        t_enc = time.perf_counter()
+        audio_bytes, actual_codec, mime_type = _encode_pcm_to_mp3_or_wav(wav, pref_codec, TTS_SAMPLE_RATE)
+        total_ms = round(float(synth["inference_ms"]) + (time.perf_counter() - t_enc) * 1000.0, 2)
 
-        if not is_personalized:
+        if cacheable_generic:
             with self._cache_lock:
                 self._generic_cache[cache_key] = (
                     audio_bytes,
@@ -663,7 +726,7 @@ class LocalOfflineTTS(BaseTTSProvider):
             "sample_rate": TTS_SAMPLE_RATE,
             "pace": synth["pace"],
             "duration_sec": synth["duration_sec"],
-            "inference_ms": synth["inference_ms"],
+            "inference_ms": total_ms,
             "audio_metrics": synth["audio_metrics"],
             "cached": False,
             "personalized_cached": False,

@@ -54,6 +54,46 @@ def _register_windows_cuda_dlls() -> None:
                     pass
 
 
+def _effective_stt_threads() -> int:
+    """Chooses CPU thread count respecting container sched_affinity cleanly."""
+    env_val = os.getenv("SVARAPRANA_STT_THREADS", "").strip()
+    if env_val.isdigit() and int(env_val) > 0:
+        return min(8, int(env_val))
+    try:
+        if hasattr(os, "sched_getaffinity"):
+            avail = len(os.sched_getaffinity(0))
+            if avail > 0:
+                return min(4, max(1, avail))
+    except Exception:
+        pass
+    return min(4, max(1, os.cpu_count() or 2))
+
+
+def _slice_vad_segments_16k(audio_16k: np.ndarray, vad_segments: List[Dict[str, Any]]) -> np.ndarray:
+    """Extracts pre-validated voiced windows (with brief 120ms internal breath gaps) for single-pass Whisper."""
+    if not vad_segments or len(audio_16k) == 0:
+        return audio_16k
+    n_len = len(audio_16k)
+    chunks: List[np.ndarray] = []
+    gap = np.zeros(int(0.12 * WHISPER_SAMPLE_RATE), dtype=np.float32)
+    prev_end = -1
+    for seg in vad_segments:
+        s_idx = max(0, int(seg.get("start_sample", 0)))
+        e_idx = min(n_len, int(seg.get("end_sample", n_len)))
+        if e_idx <= s_idx:
+            continue
+        if prev_end >= 0 and s_idx <= prev_end:
+            chunks.append(audio_16k[prev_end:e_idx])
+        else:
+            if chunks:
+                chunks.append(gap)
+            chunks.append(audio_16k[s_idx:e_idx])
+        prev_end = max(prev_end, e_idx)
+    if not chunks:
+        return audio_16k
+    return chunks[0] if len(chunks) == 1 else np.concatenate(chunks)
+
+
 def _resample_to_16k(audio: np.ndarray, source_sr: int) -> np.ndarray:
     if len(audio) == 0 or source_sr == WHISPER_SAMPLE_RATE:
         return audio.astype(np.float32, copy=False)
@@ -159,7 +199,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         "local_files_only": True,
                     }
                     if device == "cpu":
-                        kwargs["cpu_threads"] = min(4, max(1, os.cpu_count() or 2))
+                        kwargs["cpu_threads"] = _effective_stt_threads()
                         kwargs["num_workers"] = 1
                     model = WhisperModel(target_dir, **kwargs)
                     self._model = model
@@ -173,6 +213,15 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                     last_exc = exc
             self._last_error = str(last_exc) if last_exc else "Failed to initialize WhisperModel"
             raise RuntimeError(self._last_error)
+
+    def prewarm(self) -> Dict[str, Any]:
+        """Preloads locally cached Faster-Whisper weights into the singleton without downloading."""
+        spec = get_stt_spec()
+        cache_info = verify_spec_cached(spec, self._effective_cache_dir())
+        if not cache_info["cached"]:
+            return {"prewarmed": False, "reason": "weights_not_cached"}
+        self._get_or_load_model()
+        return {"prewarmed": True, "device": self._active_device, "load_time_ms": self._load_time_ms}
 
     def unload(self) -> None:
         """Releases cached Whisper weights cleanly under memory pressure."""
@@ -215,7 +264,11 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 decoded_buf = np.asarray(audio_array, dtype=np.float32).copy()
                 decoded_sr = int(sample_rate)
             else:
-                decoded_buf, decoded_sr = decode_audio_bytes(audio_bytes, sample_rate=sample_rate)
+                decoded_buf, decoded_sr = decode_audio_bytes(
+                    audio_bytes,
+                    sample_rate=sample_rate,
+                    target_sr=WHISPER_SAMPLE_RATE,
+                )
 
             quality = quality_report or assess_audio_quality(
                 decoded_buf,
@@ -265,6 +318,9 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 enable_conservative_gain=True,
                 enable_gentle_denoising=enable_gentle_denoising,
             )
+            vad_segs = quality.get("vad_segments") if quality.get("vad_engine") == "silero_vad" else None
+            use_internal_vad = not bool(vad_segs)
+            whisper_audio = _slice_vad_segments_16k(audio_16k, vad_segs) if vad_segs else audio_16k
             vad_thresh = float(quality.get("vad_threshold_used", 0.45))
             vad_params = {
                 "threshold": vad_thresh,
@@ -279,18 +335,18 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 t_stt0 = time.perf_counter()
                 try:
                     segments_iter, info = model.transcribe(
-                        audio_16k,
+                        whisper_audio,
                         language=req_lang,
                         task="transcribe",
-                        beam_size=3,
-                        best_of=2,
+                        beam_size=2,
+                        best_of=1,
                         temperature=0.0,
                         condition_on_previous_text=False,
                         repetition_penalty=1.15,
                         no_repeat_ngram_size=3,
                         compression_ratio_threshold=2.2,
-                        vad_filter=True,
-                        vad_parameters=vad_params,
+                        vad_filter=use_internal_vad,
+                        vad_parameters=vad_params if use_internal_vad else None,
                     )
                     segments = list(segments_iter)
                 except Exception as cuda_err:
@@ -301,18 +357,18 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         try:
                             model = self._get_or_load_model()
                             segments_iter, info = model.transcribe(
-                                audio_16k,
+                                whisper_audio,
                                 language=req_lang,
                                 task="transcribe",
-                                beam_size=3,
-                                best_of=2,
+                                beam_size=2,
+                                best_of=1,
                                 temperature=0.0,
                                 condition_on_previous_text=False,
                                 repetition_penalty=1.15,
                                 no_repeat_ngram_size=3,
                                 compression_ratio_threshold=2.2,
-                                vad_filter=True,
-                                vad_parameters=vad_params,
+                                vad_filter=use_internal_vad,
+                                vad_parameters=vad_params if use_internal_vad else None,
                             )
                             segments = list(segments_iter)
                         finally:
@@ -322,16 +378,19 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                                 os.environ["SVARAPRANA_STT_DEVICE"] = prev_env
                     else:
                         raise cuda_err
+                finally:
+                    if whisper_audio is not audio_16k:
+                        zero_audio_buffer(whisper_audio)
 
-                # Edge recovery: if our Silero VAD pass confirmed >= 0.20s voiced speech yet internal VAD filtered all segments,
-                # retry once without internal VAD clipping to avoid dropping ultra-short elderly answers.
+                # Edge recovery: if Silero VAD confirmed >= 0.20s voiced speech yet decoding produced no segments,
+                # retry once on full normalized audio without internal VAD filtering.
                 if not segments and float(quality.get("voiced_duration_sec", 0.0)) >= 0.20:
                     segments_iter, info = model.transcribe(
                         audio_16k,
                         language=req_lang,
                         task="transcribe",
-                        beam_size=3,
-                        best_of=2,
+                        beam_size=2,
+                        best_of=1,
                         temperature=0.0,
                         condition_on_previous_text=False,
                         repetition_penalty=1.15,

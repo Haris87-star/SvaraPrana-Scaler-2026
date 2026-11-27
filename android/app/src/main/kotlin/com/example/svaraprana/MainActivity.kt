@@ -152,24 +152,24 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 )
                 setDataSource(tmp.absolutePath)
                 setOnPreparedListener { player ->
-                    mainHandler.post { methodChannel?.invokeMethod("onTtsStart", mapOf("provider" to "sarvam_bulbul")) }
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsStart", mapOf("provider" to "local_offline_tts")) }
                     player.start()
                 }
                 setOnCompletionListener {
                     stopAudioPlaybackInternal()
-                    mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "sarvam_bulbul")) }
+                    mainHandler.post { methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "local_offline_tts")) }
                 }
                 setOnErrorListener { _, what, extra ->
                     stopAudioPlaybackInternal()
                     mainHandler.post {
-                        methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "sarvam_bulbul", "error" to true, "what" to what, "extra" to extra))
+                        methodChannel?.invokeMethod("onTtsDone", mapOf("provider" to "local_offline_tts", "error" to true, "what" to what, "extra" to extra))
                     }
                     true
                 }
                 prepareAsync()
             }
             mediaPlayer = mp
-            result.success(mapOf("played" to true, "provider" to "sarvam_bulbul"))
+            result.success(mapOf("played" to true, "provider" to "local_offline_tts"))
         } catch (e: Exception) {
             stopAudioPlaybackInternal()
             result.success(mapOf("played" to false, "reason" to (e.message ?: "MEDIA_PLAYER_ERROR")))
@@ -258,7 +258,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        // Barge-in: immediately stop TTS & Sarvam audio playback before listening
+        // Barge-in: immediately stop TTS and cached offline audio playback before listening
         stopAudioPlaybackInternal()
 
         mainHandler.post {

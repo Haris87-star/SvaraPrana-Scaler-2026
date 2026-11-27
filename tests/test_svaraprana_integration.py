@@ -1439,3 +1439,124 @@ def test_phase4_end_to_end_real_tts_to_whisper_phonetic_and_multiturn_confirmati
     stt_resp = client.post("/api/stt/transcribe", json={"audio_base64": ta_out["audio_base64"], "sample_rate": ta_sr, "language": "ta"}).json()
     assert stt_resp["stt_details"]["transcribed"] is True
     assert stt_resp["audio_quality"]["primary_issue"] == "OK"
+
+
+def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: TestClient, monkeypatch):
+    import pathlib
+
+    # 1. Rapid duplicate request_id never double-deducts stock; confirms smoothly advance Med 1 -> Med 2
+    ov0 = client.get("/api/patients/amma_savithri/overview").json()
+    meds0 = ov0["medications"]
+    assert len(meds0) >= 2
+    m0_init = meds0[0]["tablets_remaining"]
+    m1_init = meds0[1]["tablets_remaining"]
+
+    start = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    sid = start["session_id"]
+    assert start["active_medication"]["id"] == meds0[0]["id"]
+
+    req_key = "phase6_rapid_click_dedup_1"
+    r1 = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": "Yes I took it", "dtmf_digit": "1", "request_id": req_key},
+    )
+    assert r1.status_code == 200
+    b1 = r1.json()
+    assert b1["adherence_logged"][0]["medication_id"] == meds0[0]["id"]
+    # Context must advance cleanly to second pending medicine even on keypad DTMF confirmation
+    assert b1["session"]["context"]["active_medication_id"] == meds0[1]["id"]
+    assert b1["session"]["status"] == "ACTIVE"
+
+    # Re-sending identical request_id must be ignored idempotently without advancing/deducting again
+    r1_dup = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": "Yes I took it", "dtmf_digit": "1", "request_id": req_key},
+    )
+    assert r1_dup.status_code == 200
+    assert r1_dup.json().get("duplicate_request_ignored") is True
+    ov1 = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov1["medications"][0]["tablets_remaining"] == max(0, m0_init - meds0[0]["daily_dosage"])
+    assert ov1["medications"][1]["tablets_remaining"] == m1_init
+
+    # 2. Saying "I made a mistake" right after Med 1 -> Med 2 advancement cleanly reverts Med 1 & restores stock
+    r_undo = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": "Sorry, I made a mistake, I actually have not taken it", "request_id": "undo_1"},
+    )
+    assert r_undo.status_code == 200
+    u_body = r_undo.json()
+    assert u_body["nlu"]["intent"] == "CORRECT_PREVIOUS"
+    assert u_body["adherence_logged"][0]["medication_id"] == meds0[0]["id"]
+    assert u_body["adherence_logged"][0]["status"] == "SKIPPED_OR_PENDING"
+    assert u_body["session"]["context"]["active_medication_id"] == meds0[0]["id"]
+    ov2 = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov2["medications"][0]["tablets_remaining"] == m0_init
+
+    # Repeating correction never inflates stock above initial/pack_size
+    r_undo2 = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": "Sorry, I made a mistake, I actually have not taken it", "request_id": "undo_2"},
+    )
+    assert r_undo2.status_code == 200
+    ov2b = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov2b["medications"][0]["tablets_remaining"] == m0_init
+
+    # 3. Completing all scheduled meds advances smoothly across every dose -> COMPLETED
+    for idx in range(len(meds0)):
+        res_step = client.post(
+            f"/api/voice/session/{sid}/turn",
+            json={"dtmf_digit": "1", "request_id": f"c_{idx}"},
+        ).json()
+        if idx + 1 < len(meds0):
+            assert res_step["session"]["context"]["active_medication_id"] == meds0[idx + 1]["id"]
+            assert res_step["session"]["status"] == "ACTIVE"
+        else:
+            assert res_step["session"]["status"] == "COMPLETED"
+            assert res_step["session"]["context"]["all_medications_confirmed_today"] is True
+
+    # 4. Payload cap & malformed audio rejection + forced patient TTS privacy
+    huge_b64 = "A" * 14_600_000
+    bad_size = client.post(f"/api/voice/session/{sid}/turn", json={"audio_base64": huge_b64})
+    assert bad_size.status_code in (400, 413, 422)
+
+    bad_wav = client.post("/api/stt/transcribe", json={"audio_base64": "!!!not_base64!!!", "language": "en"})
+    assert bad_wav.status_code in (400, 422)
+
+    # Privacy: patient_id overrides is_personalized=False so patient prompts are NEVER cached
+    tts_priv = client.post(
+        "/api/tts/synthesize",
+        json={"text": "Hello Savithri Devi, time for Metformin.", "language": "en", "patient_id": "amma_savithri", "is_personalized": False},
+    )
+    if tts_priv.status_code == 200:
+        assert tts_priv.json()["cached"] is False
+        tts_priv2 = client.post(
+            "/api/tts/synthesize",
+            json={"text": "Hello Savithri Devi, time for Metformin.", "language": "en", "patient_id": "amma_savithri", "is_personalized": False},
+        )
+        assert tts_priv2.json()["cached"] is False
+
+    # 5. Public deployment mode guards ALL clinical/voice endpoints cleanly
+    monkeypatch.setenv("SVARAPRANA_PUBLIC_DEPLOY", "true")
+    monkeypatch.setenv("SVARAPRANA_API_AUTH_TOKEN", "phase6-token")
+    for method, route, payload in [
+        ("GET", "/api/patients", None),
+        ("GET", "/api/medications?patient_id=amma_savithri", None),
+        ("POST", "/api/voice/session/start", {"patient_id": "amma_savithri"}),
+        ("POST", "/api/tts/synthesize", {"text": "Hello", "language": "en"}),
+        ("POST", "/api/stt/transcribe", {"transcript": "yes", "language": "en"}),
+    ]:
+        resp = client.get(route) if method == "GET" else client.post(route, json=payload)
+        assert resp.status_code == 401
+    assert client.get("/api/system/health").status_code == 200
+    monkeypatch.delenv("SVARAPRANA_PUBLIC_DEPLOY", raising=False)
+    monkeypatch.delenv("SVARAPRANA_API_AUTH_TOKEN", raising=False)
+
+    # 6. Phase 6 UX parity across root index.html and public/index.html
+    html_root = pathlib.Path("index.html").read_text(encoding="utf-8")
+    html_pub = pathlib.Path("public/index.html").read_text(encoding="utf-8")
+    assert html_root == html_pub
+    assert "Nothing is recorded unless you confirm." not in html_root
+    assert "Your medicine is marked as taken only when you confirm." in html_root
+    assert "followupLastSuccessBadge" not in html_root
+    assert "acquireVoiceActionSlot" in html_root
+    assert "btnCorrectLastConfirm" in html_root

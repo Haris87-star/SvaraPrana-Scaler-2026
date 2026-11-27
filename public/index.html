@@ -1481,7 +1481,7 @@
               </div>
               <h3 class="hero-heading" data-i18n="hero_listen_title">I’m here to listen.</h3>
               <p class="card-subtitle" style="max-width:40ch; margin-bottom:20px;" data-i18n="hero_listen_sub">
-                Speak at a natural pace in your preferred language. Nothing is recorded unless you confirm.
+                Speak at a natural pace in your preferred language. Your medicine is marked as taken only when you confirm.
               </p>
               <button id="btnHomeStartVoice" type="button" class="btn btn-porcelain" data-i18n="begin_checkin">Begin check-in</button>
             </div>
@@ -1570,6 +1570,7 @@
               <div class="btn-row" style="justify-content: center; margin-top: 10px;">
                 <button id="btnRetrySpeech" class="btn btn-secondary btn-sm" type="button" disabled data-i18n="btn_repeat">Repeat response</button>
                 <button id="btnStopVoice" class="btn btn-danger-outline btn-sm" type="button" disabled data-i18n="btn_stop">Stop speech</button>
+                <button id="btnCorrectLastConfirm" class="btn btn-secondary btn-sm" type="button" style="display: none;" data-i18n="act_correct_entry">Correct this entry</button>
               </div>
 
               <div class="vu-wrap">
@@ -1755,7 +1756,6 @@
                   <h3 class="card-title" data-i18n="followup_title">Care updates &amp; attention needed</h3>
                   <p id="followupSummaryMeta" class="card-subtitle">Explicit six-state tracking from recorded interactions only.</p>
                 </div>
-                <span id="followupLastSuccessBadge" class="badge">No check-in recorded yet</span>
               </div>
 
               <div id="careProgressBar" class="care-bar" aria-hidden="true"></div>
@@ -2037,8 +2037,9 @@
           offline_banner: 'Unable to reach the care server. Please ensure the local server is running.',
           conn_connected: 'Connected locally',
           conn_offline: 'Server offline',
-          tel_ready: 'Voice check-in ready',
-          tel_live: 'Phone call channel configured',
+          tel_ready: 'Browser voice live · Keypad PSTN planned',
+          tel_live: 'Keypad phone channel configured',
+          tel_planned_banner: 'Live right now: browser & app microphone with local offline speech. Standard keypad-phone (PSTN) calling is planned/simulated until external telephony credentials are configured.',
           nav_home: 'Home',
           nav_voice: 'Voice companion',
           nav_meds: 'Your medicines',
@@ -2055,7 +2056,7 @@
           home_eyebrow: 'Daily Check-In',
           home_lead: 'A quiet place for daily medicines and gentle voice conversation.',
           hero_listen_title: 'I’m here to listen.',
-          hero_listen_sub: 'Speak at a natural pace in your preferred language. Nothing is recorded unless you confirm.',
+          hero_listen_sub: 'Speak at a natural pace in your preferred language. Your medicine is marked as taken only when you confirm.',
           begin_checkin: 'Begin check-in',
           home_timeline_title: 'Today’s medication timeline',
           view_schedule: 'View medicines',
@@ -2085,6 +2086,8 @@
           voice_prompt_confirm: 'Let’s confirm that once more.',
           voice_prompt_saved: 'Your response has been saved.',
           voice_prompt_not_marked: 'Your medication has not been marked as taken yet.',
+          voice_prompt_all_done: 'All scheduled medicines for today are confirmed. You may still correct an entry if needed.',
+          voice_prompt_interrupted: 'Paused cleanly. Speak or tap whenever you are ready.',
           voice_prompt_expired: 'This check-in timed out. Tap Begin check-in to start fresh.',
           btn_repeat: 'Repeat response',
           btn_stop: 'Stop speech',
@@ -2228,10 +2231,13 @@
           st_waiting: 'Waiting',
           st_processing: 'Processing',
           st_speaking: 'Speaking',
-          st_clarification: 'Clarification needed',
-          st_confirmation: 'Confirmation needed',
+          st_clarification: 'Retry required',
+          st_confirmation: 'Confirmation required',
+          st_continuing: 'Continuing',
+          st_completed: 'Completed',
+          st_interrupted: 'Interrupted',
           st_mic_error: 'Microphone unavailable',
-          st_quality_warn: 'Audio unclear',
+          st_quality_warn: 'Retry required',
           st_expired: 'Check-in ended',
           adh_confirmed: 'Confirmed taken',
           adh_not_taken: 'Reported not taken',
@@ -2255,8 +2261,9 @@
           offline_banner: 'ಆರೈಕೆ ಸರ್ವರ್ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಸ್ಥಳೀಯ ಸರ್ವರ್ ಚಾಲನೆಯಲ್ಲಿದೆಯೇ ಪರಿಶೀಲಿಸಿ.',
           conn_connected: 'ಸ್ಥಳೀಯವಾಗಿ ಸಂಪರ್ಕಿತ',
           conn_offline: 'ಸರ್ವರ್ ಆಫ್‌ಲೈನ್',
-          tel_ready: 'ಧ್ವನಿ ತಪಾಸಣೆ ಸಿದ್ಧ',
+          tel_ready: 'ಬ್ರೌಸರ್ ಮೈಕ್ ಸಕ್ರಿಯ · ಕೀಪ್ಯಾಡ್ ಕರೆ ಯೋಜಿತ',
           tel_live: 'ಕರೆ ಚಾನಲ್ ಸಿದ್ಧ',
+          tel_planned_banner: 'ಪ್ರಸ್ತುತ ಸಕ್ರಿಯ: ಬ್ರೌಸರ್ ಮೈಕ್ರೊಫೋನ್ ಮತ್ತು ಸ್ಥಳೀಯ ಧ್ವನಿ ಪ್ರಕ್ರಿಯೆ. ಸಾಮಾನ್ಯ ಕೀಪ್ಯಾಡ್ ಫೋನ್ (PSTN) ಕರೆಗಳು ಬಾಹ್ಯ ಟೆಲಿಫೋನಿ ಸೆಟ್ಟಿಂಗ್ ನಂತರ ಯೋಜಿತವಾಗಿವೆ.',
           nav_home: 'ಮುಖಪುಟ',
           nav_voice: 'ಧ್ವನಿ ಸಂಗಾತಿ',
           nav_meds: 'ನಿಮ್ಮ ಔಷಧಿಗಳು',
@@ -2273,7 +2280,7 @@
           home_eyebrow: 'ದೈನಂದಿನ ತಪಾಸಣೆ',
           home_lead: 'ದೈನಂದಿನ ಔಷಧಿಗಳು ಮತ್ತು ಆತ್ಮೀಯ ಧ್ವನಿ ಮಾತುಕತೆಗಾಗಿ ಶಾಂತ ಸ್ಥಳ.',
           hero_listen_title: 'ನಾನು ಆಲಿಸಲು ಇಲ್ಲಿದ್ದೇನೆ.',
-          hero_listen_sub: 'ನಿಮ್ಮ ಆಯ್ಕೆಯ ಭಾಷೆಯಲ್ಲಿ ನಿಧಾನವಾಗಿ ಮಾತನಾಡಿ. ನಿಮ್ಮ ದೃಢೀಕರಣವಿಲ್ಲದೆ ಏನನ್ನೂ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.',
+          hero_listen_sub: 'ನಿಮ್ಮ ಆಯ್ಕೆಯ ಭಾಷೆಯಲ್ಲಿ ನಿಧಾನವಾಗಿ ಮಾತನಾಡಿ. ನೀವು ದೃಢೀಕರಿಸಿದಾಗ ಮಾತ್ರ ನಿಮ್ಮ ಔಷಧಿಯನ್ನು ತೆಗೆದುಕೊಂಡಂತೆ ಗುರುತಿಸಲಾಗುತ್ತದೆ.',
           begin_checkin: 'ತಪಾಸಣೆ ಪ್ರಾರಂಭಿಸಿ',
           home_timeline_title: 'ಇಂದಿನ ಔಷಧಿ ವೇಳಾಪಟ್ಟಿ',
           view_schedule: 'ಔಷಧಿಗಳನ್ನು ನೋಡಿ',
@@ -2303,6 +2310,8 @@
           voice_prompt_confirm: 'ದಯವಿಟ್ಟು ಇನ್ನೊಮ್ಮೆ ಖಚಿತಪಡಿಸಿ.',
           voice_prompt_saved: 'ನಿಮ್ಮ ಉತ್ತರವನ್ನು ಉಳಿಸಲಾಗಿದೆ.',
           voice_prompt_not_marked: 'ನಿಮ್ಮ ಔಷಧಿಯನ್ನು ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಂತೆ ಗುರುತಿಸಲಾಗಿಲ್ಲ.',
+          voice_prompt_all_done: 'ಇಂದಿನ ಎಲ್ಲಾ ನಿಗದಿತ ಔಷಧಿಗಳು ದೃಢಪಟ್ಟಿವೆ. ಬೇಕಿದ್ದರೆ ತಿದ್ದುಪಡಿ ಮಾಡಬಹುದು.',
+          voice_prompt_interrupted: 'ನಿಲ್ಲಿಸಲಾಗಿದೆ. ನೀವು ಸಿದ್ಧವಾದಾಗ ಮತ್ತೆ ಮಾತನಾಡಿ.',
           voice_prompt_expired: 'ಈ ತಪಾಸಣೆ ಸಮಯ ಮುಗಿದಿದೆ. ಹೊಸದಾಗಿ ಪ್ರಾರಂಭಿಸಲು ಒತ್ತಿರಿ.',
           btn_repeat: 'ಮತ್ತೆ ಕೇಳಿ',
           btn_stop: 'ಮಾತು ನಿಲ್ಲಿಸಿ',
@@ -2446,10 +2455,13 @@
           st_waiting: 'ಕಾಯುತ್ತಿದೆ',
           st_processing: 'ಪರಿಶೀಲಿಸುತ್ತಿದೆ',
           st_speaking: 'ಮಾತನಾಡುತ್ತಿದೆ',
-          st_clarification: 'ಸ್ಪಷ್ಟತೆ ಅಗತ್ಯವಿದೆ',
+          st_clarification: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
           st_confirmation: 'ದೃಢೀಕರಣ ಅಗತ್ಯವಿದೆ',
+          st_continuing: 'ಮುಂದಿನ ಔಷಧಿ',
+          st_completed: 'ಪೂರ್ಣಗೊಂಡಿದೆ',
+          st_interrupted: 'ತಡೆಹಿಡಿಯಲಾಗಿದೆ',
           st_mic_error: 'ಮೈಕ್ರೊಫೋನ್ ಲಭ್ಯವಿಲ್ಲ',
-          st_quality_warn: 'ಧ್ವನಿ ಅಸ್ಪಷ್ಟವಾಗಿದೆ',
+          st_quality_warn: 'ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ',
           st_expired: 'ತಪಾಸಣೆ ಮುಕ್ತಾಯ',
           adh_confirmed: 'ತೆಗೆದುಕೊಂಡೆ (ದೃಢಪಟ್ಟಿದೆ)',
           adh_not_taken: 'ತೆಗೆದುಕೊಂಡಿಲ್ಲ',
@@ -2473,8 +2485,9 @@
           offline_banner: 'பராமரிப்புச் சேவையகத்துடன் இணைய முடியவில்லை. உள்ளூர் சேவையகம் இயங்குகிறதா எனச் சரிபார்க்கவும்.',
           conn_connected: 'உள்ளூரில் இணைக்கப்பட்டது',
           conn_offline: 'சேவையகம் ஆஃப்லைன்',
-          tel_ready: 'குரல் சரிபார்ப்பு தயார்',
+          tel_ready: 'உலாவி மைக் நேரடி · கீபேட் அழைப்பு திட்டமிடப்பட்டது',
           tel_live: 'அழைப்பு இணைப்பு தயார்',
+          tel_planned_banner: 'தற்போது நேரடி இயக்கம்: உலாவி மைக்ரோஃபோன் & உள்ளூர் ஆஃப்லைன் குரல். சாதாரண கீபேட் தொலைபேசி (PSTN) அழைப்புகள் வெளிப்புற டெலிபோனி இணைப்பிற்குப் பிறகு திட்டமிடப்பட்டுள்ளன.',
           nav_home: 'முகப்பு',
           nav_voice: 'குரல் துணை',
           nav_meds: 'உங்கள் மருந்துகள்',
@@ -2491,7 +2504,7 @@
           home_eyebrow: 'தினசரி சரிபார்ப்பு',
           home_lead: 'தினசரி மருந்துகள் மற்றும் அமைதியான குரல் உரையாடலுக்கான இடம்.',
           hero_listen_title: 'நான் செவிசாய்க்க இங்கே இருக்கிறேன்.',
-          hero_listen_sub: 'உங்கள் விருப்ப மொழியில் நிதானமாகப் பேசுங்கள். உங்கள் ஒப்புதலின்றி எதுவும் பதிவு செய்யப்படாது.',
+          hero_listen_sub: 'உங்கள் விருப்ப மொழியில் நிதானமாகப் பேசுங்கள். நீங்கள் உறுதிப்படுத்தும்போது மட்டுமே உங்கள் மருந்து எடுத்துக்கொண்டதாகக் குறிக்கப்படும்.',
           begin_checkin: 'சரிபார்ப்பைத் தொடங்குக',
           home_timeline_title: 'இன்றைய மருந்து அட்டவணை',
           view_schedule: 'மருந்துகளைக் காண்க',
@@ -2521,6 +2534,8 @@
           voice_prompt_confirm: 'மீண்டும் ஒருமுறை உறுதிப்படுத்துவோம்.',
           voice_prompt_saved: 'உங்கள் பதில் சேமிக்கப்பட்டது.',
           voice_prompt_not_marked: 'உங்கள் மருந்து இன்னும் எடுத்ததாகக் குறிக்கப்படவில்லை.',
+          voice_prompt_all_done: 'இன்றைய அனைத்து மருந்துகளும் உறுதிப்படுத்தப்பட்டன. தேவைப்பட்டால் திருத்தலாம்.',
+          voice_prompt_interrupted: 'இடைநிறுத்தப்பட்டது. தயாரானதும் மீண்டும் பேசவும்.',
           voice_prompt_expired: 'இந்தச் சரிபார்ப்பு நேரம் முடிந்தது. புதிதாகத் தொடங்கவும்.',
           btn_repeat: 'மீண்டும் கேள்',
           btn_stop: 'பேச்சை நிறுத்து',
@@ -2664,10 +2679,13 @@
           st_waiting: 'காத்திருக்கிறது',
           st_processing: 'செயலாக்குகிறது',
           st_speaking: 'பேசுகிறது',
-          st_clarification: 'தெளிவுபடுத்தல் தேவை',
+          st_clarification: 'மீண்டும் முயற்சிக்கவும்',
           st_confirmation: 'உறுதிப்படுத்தல் தேவை',
+          st_continuing: 'தொடர்கிறது',
+          st_completed: 'நிறைவடைந்தது',
+          st_interrupted: 'நிறுத்தப்பட்டது',
           st_mic_error: 'மைக்ரோஃபோன் இல்லை',
-          st_quality_warn: 'ஒலி தெளிவில்லை',
+          st_quality_warn: 'மீண்டும் முயற்சிக்கவும்',
           st_expired: 'சரிபார்ப்பு முடிந்தது',
           adh_confirmed: 'எடுத்தது உறுதி',
           adh_not_taken: 'எடுக்கவில்லை',
@@ -2691,8 +2709,9 @@
           offline_banner: 'సంరక్షణ సర్వర్‌ను చేరుకోలేకపోయాము. దయచేసి లోకల్ సర్వర్ నడుస్తుందో చూడండి.',
           conn_connected: 'లోకల్‌గా కనెక్ట్ అయింది',
           conn_offline: 'సర్వర్ ఆఫ్‌లైన్',
-          tel_ready: 'వాయిస్ తనిఖీ సిద్ధం',
+          tel_ready: 'బ్రౌజర్ మైక్ లైవ్ · కీప్యాడ్ కాల్ ప్రణాళికలో ఉంది',
           tel_live: 'కాల్ ఛానల్ సిద్ధం',
+          tel_planned_banner: 'ప్రస్తుతం లైవ్‌లో ఉంది: బ్రౌజర్ మైక్రోఫోన్ & లోకల్ ఆఫ్‌లైన్ వాయిస్. సాధారణ కీప్యాడ్ ఫోన్ (PSTN) కాల్స్ బాహ్య టెలిఫోనీ సెటప్ తర్వాత ప్రణాళిక చేయబడ్డాయి.',
           nav_home: 'హోమ్',
           nav_voice: 'వాయిస్ సహాయకుడు',
           nav_meds: 'మీ మందులు',
@@ -2709,7 +2728,7 @@
           home_eyebrow: 'దైనందిన తనిఖీ',
           home_lead: 'రోజువారీ మందులు మరియు ప్రశాంతమైన వాయిస్ సంభాషణ కోసం వేదిక.',
           hero_listen_title: 'నేను వినడానికి ఇక్కడే ఉన్నాను.',
-          hero_listen_sub: 'మీకు ఇష్టమైన భాషలో నెమ్మదిగా మాట్లాడండి. మీరు నిర్ధారించకుండా ఏదీ నమోదు కాదు.',
+          hero_listen_sub: 'మీకు ఇష్టమైన భాషలో నెమ్మదిగా మాట్లాడండి. మీరు నిర్ధారించినప్పుడు మాత్రమే మీ మందు వేసుకున్నట్లు గుర్తించబడుతుంది.',
           begin_checkin: 'తనిఖీ ప్రారంభించండి',
           home_timeline_title: 'ఈరోజు మందుల క్రమం',
           view_schedule: 'మందులు చూడండి',
@@ -2739,6 +2758,8 @@
           voice_prompt_confirm: 'మరోసారి నిర్ధారించుకుందాము.',
           voice_prompt_saved: 'మీ సమాధానం సేవ్ చేయబడింది.',
           voice_prompt_not_marked: 'మీ మందు ఇంకా వేసుకున్నట్లు గుర్తించబడలేదు.',
+          voice_prompt_all_done: 'ఈరోజు మందులన్నీ నిర్ధారించబడ్డాయి. అవసరమైతే మీరు మార్పు చేయవచ్చు.',
+          voice_prompt_interrupted: 'ఆపివేయబడింది. మీరు సిద్ధమైనప్పుడు మళ్ళీ మాట్లాడండి.',
           voice_prompt_expired: 'ఈ తనిఖీ సమయం ముగిసింది. మళ్ళీ ప్రారంభించండి.',
           btn_repeat: 'మళ్ళీ వినండి',
           btn_stop: 'మాట ఆపండి',
@@ -2882,10 +2903,13 @@
           st_waiting: 'వేచి ఉంది',
           st_processing: 'పరిశీలిస్తోంది',
           st_speaking: 'మాట్లాడుతోంది',
-          st_clarification: 'స్పష్టత అవసరం',
+          st_clarification: 'మళ్ళీ ప్రయత్నించండి',
           st_confirmation: 'నిర్ధారణ అవసరం',
+          st_continuing: 'కొనసాగుతోంది',
+          st_completed: 'పూర్తయింది',
+          st_interrupted: 'నిలిపివేయబడింది',
           st_mic_error: 'మైక్రోఫోన్ లేదు',
-          st_quality_warn: 'మాట స్పష్టంగా లేదు',
+          st_quality_warn: 'మళ్ళీ ప్రయత్నించండి',
           st_expired: 'తనిఖీ ముగిసింది',
           adh_confirmed: 'వేసుకున్నట్లు నిర్ధారణ',
           adh_not_taken: 'వేసుకోలేదు',
@@ -2909,8 +2933,9 @@
           offline_banner: 'देखभाल सर्वर से संपर्क नहीं हो सका। कृपया सुनिश्चित करें कि स्थानीय सर्वर चल रहा है।',
           conn_connected: 'स्थानीय रूप से जुड़ा',
           conn_offline: 'सर्वर ऑफ़लाइन',
-          tel_ready: 'वॉइस जांच तैयार',
+          tel_ready: 'ब्राउज़र माइक सक्रिय · कीपैड कॉल योजनाबद्ध',
           tel_live: 'कॉल चैनल तैयार',
+          tel_planned_banner: 'अभी लाइव: ब्राउज़र माइक्रोफ़ोन और स्थानीय ऑफ़लाइन आवाज़। सामान्य कीपैड फ़ोन (PSTN) कॉल बाहरी टेलीफ़ोनी सेटअप के बाद योजनाबद्ध हैं।',
           nav_home: 'मुख्य पृष्ठ',
           nav_voice: 'वॉइस साथी',
           nav_meds: 'आपकी दवाइयाँ',
@@ -2927,7 +2952,7 @@
           home_eyebrow: 'दैनिक जांच',
           home_lead: 'दैनिक दवाइयों और सहज बातचीत के लिए एक शांत स्थान।',
           hero_listen_title: 'मैं आपकी बात सुनने के लिए यहाँ हूँ।',
-          hero_listen_sub: 'अपनी पसंदीदा भाषा में आराम से बोलें। आपकी पुष्टि के बिना कुछ भी दर्ज नहीं होता।',
+          hero_listen_sub: 'अपनी पसंदीदा भाषा में आराम से बोलें। जब आप पुष्टि करते हैं तभी आपकी दवा ली गई के रूप में दर्ज होती है।',
           begin_checkin: 'जांच शुरू करें',
           home_timeline_title: 'आज की दवा समय-सारणी',
           view_schedule: 'दवाइयाँ देखें',
@@ -2957,6 +2982,8 @@
           voice_prompt_confirm: 'आइए एक बार फिर पुष्टि करें।',
           voice_prompt_saved: 'आपका उत्तर सहेजा गया है।',
           voice_prompt_not_marked: 'आपकी दवा अभी तक ली गई के रूप में दर्ज नहीं हुई है।',
+          voice_prompt_all_done: 'आज की सभी निर्धारित दवाइयाँ दर्ज हो गई हैं। आवश्यकता हो तो आप सुधार कर सकते हैं।',
+          voice_prompt_interrupted: 'रोक दिया गया है। जब आप तैयार हों तब फिर से बोलें।',
           voice_prompt_expired: 'इस जांच का समय पूरा हो गया। नया शुरू करें दबाएँ।',
           btn_repeat: 'उत्तर दोहराएँ',
           btn_stop: 'आवाज़ रोकें',
@@ -3100,10 +3127,13 @@
           st_waiting: 'प्रतीक्षा में',
           st_processing: 'प्रोसेसिंग',
           st_speaking: 'बोल रहा है',
-          st_clarification: 'स्पष्टीकरण आवश्यक',
+          st_clarification: 'पुनः प्रयास आवश्यक',
           st_confirmation: 'पुष्टि आवश्यक',
+          st_continuing: 'अगली दवा जारी',
+          st_completed: 'पूर्ण हुआ',
+          st_interrupted: 'रोका गया',
           st_mic_error: 'माइक्रोफ़ोन अनुपलब्ध',
-          st_quality_warn: 'आवाज़ अस्पष्ट',
+          st_quality_warn: 'पुनः प्रयास आवश्यक',
           st_expired: 'जांच समाप्त',
           adh_confirmed: 'ली गई (पुष्ट)',
           adh_not_taken: 'नहीं ली गई',
@@ -3144,7 +3174,10 @@
         recognition: null,
         isListening: false,
         isSpeaking: false,
+        isStartingSession: false,
         isSubmittingTurn: false,
+        lastActionTriggerAt: 0,
+        lastConfirmedMedName: '',
         voicePhase: 'ready',
         speechSeq: 0,
         turnSeq: 0,
@@ -3389,7 +3422,7 @@
           if (banner) banner.textContent = t('tel_live');
         } else {
           if (badge) badge.textContent = t('tel_ready');
-          if (banner) banner.textContent = t('privacy_honest_statement');
+          if (banner) banner.textContent = t('tel_planned_banner');
         }
       }
 
@@ -3659,16 +3692,20 @@
         speaking: { i18n: 'st_speaking', tone: 'sage' },
         clarification_required: { i18n: 'st_clarification', tone: 'caution' },
         confirmation_required: { i18n: 'st_confirmation', tone: 'caution' },
+        continuing: { i18n: 'st_continuing', tone: 'sage' },
+        completed: { i18n: 'st_completed', tone: 'sage' },
+        interrupted: { i18n: 'st_interrupted', tone: 'caution' },
         mic_error: { i18n: 'st_mic_error', tone: 'emergency' },
         audio_quality_warning: { i18n: 'st_quality_warn', tone: 'caution' },
         session_expired: { i18n: 'st_expired', tone: 'emergency' }
       };
 
       function getPrimaryActionText() {
+        if (state.isStartingSession) return t('act_processing');
         if (state.isListening) return t('act_listening');
         if (state.isSubmittingTurn) return t('act_processing');
-        if (state.isSpeaking) return t('act_speaking');
-        if (!state.sessionId) return t('act_begin_checkin');
+        if (state.isSpeaking || state.voicePhase === 'speaking') return t('act_speaking');
+        if (!state.sessionId || state.sessionCompleted || state.voicePhase === 'completed') return t('act_begin_checkin');
         if (state.pendingRetry) return t('act_try_again');
         if (state.confirmationNeeded) return t('act_continue');
         return t('act_speak_now');
@@ -3697,14 +3734,23 @@
         }
 
         const primaryLbl = getPrimaryActionText();
+        const busyAction = Boolean(state.isStartingSession || state.isSubmittingTurn || state.isSpeaking);
         if (el('medallionCaption')) el('medallionCaption').textContent = primaryLbl;
         if (el('btnListenMic')) {
           el('btnListenMic').textContent = primaryLbl;
-          el('btnListenMic').disabled = state.isSubmittingTurn || state.isSpeaking;
+          el('btnListenMic').disabled = busyAction;
+          el('btnListenMic').setAttribute('aria-busy', busyAction ? 'true' : 'false');
         }
         if (el('btnMedallionTrigger')) {
           el('btnMedallionTrigger').setAttribute('aria-label', primaryLbl);
-          el('btnMedallionTrigger').disabled = state.isSubmittingTurn || state.isSpeaking;
+          el('btnMedallionTrigger').disabled = busyAction;
+          el('btnMedallionTrigger').setAttribute('aria-busy', busyAction ? 'true' : 'false');
+        }
+        if (el('btnHomeStartVoice')) {
+          el('btnHomeStartVoice').disabled = Boolean(state.isStartingSession || state.isSubmittingTurn);
+        }
+        if (el('btnHomeMedallionLaunch')) {
+          el('btnHomeMedallionLaunch').disabled = Boolean(state.isStartingSession || state.isSubmittingTurn);
         }
       }
 
@@ -3956,7 +4002,6 @@
       function renderCaregiverWorkspace(cf) {
         const cfGrid = el('followupCountsGrid');
         const cfBox = el('followupDetailsBox');
-        const cfLastBadge = el('followupLastSuccessBadge');
         const bar = el('careProgressBar');
         const total = state.medications.length || 0;
 
@@ -4000,11 +4045,6 @@
             cfGrid.appendChild(chip);
           });
 
-          if (cfLastBadge) {
-            cfLastBadge.textContent = cf.last_successful_interaction_at
-              ? t('last_checkin_fmt', { ts: formatHumanTimestamp(cf.last_successful_interaction_at) })
-              : t('no_checkin_yet');
-          }
           el('followupSummaryMeta').textContent = t('followup_subtitle');
 
           cfBox.innerHTML = '';
@@ -4307,6 +4347,7 @@
 
       async function cancelActiveVoiceTurn(notifyBackend) {
         state.turnSeq += 1;
+        state.isStartingSession = false;
         if (state.turnAbortController) {
           try { state.turnAbortController.abort(); } catch (_) { }
           state.turnAbortController = null;
@@ -4314,7 +4355,8 @@
         state.isSubmittingTurn = false;
         stopActiveSpeech();
         stopAllAudioCaptureAndZeroBuffer(true);
-        setVoicePhase('ready');
+        setVoicePhase('interrupted');
+        if (el('voiceStateText')) el('voiceStateText').textContent = t('voice_prompt_interrupted');
         el('btnStopVoice').disabled = true;
         if (notifyBackend && state.sessionId) {
           try {
@@ -4336,15 +4378,25 @@
         state.lastPromptEndedAt = Date.now();
         el('btnStopVoice').disabled = !state.isListening && !state.isSubmittingTurn;
         if (state.voicePhase === 'speaking') {
-          setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : (state.pendingRetry ? 'clarification_required' : 'ready'));
+          if (state.sessionCompleted) {
+            setVoicePhase('completed');
+          } else if (state.confirmationNeeded) {
+            setVoicePhase('confirmation_required');
+          } else if (state.pendingRetry) {
+            setVoicePhase('clarification_required');
+          } else if (state.lastConfirmedMedName && state.activeMedQuestion) {
+            setVoicePhase('continuing');
+          } else {
+            setVoicePhase('ready');
+          }
         }
         if (state.activeAudioUrl) {
           try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
           state.activeAudioUrl = null;
         }
-        if (el('autoListenToggle') && el('autoListenToggle').checked && !state.isListening) {
+        if (el('autoListenToggle') && el('autoListenToggle').checked && !state.isListening && !state.sessionCompleted) {
           setTimeout(() => {
-            if (!state.isSpeaking && !state.isListening && state.sessionId) {
+            if (!state.isSpeaking && !state.isListening && !state.sessionCompleted && state.sessionId) {
               startMicrophoneCapture();
             }
           }, 300);
@@ -4513,11 +4565,17 @@
       }
 
       async function startCheckInSession(viaTelephonyDemo) {
+        if (state.isStartingSession || state.isSubmittingTurn) return;
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast(t('consent_banner'), true);
           return;
         }
+        state.isStartingSession = true;
+        state.sessionCompleted = false;
+        state.lastConfirmedMedName = '';
+        if (el('btnCorrectLastConfirm')) el('btnCorrectLastConfirm').style.display = 'none';
+        setVoicePhase('processing');
         const lang = el('langSelect').value || 'kn';
         try {
           const res = viaTelephonyDemo
@@ -4548,7 +4606,11 @@
           el('voiceStateText').textContent = t('voice_prompt_speak');
           speakText(prompt, lang);
         } catch (err) {
+          setVoicePhase('ready');
           showToast(err.message, true);
+        } finally {
+          state.isStartingSession = false;
+          setVoicePhase(state.voicePhase);
         }
       }
 
@@ -4645,17 +4707,30 @@
             const medIdKey = sctx.active_medication_id != null ? String(sctx.active_medication_id) : null;
             const stMap = sctx.confirmed_adherence_state || {};
             const curStep = (res.session && res.session.current_step) || '';
+            const sessStatus = (res.session && res.session.status) || 'ACTIVE';
             const needsConf = Boolean(curStep === 'PENDING_CONFIRMATION' || curStep === 'CLARIFICATION' || (res.nlu && res.nlu.needs_clarification));
             state.confirmationNeeded = needsConf;
             state.pendingRetry = Boolean(aq && aq.primary_issue && aq.primary_issue !== 'OK' && !aq.acceptable_for_stt);
+            state.sessionCompleted = Boolean(sessStatus === 'COMPLETED' || sctx.all_medications_confirmed_today);
+            state.lastConfirmedMedName = sctx.last_confirmed_medication_name || '';
+            if (el('btnCorrectLastConfirm')) {
+              el('btnCorrectLastConfirm').style.display = state.lastConfirmedMedName ? 'inline-flex' : 'none';
+            }
             renderConfirmationPrompt();
 
             const nextState = curStep === 'PENDING_CONFIRMATION'
               ? 'PENDING_CONFIRMATION'
-              : (curStep === 'UNABLE_TO_COMPLETE' ? 'UNABLE_TO_COMPLETE' : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN'));
-            updateSessionContextBanner(sctx.active_medication_name || '', sctx.active_slot || '', nextState);
-
-            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+              : (curStep === 'UNABLE_TO_COMPLETE'
+                  ? 'UNABLE_TO_COMPLETE'
+                  : (sctx.all_medications_confirmed_today
+                      ? 'CONFIRMED_TAKEN'
+                      : ((medIdKey && stMap[medIdKey]) || 'NOT_YET_CHECKED_IN')));
+            if (sctx.all_medications_confirmed_today && !sctx.active_medication_name) {
+              updateSessionContextBanner('', '', 'CONFIRMED_TAKEN');
+              if (el('sessionQuestionHeadline')) el('sessionQuestionHeadline').textContent = t('all_confirmed_today');
+            } else {
+              updateSessionContextBanner(sctx.active_medication_name || '', sctx.active_slot || '', nextState);
+            }
 
             if (state.pendingRetry || (aq && aq.primary_issue === 'EXCESSIVE_BACKGROUND_NOISE')) {
               setVoicePhase('audio_quality_warning');
@@ -4666,10 +4741,18 @@
             } else if (needsConf || curStep === 'MANUAL_FALLBACK_OFFERED' || curStep === 'UNABLE_TO_COMPLETE') {
               setVoicePhase('clarification_required');
               el('voiceStateText').textContent = t('voice_prompt_not_marked');
+            } else if (state.sessionCompleted) {
+              setVoicePhase('completed');
+              el('voiceStateText').textContent = t('voice_prompt_all_done');
+            } else if (curStep === 'MEDICATION_CHECK' && sctx.last_confirmed_medication_id && sctx.active_medication_name) {
+              setVoicePhase('continuing');
+              el('voiceStateText').textContent = t('voice_prompt_speak');
             } else {
               el('voiceStateText').textContent = t('voice_prompt_saved');
               if (!state.isSpeaking) setVoicePhase('ready');
             }
+
+            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
           }
 
           if (res.acoustic_summary) {
@@ -4747,10 +4830,18 @@
         }
       }
 
-      /* Context-aware primary interaction handler */
+      /* Shared single-flight debounced interaction handler for Medallion, Primary CTA & Home Launch */
+      function acquireVoiceActionSlot() {
+        const now = Date.now();
+        if (state.isStartingSession || state.isSubmittingTurn || state.isSpeaking) return false;
+        if ((now - state.lastActionTriggerAt) < 420) return false;
+        state.lastActionTriggerAt = now;
+        return true;
+      }
+
       async function handlePrimaryVoiceAction() {
-        if (state.isSubmittingTurn || state.isSpeaking) return;
-        if (!state.sessionId) {
+        if (!acquireVoiceActionSlot()) return;
+        if (!state.sessionId || state.sessionCompleted) {
           await startCheckInSession(false);
           return;
         }
@@ -4990,6 +5081,7 @@
         });
 
         const launchFromHome = async () => {
+          if (!acquireVoiceActionSlot()) return;
           switchTab('tab-vitality');
           await startCheckInSession(false);
         };
@@ -4999,6 +5091,13 @@
 
         if (el('btnMedallionTrigger')) el('btnMedallionTrigger').addEventListener('click', handlePrimaryVoiceAction);
         if (el('btnListenMic')) el('btnListenMic').addEventListener('click', handlePrimaryVoiceAction);
+        if (el('btnCorrectLastConfirm')) {
+          el('btnCorrectLastConfirm').addEventListener('click', () => {
+            if (!state.sessionId || state.isSubmittingTurn) return;
+            stopActiveSpeech();
+            submitVoiceTurn({ transcript: 'Sorry, I made a mistake, I actually have not taken it' });
+          });
+        }
 
         if (el('btnConfirmTakenYes')) {
           el('btnConfirmTakenYes').addEventListener('click', () => {
@@ -5024,6 +5123,9 @@
           stopAllAudioCaptureAndZeroBuffer();
           state.activePatientId = newId;
           state.sessionId = null;
+          state.sessionCompleted = false;
+          state.lastConfirmedMedName = '';
+          if (el('btnCorrectLastConfirm')) el('btnCorrectLastConfirm').style.display = 'none';
           state.confirmationNeeded = false;
           state.pendingRetry = false;
           state.conversation = [];

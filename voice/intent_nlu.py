@@ -175,9 +175,9 @@ AFFIRMATIVE_PATTERNS = [
     r"\byes\b", r"\byeah\b", r"\byep\b", r"\btaken\b", r"\btook\b", r"\bhad\s+it\b",
     r"\bdone\b", r"\bconfirmed\b", r"\bpress\s*1\b", r"\bdtmf\s*1\b",
     r"\bhaan\b", r"\bha\b", r"\bji\b", r"\ble\s*li\b", r"\bkha\s*li\b", r"\bli\s*hai\b", r"\bli\s*thi\b",
-    r"हाँ", r"हां", r"ले\s*ली", r"लेली", r"खा\s*ली", r"हो\s*गया",
+    r"हाँ", r"हां", r"(?:^|\s)हा(?:\s|[.,!?]|$)", r"ले\s*ली", r"लेली", r"लिली\s*है", r"(?:दवाई|दर्वाई|दर्वायी)\s*(?:ली|लिली)", r"खा\s*ली", r"हो\s*गया",
     r"\bhaudu\b", r"\bhoudu\b", r"\btagonde\b", r"\btegedukonde\b", r"\btegondidini\b", r"\baytu\b",
-    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"आउदू", r"अवूदू", r"तगोंडे", r"तगोंदे", r"तगे", r"आय्तु", r"आइत्तु",
+    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"आउदू", r"अवूदू", r"(?:^|\s)(?:अदू|अवुद|अवुदु|आउ)(?:\s|[.,!?]|$)", r"तो\s*(?:गुं?दे|गोंदे|गोंडे)", r"त्त\s*कों?दे", r"तोग[ोंूु]ं?दे", r"तगोंडे", r"तगोंदे", r"तगे", r"आय्तु", r"आइत्तु",
     r"\baam\b", r"\baama\b", r"\beduthuten\b", r"\bsaapten\b", r"\bsaapittachu\b", r"\bpotten\b",
     r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"சாப்பிட்டாச்சு", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
     r"\bavunu\b", r"\bveskunna\b", r"\bvesukunnanu\b", r"\bteesukunna\b", r"\bayindi\b",
@@ -231,13 +231,10 @@ def detect_script_language(text: str, fallback: str = "en") -> str:
 
 
 def _has_cross_script_phonetic_devanagari(text: str, expected_lang: str) -> bool:
-    """True when kn/ta/te audio was transcribed phonetically into Devanagari script without native script."""
+    """True when kn/ta/te audio contains Devanagari phonetic transcription (full or mixed)."""
     if expected_lang not in ("kn", "ta", "te") or not text:
         return False
-    lo_exp, hi_exp = SCRIPT_RANGES[expected_lang]
-    has_native = any(lo_exp <= ord(c) <= hi_exp for c in text)
-    has_deva = any(0x0900 <= ord(c) <= 0x097F for c in text)
-    return (not has_native) and has_deva
+    return any(0x0900 <= ord(c) <= 0x097F for c in text)
 
 
 def _match_any(patterns: List[str], text: str) -> List[str]:
@@ -616,6 +613,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "cancelled": "Paused cleanly, {salutation}. Speak or tap anytime when you are ready.",
         "audio_quality_retry": "{quality_msg} Please confirm if you took your {med}, or press 1 for taken or 2 for not yet.",
         "medical_guardrail": "I can only remind and record your scheduled doses, {salutation}. Please speak with your doctor, pharmacist, or {caregiver} before changing or making up a dose.",
+        "all_done_today": "All scheduled medicines for today are now confirmed, {salutation}. If anything needs adjustment, say I made a mistake or use Correct this entry.",
     },
     "kn": {
         "med_check": "ನಮಸ್ಕಾರ {salutation}, ಇಂದು ಬೆಳಗಿನ ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
@@ -638,6 +636,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "cancelled": "ಸರಿ {salutation}, ಈಗ ನಿಲ್ಲಿಸಿದ್ದೇನೆ. ನೀವು ಸಿದ್ಧವಾದಾಗ ಮತ್ತೆ ಮಾತನಾಡಿ.",
         "audio_quality_retry": "{quality_msg} ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ ಎಂದು ಖಚಿತಪಡಿಸಿ, ಅಥವಾ 1 ಅಥವಾ 2 ಒತ್ತಿ.",
         "medical_guardrail": "ನಾನು ಕೇವಲ ನಿಮ್ಮ ನಿಗದಿತ {med} ನೆನಪಿಸಲು ಮತ್ತು ದಾಖಲಿಸಲು ಮಾತ್ರ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ {salutation}. ಡೋಸ್ ಬದಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ವೈದ್ಯರು ಅಥವಾ {caregiver} ಅವರನ್ನು ಕೇಳಿ.",
+        "all_done_today": "ಇಂದಿನ ಎಲ್ಲಾ ನಿಗದಿತ ಔಷಧಿಗಳು ಈಗ ದೃಢಪಟ್ಟಿವೆ {salutation}. ಏನಾದರೂ ಬದಲಾಯಿಸಬೇಕಿದ್ದರೆ ನಾನು ತಪ್ಪು ಮಾಡಿದ್ದೇನೆ ಎಂದು ಹೇಳಬಹುದು.",
     },
     "ta": {
         "med_check": "வணக்கம் {salutation}, இன்று உங்கள் {med} சாப்பிட்டீர்களா?",
@@ -660,6 +659,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "cancelled": "சரி {salutation}, இப்போது நிறுத்திவிட்டேன். நீங்கள் தயாரானதும் மீண்டும் பேசலாம்.",
         "audio_quality_retry": "{quality_msg} உங்கள் {med} எடுத்துக்கொண்டீர்களா என உறுதிப்படுத்தவும் அல்லது 1 அல்லது 2 அழுத்தவும்.",
         "medical_guardrail": "பரிந்துரைக்கப்பட்ட {med} நினைவூட்ட மட்டுமே என்னால் உதவ முடியும் {salutation}. அளவை மாற்றும் முன் மருத்துவர் அல்லது {caregiver} அவர்களிடம் கேளுங்கள்.",
+        "all_done_today": "இன்றைய அனைத்து மருந்துகளும் இப்போது உறுதிப்படுத்தப்பட்டுள்ளன {salutation}. ஏதேனும் மாற்றம் தேவைப்பட்டால் தவறாகப் பதிவானது என்று சொல்லலாம்.",
     },
     "te": {
         "med_check": "నమస్కారం {salutation}, ఈరోజు మీ {med} వేసుకున్నారా?",
@@ -682,6 +682,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "cancelled": "సరే {salutation}, ఇప్పుడు ఆపివేశాను. మీరు సిద్ధంగా ఉన్నప్పుడు మళ్ళీ మాట్లాడండి.",
         "audio_quality_retry": "{quality_msg} మీ {med} వేసుకున్నారా అని నిర్ధారించండి లేదా 1 లేదా 2 నొక్కండి.",
         "medical_guardrail": "సూచించిన {med} గుర్తుచేయడానికి మాత్రమే నేను సహాయపడగలను {salutation}. మోతాదు మార్చే ముందు దయచేసి వైద్యుడిని లేదా {caregiver} గారిని అడగండి.",
+        "all_done_today": "ఈరోజు మీ అన్ని మందులు ఇప్పుడు నిర్ధారించబడ్డాయి {salutation}. ఏదైనా మార్చాలంటే తప్పుగా నమోదైంది అని చెప్పవచ్చు.",
     },
     "hi": {
         "med_check": "नमस्ते {salutation}, क्या आपने आज अपनी {med} ली है?",
@@ -704,6 +705,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "cancelled": "ठीक है {salutation}, अभी रोक दिया है। जब आप तैयार हों तब फिर से बोलें।",
         "audio_quality_retry": "{quality_msg} कृपया पक्का बताएं कि आपने {med} ली है, या 1 या 2 दबाएं।",
         "medical_guardrail": "मैं केवल आपकी तय {med} की याद दिला सकता हूँ {salutation}। खुराक बदलने या छूटी गोली लेने से पहले कृपया डॉक्टर या {caregiver} से सलाह लें।",
+        "all_done_today": "आज की आपकी सभी तय दवाइयाँ अब दर्ज हो गई हैं {salutation}। यदि कुछ बदलना हो तो आप बता सकते हैं कि गलती से दर्ज हो गया।",
     },
 }
 
@@ -1372,7 +1374,26 @@ class VoiceConversationEngine:
             next_status = "ENDED"
 
         elif intent == "CORRECT_PREVIOUS":
-            targets = nlu["matched_medications"] or ([active_med] if active_med else [])
+            targets = list(nlu["matched_medications"])
+            if not targets:
+                if active_med and active_med.get("taken_today"):
+                    targets = [active_med]
+                elif ctx.get("last_confirmed_medication_id") is not None:
+                    last_id = ctx.get("last_confirmed_medication_id")
+                    found = next((m for m in meds if m["id"] == last_id), None)
+                    if found:
+                        targets = [found]
+                if not targets:
+                    taken_meds = [m for m in meds if m.get("taken_today")]
+                    if taken_meds:
+                        targets = [taken_meds[-1]]
+                    elif active_med:
+                        targets = [active_med]
+
+            target_label = (
+                f"{targets[0]['name']} {targets[0]['dosage']}".strip()
+                if targets else med_label
+            )
             if nlu.get("correction_direction") == "TO_NOT_TAKEN":
                 for m in targets:
                     m_name = f"{m['name']} {m['dosage']}".strip()
@@ -1394,14 +1415,25 @@ class VoiceConversationEngine:
                     logged_records.append(rec)
                     state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
                 ctx["pending_confirmation"] = None
-                assistant_reply = self._render(reply_lang, "corrected", patient=patient, med=med_label, caregiver=caregiver_name)
-                next_step = "REMINDER_SCHEDULED"
+                ctx["last_confirmed_medication_id"] = None
+                ctx["last_confirmed_medication_name"] = None
+                ctx["all_medications_confirmed_today"] = False
+                if targets:
+                    primary = targets[0]
+                    ctx["active_medication_id"] = primary["id"]
+                    ctx["active_medication_name"] = target_label
+                    ctx["active_slot"] = primary["slot"]
+                    ctx["active_scheduled_time"] = primary.get("scheduled_time", "08:00 AM")
+                    ctx["routine_anchor"] = primary.get("routine_anchor", "")
+                assistant_reply = self._render(reply_lang, "corrected", patient=patient, med=target_label, caregiver=caregiver_name)
+                next_step = "MEDICATION_CHECK" if targets else "REMINDER_SCHEDULED"
+                next_status = "ACTIVE"
             else:
-                assistant_reply = self._render(reply_lang, "clarify_hesitation", patient=patient, med=med_label, anchor=anchor)
+                assistant_reply = self._render(reply_lang, "clarify_hesitation", patient=patient, med=target_label, anchor=anchor)
                 ctx["pending_confirmation"] = {
-                    "medication_id": active_med["id"] if active_med else None,
-                    "medication_name": med_label,
-                    "slot": slot_label,
+                    "medication_id": targets[0]["id"] if targets else (active_med["id"] if active_med else None),
+                    "medication_name": target_label,
+                    "slot": targets[0]["slot"] if targets else slot_label,
                 }
                 next_step = "PENDING_CONFIRMATION"
 
@@ -1550,8 +1582,10 @@ class VoiceConversationEngine:
 
         elif intent == "CONFIRM_TAKEN":
             targets = nlu["matched_medications"] or ([active_med] if active_med else [])
+            last_target_label = med_label
             for m in targets:
                 m_name = f"{m['name']} {m['dosage']}".strip()
+                last_target_label = m_name
                 status_val = "TAKEN_NEEDS_FOLLOWUP" if (hesitant_acoustic and not confirm_step_ready) else "TAKEN_CONFIRMED"
                 logged_records.append(
                     self.db.record_adherence(
@@ -1570,10 +1604,14 @@ class VoiceConversationEngine:
                     )
                 )
                 state_map[str(m["id"])] = "CONFIRMED_TAKEN" if status_val == "TAKEN_CONFIRMED" else "PENDING_CONFIRMATION"
+                if status_val == "TAKEN_CONFIRMED":
+                    ctx["last_confirmed_medication_id"] = m["id"]
+                    ctx["last_confirmed_medication_name"] = m_name
+                    ctx["last_confirmed_slot"] = m["slot"]
             ctx["pending_confirmation"] = None
             refreshed_meds = self.db.list_medications(patient["id"])
             remaining = [m for m in refreshed_meds if not m.get("taken_today")]
-            if remaining and not dtmf_digit and len(targets) == 1:
+            if remaining and len(targets) == 1:
                 nxt = remaining[0]
                 nxt_label = f"{nxt['name']} {nxt['dosage']}".strip()
                 ctx["active_medication_id"] = nxt["id"]
@@ -1582,12 +1620,24 @@ class VoiceConversationEngine:
                 ctx["active_scheduled_time"] = nxt.get("scheduled_time", "08:00 AM")
                 ctx["routine_anchor"] = nxt.get("routine_anchor", "")
                 ctx["pending_question"] = "MEDICATION_CHECK"
-                confirm_part = self._render(reply_lang, "confirmed", patient=patient, med=med_label, variant_idx=turn_idx)
+                ctx["all_medications_confirmed_today"] = False
+                confirm_part = self._render(reply_lang, "confirmed", patient=patient, med=last_target_label, variant_idx=turn_idx)
                 next_q = self._render(reply_lang, "med_check", patient=patient, med=nxt_label, slot=nxt["slot"], variant_idx=turn_idx + 1)
                 assistant_reply = f"{confirm_part} {next_q}"
                 next_step = "MEDICATION_CHECK"
+            elif not remaining and refreshed_meds:
+                ctx["active_medication_id"] = None
+                ctx["active_medication_name"] = ""
+                ctx["active_slot"] = ""
+                ctx["all_medications_confirmed_today"] = True
+                confirm_part = self._render(reply_lang, "confirmed", patient=patient, med=last_target_label, variant_idx=turn_idx)
+                done_part = self._render(reply_lang, "all_done_today", patient=patient, med=last_target_label)
+                assistant_reply = f"{confirm_part} {done_part}"
+                next_step = "COMPLETED"
+                next_status = "COMPLETED"
             else:
-                assistant_reply = self._render(reply_lang, "confirmed", patient=patient, med=med_label, variant_idx=turn_idx)
+                ctx["all_medications_confirmed_today"] = False
+                assistant_reply = self._render(reply_lang, "confirmed", patient=patient, med=last_target_label, variant_idx=turn_idx)
                 next_step = "COMPLETED"
                 next_status = "COMPLETED"
 

@@ -250,8 +250,8 @@ class CareContactRequest(BaseModel):
 
 class DSPAnalyzeRequest(BaseModel):
     patient_id: Optional[str] = Field(default=None, max_length=64)
-    audio_samples: Optional[List[float]] = None
-    audio_base64: Optional[str] = None
+    audio_samples: Optional[List[float]] = Field(default=None, max_length=1_440_000)
+    audio_base64: Optional[str] = Field(default=None, max_length=14_500_000)
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
     uncertain_utterance: bool = False
@@ -318,8 +318,8 @@ class VoiceSessionStartRequest(BaseModel):
 class VoiceTurnRequest(BaseModel):
     transcript: Optional[str] = Field(default=None, max_length=1000)
     dtmf_digit: Optional[str] = Field(default=None, max_length=4)
-    audio_samples: Optional[List[float]] = None
-    audio_base64: Optional[str] = None
+    audio_samples: Optional[List[float]] = Field(default=None, max_length=1_440_000)
+    audio_base64: Optional[str] = Field(default=None, max_length=14_500_000)
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     response_latency_ms: Optional[float] = Field(default=None, ge=0.0, le=60000.0)
     language: Optional[str] = Field(default=None, max_length=10)
@@ -345,7 +345,7 @@ class TTSSynthesizeRequest(BaseModel):
 class SpeechToTextRequest(BaseModel):
     patient_id: str = Field(default="amma_savithri", max_length=64)
     transcript: Optional[str] = Field(default=None, max_length=1000)
-    audio_base64: Optional[str] = None
+    audio_base64: Optional[str] = Field(default=None, max_length=14_500_000)
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     dtmf_digit: Optional[str] = Field(default=None, max_length=4)
     language: str = Field(default="kn", max_length=10)
@@ -452,7 +452,8 @@ def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
             )
 
     router = get_voice_router()
-    personalized = req.is_personalized if req.is_personalized is not None else bool(resolved_patient_id or req.session_id)
+    has_patient_context = bool(resolved_patient_id or req.session_id)
+    personalized = True if has_patient_context else (req.is_personalized if req.is_personalized is not None else True)
 
     if not router.is_sarvam_explicitly_enabled():
         try:
@@ -1001,6 +1002,7 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                 audio_samples=req.audio_samples,
                 audio_base64=req.audio_base64,
                 sample_rate=req.sample_rate,
+                target_sr=16000,
             )
             if req.audio_base64:
                 b64_clean = req.audio_base64.strip()
@@ -1097,7 +1099,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
     if not transcript and req.audio_base64:
         audio: Optional[np.ndarray] = None
         try:
-            audio, fs = decode_audio_payload(audio_base64=req.audio_base64, sample_rate=req.sample_rate)
+            audio, fs = decode_audio_payload(audio_base64=req.audio_base64, sample_rate=req.sample_rate, target_sr=16000)
             audio_quality = assess_audio_quality(audio, fs=fs, language=req.language)
             stt_res = get_voice_router().stt_provider.transcribe(
                 b"",
