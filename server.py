@@ -1440,12 +1440,15 @@ if os.path.exists(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+_NO_STORE_HEADERS = {"Cache-Control": "no-store, no-cache, must-revalidate"}
+
+
 @app.get("/")
 @app.get("/index.html")
 def serve_index():
     if os.path.exists(ROOT_INDEX):
-        return FileResponse(ROOT_INDEX)
-    return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+        return FileResponse(ROOT_INDEX, headers=_NO_STORE_HEADERS)
+    return FileResponse(os.path.join(STATIC_DIR, "index.html"), headers=_NO_STORE_HEADERS)
 
 
 @app.get("/favicon.png")
@@ -1471,7 +1474,10 @@ def serve_manifest():
 
 @app.get("/service-worker.js")
 def serve_sw():
-    return FileResponse(os.path.join(STATIC_DIR, "service-worker.js"), media_type="application/javascript")
+    root_sw = os.path.join(BASE_DIR, "service-worker.js")
+    if os.path.exists(root_sw):
+        return FileResponse(root_sw, media_type="application/javascript", headers=_NO_STORE_HEADERS)
+    return FileResponse(os.path.join(STATIC_DIR, "service-worker.js"), media_type="application/javascript", headers=_NO_STORE_HEADERS)
 
 
 @app.get("/SvaraPrana_Hackathon_Proposal.pdf")

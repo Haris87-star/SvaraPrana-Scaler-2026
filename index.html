@@ -1987,6 +1987,23 @@
                 </div>
                 <div id="voiceDiagnosticsGrid" class="metric-grid"></div>
               </div>
+              <div id="micDiagnosticSection" style="margin-top:12px;">
+                <div class="section-heading" style="margin-bottom:8px;">
+                  <h4 style="font-size:0.95rem;margin:0;">Microphone hardware &amp; capture diagnostics</h4>
+                  <span id="testMicStatusBadge" class="badge">Mic ready</span>
+                </div>
+                <div class="btn-row" style="margin-bottom:8px; align-items:center; flex-wrap:wrap;">
+                  <button id="btnTestMicrophone" class="btn btn-secondary btn-sm" type="button">Test Microphone</button>
+                  <button id="btnRefreshMicDevices" class="btn btn-secondary btn-sm" type="button">Refresh devices</button>
+                  <select id="micDeviceSelect" style="width:auto; min-width:210px; max-width:340px;" aria-label="Selected physical input device">
+                    <option value="">System default microphone</option>
+                  </select>
+                </div>
+                <div id="testMicStatusText" class="item-sub" style="margin-bottom:8px;">
+                  Records up to 4 seconds locally and plays back in your browser without uploading or updating any medication record.
+                </div>
+                <div id="micDiagnosticsGrid" class="metric-grid"></div>
+              </div>
               <div id="hesitationGuidanceBox" class="notice" data-i18n="hesitation_note">
                 Short pauses are normal. Signal clarity notes help adapt speech timing cleanly.
               </div>
@@ -3606,6 +3623,10 @@
         ttsStatus: null,
         recognition: null,
         isListening: false,
+        isOpeningMic: false,
+        micOpenSeq: 0,
+        isMicSelfTesting: false,
+        autoListenTimer: null,
         isSpeaking: false,
         isStartingSession: false,
         isSubmittingTurn: false,
@@ -3616,7 +3637,15 @@
         turnSeq: 0,
         turnAbortController: null,
         speechDetectedInTurn: false,
+        speechFrameStreak: 0,
+        genuineSpeechMs: 0,
+        noiseFloorRms: 0.004,
+        ambientSamplesSum: 0,
+        ambientSamplesCount: 0,
+        lastVuTickAt: 0,
         lastSpeechRmsAt: 0,
+        lastDiagUiRenderAt: 0,
+        selectedMicDeviceId: '',
         activeAudio: null,
         activeAudioUrl: null,
         ttsAbortController: null,
@@ -3640,6 +3669,43 @@
         recFinishedAt: 0,
         voicedFramesCount: 0,
         isoDiagListening: false,
+        diagStream: null,
+        diagAudioContext: null,
+        diagMediaRecorder: null,
+        diagMediaChunks: [],
+        diagRecordedPcm: [],
+        diagScriptNode: null,
+        diagGainNode: null,
+        diagSampleRate: 16000,
+        diagRecordStartedAt: 0,
+        diagMaxTimer: null,
+        testMicStream: null,
+        testMicAudioContext: null,
+        testMicRecorder: null,
+        testMicChunks: [],
+        testMicPcmChunks: [],
+        testMicAnalyser: null,
+        testMicScriptNode: null,
+        testMicGainNode: null,
+        testMicRafId: null,
+        testMicTimer: null,
+        testMicAudio: null,
+        testMicAudioUrl: null,
+        testMicStartedAt: 0,
+        testMicSampleRate: 16000,
+        micDiag: {
+          permission: 'checking…',
+          selectedDevice: 'System default microphone',
+          trackStatus: 'Inactive',
+          recorderState: 'inactive',
+          audioContextState: 'not created',
+          liveAmplitude: '0% (RMS 0.0000)',
+          recordedDurationMs: 0,
+          recordedBytes: 0,
+          selectedMime: '—',
+          lastError: 'None',
+          backendUploadStatus: 'Idle'
+        },
         diag: {
           spokenLang: 'kn',
           sttSentLang: 'kn',
@@ -3750,6 +3816,323 @@
           badge.className = hasErr ? 'badge badge--emergency' : 'badge badge--sage';
           badge.textContent = hasErr ? 'Check needed' : (d.playbackStatus || 'Active');
         }
+      }
+
+      function renderMicDiagnostics() {
+        const grid = el('micDiagnosticsGrid');
+        if (!grid) return;
+        const m = state.micDiag;
+        const tiles = [
+          ['Microphone permission', m.permission || 'unknown'],
+          ['Selected input device', m.selectedDevice || 'System default microphone'],
+          ['Audio track active', m.trackStatus || 'Inactive'],
+          ['MediaRecorder state', m.recorderState || 'inactive'],
+          ['AudioContext state', m.audioContextState || 'not created'],
+          ['Live amplitude', m.liveAmplitude || '0% (RMS 0.0000)'],
+          ['Recorded duration', (m.recordedDurationMs || 0) + ' ms'],
+          ['Recorded bytes', (m.recordedBytes || 0) + ' B'],
+          ['Selected MIME type', m.selectedMime || '—'],
+          ['Last microphone error', m.lastError || 'None'],
+          ['Backend upload status', m.backendUploadStatus || 'Idle']
+        ];
+        grid.innerHTML = '';
+        tiles.forEach(([label, val]) => {
+          const tile = document.createElement('div');
+          tile.className = 'metric-tile';
+          const lbl = document.createElement('div');
+          lbl.className = 'metric-label';
+          lbl.textContent = label;
+          const v = document.createElement('div');
+          v.className = 'metric-value';
+          v.style.wordBreak = 'break-word';
+          v.textContent = String(val);
+          tile.appendChild(lbl);
+          tile.appendChild(v);
+          grid.appendChild(tile);
+        });
+      }
+
+      function scheduleMicDiagRender(forceNow) {
+        const now = Date.now();
+        if (forceNow || (now - (state.lastDiagUiRenderAt || 0)) >= 180) {
+          state.lastDiagUiRenderAt = now;
+          renderMicDiagnostics();
+        }
+      }
+
+      function zeroFloatChunkArray(chunks) {
+        if (!Array.isArray(chunks)) return;
+        for (let i = 0; i < chunks.length; i += 1) {
+          try { if (chunks[i] && typeof chunks[i].fill === 'function') chunks[i].fill(0); } catch (_) { }
+        }
+        chunks.length = 0;
+      }
+
+      function computePcmChunkStats(chunks) {
+        if (!Array.isArray(chunks) || !chunks.length) return { samples: 0, rms: 0, peak: 0 };
+        let sumSq = 0;
+        let peak = 0;
+        let samples = 0;
+        for (let i = 0; i < chunks.length; i += 1) {
+          const c = chunks[i];
+          if (!c) continue;
+          samples += c.length;
+          for (let j = 0; j < c.length; j += 1) {
+            const v = c[j];
+            sumSq += v * v;
+            const av = v < 0 ? -v : v;
+            if (av > peak) peak = av;
+          }
+        }
+        return { samples: samples, rms: samples > 0 ? Math.sqrt(sumSq / samples) : 0, peak: peak };
+      }
+
+      function encodePcmChunksToWavBlob(chunks, sourceSampleRate) {
+        const srcSr = Math.max(8000, Math.min(96000, Math.round(sourceSampleRate || 16000)));
+        const stats = computePcmChunkStats(chunks);
+        if (!stats.samples) return null;
+        const maxSrcSamples = Math.min(stats.samples, srcSr * 20);
+        const mono = new Float32Array(maxSrcSamples);
+        let offset = 0;
+        for (let i = 0; i < chunks.length && offset < maxSrcSamples; i += 1) {
+          const c = chunks[i];
+          if (!c) continue;
+          const copyLen = Math.min(c.length, maxSrcSamples - offset);
+          mono.set(c.subarray(0, copyLen), offset);
+          offset += copyLen;
+        }
+        const targetSr = srcSr > 24000 ? 16000 : srcSr;
+        let outPcm = mono;
+        if (targetSr !== srcSr) {
+          const ratio = srcSr / targetSr;
+          const outLen = Math.max(1, Math.floor(mono.length / ratio));
+          outPcm = new Float32Array(outLen);
+          for (let i = 0; i < outLen; i += 1) {
+            const pos = i * ratio;
+            const i0 = Math.floor(pos);
+            const i1 = Math.min(mono.length - 1, i0 + 1);
+            const frac = pos - i0;
+            outPcm[i] = mono[i0] * (1 - frac) + mono[i1] * frac;
+          }
+          mono.fill(0);
+        }
+        const dataBytes = outPcm.length * 2;
+        const buf = new ArrayBuffer(44 + dataBytes);
+        const view = new DataView(buf);
+        const writeStr = (pos, str) => {
+          for (let i = 0; i < str.length; i += 1) view.setUint8(pos + i, str.charCodeAt(i));
+        };
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + dataBytes, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, targetSr, true);
+        view.setUint32(28, targetSr * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, dataBytes, true);
+        for (let i = 0; i < outPcm.length; i += 1) {
+          const s = Math.max(-1, Math.min(1, outPcm[i]));
+          view.setInt16(44 + i * 2, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+        }
+        outPcm.fill(0);
+        return {
+          blob: new Blob([buf], { type: 'audio/wav' }),
+          sampleRate: targetSr,
+          rms: stats.rms,
+          peak: stats.peak
+        };
+      }
+
+      function classifyMicError(err, audioInputCount) {
+        const name = (err && err.name) ? String(err.name) : 'Error';
+        const msg = (err && err.message) ? String(err.message) : String(err || 'Unknown microphone error');
+        const lower = (name + ' ' + msg).toLowerCase();
+        if (!window.isSecureContext) {
+          return {
+            code: 'INSECURE_CONTEXT',
+            summary: 'Insecure origin blocks microphone',
+            detail: 'Open via http://localhost:8010 or HTTPS so browser enables getUserMedia().',
+            diagText: 'SecurityError: Open http://localhost:8010 or HTTPS'
+          };
+        }
+        if (lower.includes('notallowed') || lower.includes('permission') || lower.includes('denied')) {
+          return {
+            code: 'PERMISSION_DENIED',
+            summary: 'Microphone permission denied',
+            detail: 'Allow microphone permission in the browser site settings (lock/mic icon in address bar) and retry.',
+            diagText: name + ': Permission denied by browser/OS'
+          };
+        }
+        if (lower.includes('notfound') || lower.includes('devicesnotfound') || audioInputCount === 0) {
+          return {
+            code: 'NO_MICROPHONE',
+            summary: 'No microphone detected',
+            detail: 'No active microphone input device was found. Connect or unmute a microphone in OS sound settings.',
+            diagText: name + ': No audio input device detected'
+          };
+        }
+        if (lower.includes('notreadable') || lower.includes('trackstart') || lower.includes('in use') || lower.includes('busy')) {
+          return {
+            code: 'MIC_OCCUPIED',
+            summary: 'Microphone busy in another app',
+            detail: 'Another app (such as Wispr Flow, Zoom, Teams, or DroidCam) is occupying the microphone. Close it and retry.',
+            diagText: name + ': Microphone occupied by another app'
+          };
+        }
+        if (lower.includes('overconstrained') || lower.includes('constraint')) {
+          return {
+            code: 'CONSTRAINTS',
+            summary: 'Unsupported mic audio constraint',
+            detail: 'Selected microphone could not match constraints; try System default microphone.',
+            diagText: name + ': ' + msg
+          };
+        }
+        if (lower.includes('suspended')) {
+          return {
+            code: 'AUDIOCONTEXT_SUSPENDED',
+            summary: 'AudioContext suspended',
+            detail: 'Browser suspended Web Audio. Tap the microphone button directly to resume capture.',
+            diagText: 'AudioContext suspended: ' + msg
+          };
+        }
+        return {
+          code: 'MIC_FAILURE',
+          summary: 'Microphone unavailable',
+          detail: name + ': ' + msg,
+          diagText: name + ': ' + msg
+        };
+      }
+
+      async function refreshMicInventoryAndPermission() {
+        let audioInputs = [];
+        try {
+          if (navigator.permissions && navigator.permissions.query) {
+            const p = await navigator.permissions.query({ name: 'microphone' });
+            state.micDiag.permission = p.state || 'unknown';
+            p.onchange = () => {
+              state.micDiag.permission = p.state || 'unknown';
+              refreshMicInventoryAndPermission();
+            };
+          } else {
+            state.micDiag.permission = (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ? 'unsupported-query' : 'unavailable';
+          }
+        } catch (_) {
+          state.micDiag.permission = 'prompt/unknown';
+        }
+        try {
+          if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+            const devs = await navigator.mediaDevices.enumerateDevices();
+            audioInputs = devs.filter((d) => d.kind === 'audioinput');
+            const sel = el('micDeviceSelect');
+            if (sel) {
+              const prev = state.selectedMicDeviceId || sel.value || '';
+              sel.innerHTML = '';
+              const defOpt = document.createElement('option');
+              defOpt.value = '';
+              defOpt.textContent = audioInputs.length
+                ? ('System default microphone (' + audioInputs.length + ' found)')
+                : 'No microphone detected';
+              sel.appendChild(defOpt);
+              audioInputs.forEach((d, idx) => {
+                const opt = document.createElement('option');
+                opt.value = d.deviceId || '';
+                opt.textContent = d.label || ('Microphone ' + (idx + 1) + (d.deviceId ? '' : ' (permission needed for name)'));
+                if (prev && d.deviceId === prev) opt.selected = true;
+                sel.appendChild(opt);
+              });
+              if (!audioInputs.some((d) => d.deviceId === prev)) {
+                state.selectedMicDeviceId = '';
+              }
+            }
+            if (!audioInputs.length && state.micDiag.permission !== 'denied') {
+              state.micDiag.selectedDevice = 'None detected (0 inputs)';
+            }
+          }
+        } catch (_) { }
+        renderMicDiagnostics();
+        return audioInputs;
+      }
+
+      async function requestResilientUserMedia(preferredDeviceId) {
+        if (!window.isSecureContext) {
+          const e = new Error('Open http://localhost:8010 or HTTPS to enable microphone capture.');
+          e.name = 'SecurityError';
+          throw e;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          const e = new Error('Browser navigator.mediaDevices.getUserMedia is not available.');
+          e.name = 'NotSupportedError';
+          throw e;
+        }
+        const primaryConstraints = preferredDeviceId
+          ? { audio: { deviceId: { exact: preferredDeviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+          : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+        try {
+          return await navigator.mediaDevices.getUserMedia(primaryConstraints);
+        } catch (firstErr) {
+          const nm = (firstErr && firstErr.name) || '';
+          if (nm === 'OverconstrainedError' || nm === 'ConstraintNotSatisfiedError' || (preferredDeviceId && nm === 'NotFoundError')) {
+            return await navigator.mediaDevices.getUserMedia({ audio: true });
+          }
+          throw firstErr;
+        }
+      }
+
+      function createBestMediaRecorder(stream, onChunk, onError) {
+        if (typeof MediaRecorder === 'undefined') {
+          return { recorder: null, mimeType: 'audio/wav', mode: 'pcm-fallback' };
+        }
+        const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4', ''];
+        for (let i = 0; i < preferredTypes.length; i += 1) {
+          const mt = preferredTypes[i];
+          try {
+            if (mt && MediaRecorder.isTypeSupported && !MediaRecorder.isTypeSupported(mt)) continue;
+            const mr = mt ? new MediaRecorder(stream, { mimeType: mt }) : new MediaRecorder(stream);
+            mr.ondataavailable = onChunk;
+            mr.onerror = onError;
+            try {
+              mr.start(100);
+            } catch (_) {
+              mr.start();
+            }
+            return {
+              recorder: mr,
+              mimeType: mr.mimeType || mt || 'audio/webm',
+              mode: mr.state || 'recording'
+            };
+          } catch (_) { }
+        }
+        return { recorder: null, mimeType: 'audio/wav', mode: 'pcm-fallback' };
+      }
+
+      async function stopRecorderSafely(recorder, extraChunkSink) {
+        if (!recorder || recorder.state === 'inactive') return;
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(guard);
+            try { recorder.onstop = null; recorder.onerror = null; } catch (_) { }
+            resolve();
+          };
+          const guard = setTimeout(finish, 1200);
+          recorder.onstop = finish;
+          recorder.onerror = finish;
+          if (typeof extraChunkSink === 'function') {
+            recorder.ondataavailable = extraChunkSink;
+          }
+          try {
+            recorder.stop();
+          } catch (_) {
+            finish();
+          }
+        });
       }
 
       function t(key, vars) {
@@ -4247,6 +4630,7 @@
 
       function getPrimaryActionText() {
         if (state.isStartingSession) return t('act_processing');
+        if (state.isOpeningMic) return 'Opening mic…';
         if (state.isListening) return t('act_listening');
         if (state.isSubmittingTurn) return t('act_processing');
         if (state.isSpeaking || state.voicePhase === 'speaking') return t('act_speaking');
@@ -4272,14 +4656,14 @@
         const pill = el('smartIndicatorBadge');
         if (pill) {
           pill.className = meta.tone === 'emergency' ? 'badge badge--emergency' : (meta.tone === 'caution' ? 'badge badge--caution' : 'badge badge--sage');
-          pill.textContent = statusLabel;
+          pill.textContent = state.isOpeningMic ? 'Opening mic' : statusLabel;
         }
         if (el('speechSupportTag')) {
           el('speechSupportTag').textContent = customDetailText || statusLabel;
         }
 
         const primaryLbl = getPrimaryActionText();
-        const busyAction = Boolean(state.isStartingSession || state.isSubmittingTurn);
+        const busyAction = Boolean(state.isStartingSession || state.isSubmittingTurn || state.isOpeningMic);
         if (el('medallionCaption')) el('medallionCaption').textContent = primaryLbl;
         if (el('btnListenMic')) {
           el('btnListenMic').textContent = primaryLbl;
@@ -4873,6 +5257,10 @@
       function stopActiveSpeech() {
         state.isSpeaking = false;
         state.speechSeq += 1;
+        if (state.autoListenTimer) {
+          clearTimeout(state.autoListenTimer);
+          state.autoListenTimer = null;
+        }
         if (state.ttsAbortController) {
           try { state.ttsAbortController.abort(); } catch (_) { }
           state.ttsAbortController = null;
@@ -4898,7 +5286,7 @@
         if ('speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch (_) { }
         }
-        if (!state.isListening && !state.isSubmittingTurn) {
+        if (!state.isListening && !state.isOpeningMic && !state.isSubmittingTurn) {
           el('btnStopVoice').disabled = true;
           if (state.voicePhase === 'speaking') {
             setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : (state.pendingRetry ? 'clarification_required' : 'ready'));
@@ -4908,6 +5296,8 @@
 
       async function cancelActiveVoiceTurn(notifyBackend) {
         state.turnSeq += 1;
+        state.micOpenSeq += 1;
+        state.isOpeningMic = false;
         state.isStartingSession = false;
         if (state.turnAbortController) {
           try { state.turnAbortController.abort(); } catch (_) { }
@@ -4937,8 +5327,8 @@
         if (seqId !== state.speechSeq) return;
         state.isSpeaking = false;
         state.lastPromptEndedAt = Date.now();
-        el('btnStopVoice').disabled = !state.isListening && !state.isSubmittingTurn;
-        if (state.voicePhase === 'speaking') {
+        el('btnStopVoice').disabled = !state.isListening && !state.isOpeningMic && !state.isSubmittingTurn;
+        if (state.voicePhase === 'speaking' && !state.isListening && !state.isOpeningMic) {
           if (state.sessionCompleted) {
             setVoicePhase('completed');
           } else if (state.confirmationNeeded) {
@@ -4955,9 +5345,11 @@
           try { URL.revokeObjectURL(state.activeAudioUrl); } catch (_) { }
           state.activeAudioUrl = null;
         }
-        if (el('autoListenToggle') && el('autoListenToggle').checked && !state.isListening && !state.sessionCompleted) {
-          setTimeout(() => {
-            if (!state.isSpeaking && !state.isListening && !state.sessionCompleted && state.sessionId) {
+        if (el('autoListenToggle') && el('autoListenToggle').checked && !state.isListening && !state.isOpeningMic && !state.isoDiagListening && !state.isMicSelfTesting && !state.sessionCompleted) {
+          if (state.autoListenTimer) clearTimeout(state.autoListenTimer);
+          state.autoListenTimer = setTimeout(() => {
+            state.autoListenTimer = null;
+            if (!state.isSpeaking && !state.isListening && !state.isOpeningMic && !state.isoDiagListening && !state.isMicSelfTesting && !state.sessionCompleted && state.sessionId) {
               startMicrophoneCapture();
             }
           }, 300);
@@ -4967,7 +5359,7 @@
       async function speakNativeMatchingLocale(text, langCode, seqId) {
         if (!('speechSynthesis' in window)) return false;
         const voices = await ensureBrowserVoicesLoaded();
-        if (seqId !== state.speechSeq) return false;
+        if (seqId !== state.speechSeq || state.isListening || state.isOpeningMic) return false;
         const matchedVoice = findMatchingBrowserVoice(voices, langCode);
         if (!matchedVoice) return false;
 
@@ -4990,6 +5382,10 @@
       }
 
       function playBase64AudioClip(b64, mimeType, lang, mySeq, statusEl, ttsProvider, ttsLatMs) {
+        if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic || state.isoDiagListening || state.isMicSelfTesting) {
+          state.isSpeaking = false;
+          return Promise.resolve(false);
+        }
         const binStr = atob(b64);
         const bytes = new Uint8Array(binStr.length);
         for (let i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
@@ -5045,11 +5441,12 @@
         state.lastSpokenLang = lang;
         if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
 
-        if (state.isListening) {
-          stopAllAudioCaptureAndZeroBuffer();
+        if (state.isListening || state.isOpeningMic) {
+          stopAllAudioCaptureAndZeroBuffer(true);
         }
         stopActiveSpeech();
         const mySeq = ++state.speechSeq;
+        state.isSpeaking = true;
 
         el('btnStopVoice').disabled = false;
         setVoicePhase('speaking');
@@ -5082,14 +5479,17 @@
           });
 
           const data = await res.json().catch(() => ({}));
-          if (mySeq !== state.speechSeq) return false;
+          if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic || state.isoDiagListening || state.isMicSelfTesting) {
+            state.isSpeaking = false;
+            return false;
+          }
           const ttsLatMs = Math.round(performance.now() - tTtsStart);
 
           if (res.ok && data.audio_base64) {
             const mime = data.mime_type || (data.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
             try {
-              await playBase64AudioClip(data.audio_base64, mime, lang, mySeq, statusEl, data.provider || 'offline_tts', ttsLatMs);
-              return true;
+              const played = await playBase64AudioClip(data.audio_base64, mime, lang, mySeq, statusEl, data.provider || 'offline_tts', ttsLatMs);
+              return played !== false;
             } catch (playErr) {
               if (mySeq !== state.speechSeq) return false;
               const playMsg = (playErr && playErr.name ? playErr.name + ': ' : '') + ((playErr && playErr.message) || 'Audio playback blocked');
@@ -5099,8 +5499,10 @@
               if (statusEl) { statusEl.className = 'badge badge--caution'; statusEl.textContent = playMsg; }
               renderVoiceDiagnostics();
               showToast(t('audio_playback_failed'), true);
-              el('btnStopVoice').disabled = !state.isListening;
-              setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+              el('btnStopVoice').disabled = !state.isListening && !state.isOpeningMic;
+              if (!state.isListening && !state.isOpeningMic) {
+                setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+              }
               return false;
             }
           }
@@ -5123,13 +5525,21 @@
             if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = synthErr; }
             renderVoiceDiagnostics();
             showToast(t('audio_playback_failed'), true);
-            el('btnStopVoice').disabled = !state.isListening;
-            setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+            el('btnStopVoice').disabled = !state.isListening && !state.isOpeningMic;
+            if (!state.isListening && !state.isOpeningMic) {
+              setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+            }
           }
           return false;
         } catch (err) {
-          if (err && err.name === 'AbortError') return false;
-          if (mySeq !== state.speechSeq) return false;
+          if (err && err.name === 'AbortError') {
+            if (mySeq === state.speechSeq) state.isSpeaking = false;
+            return false;
+          }
+          if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic) {
+            state.isSpeaking = false;
+            return false;
+          }
           const errMsg = (err && err.message) || String(err || 'TTS error');
           state.diag.playbackStatus = 'TTS error';
           state.diag.lastError = errMsg;
@@ -5145,8 +5555,10 @@
             if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = errMsg; }
             renderVoiceDiagnostics();
             showToast(t('audio_playback_failed'), true);
-            el('btnStopVoice').disabled = !state.isListening;
-            setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+            el('btnStopVoice').disabled = !state.isListening && !state.isOpeningMic;
+            if (!state.isListening && !state.isOpeningMic) {
+              setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+            }
           }
           return false;
         }
@@ -5155,32 +5567,45 @@
       function stopAllAudioCaptureAndZeroBuffer(zeroRecorded) {
         state.isListening = false;
         state.speechDetectedInTurn = false;
+        state.speechFrameStreak = 0;
+        state.genuineSpeechMs = 0;
         if (state.maxRecordTimer) { clearTimeout(state.maxRecordTimer); state.maxRecordTimer = null; }
         if (state.vuRafId) { cancelAnimationFrame(state.vuRafId); state.vuRafId = null; }
         if (zeroRecorded && Array.isArray(state.recordedChunks)) {
-          state.recordedChunks.forEach((c) => { try { c.fill(0); } catch (_) { } });
-          state.recordedChunks.length = 0;
+          zeroFloatChunkArray(state.recordedChunks);
         }
-        el('btnStopVoice').disabled = !state.isSpeaking && !state.isSubmittingTurn;
+        el('btnStopVoice').disabled = !state.isSpeaking && !state.isSubmittingTurn && !state.isOpeningMic;
         el('micLevelFill').style.width = '0%';
         if (el('voiceMedallion')) el('voiceMedallion').style.setProperty('--voice-amp', '0');
 
-        if (!state.isSpeaking && !state.isSubmittingTurn) {
+        if (!state.isSpeaking && !state.isSubmittingTurn && !state.isOpeningMic) {
           setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : (state.pendingRetry ? 'clarification_required' : 'ready'));
         }
 
         if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
-          try { state.mediaRecorder.onstop = null; state.mediaRecorder.stop(); } catch (_) { }
+          try { state.mediaRecorder.onstop = null; state.mediaRecorder.onerror = null; state.mediaRecorder.stop(); } catch (_) { }
         }
         state.mediaRecorder = null;
         state.mediaChunks = [];
         state.analyserNode = null;
         if (state.recognition) { try { state.recognition.abort(); } catch (_) { } state.recognition = null; }
         if (state.gainNode) { try { state.gainNode.disconnect(); } catch (_) { } state.gainNode = null; }
-        if (state.scriptNode) { try { state.scriptNode.disconnect(); } catch (_) { } state.scriptNode = null; }
-        if (state.mediaStream) { state.mediaStream.getTracks().forEach((tr) => tr.stop()); state.mediaStream = null; }
-        if (state.audioContext && state.audioContext.state !== 'closed') { try { state.audioContext.close(); } catch (_) { } }
+        if (state.scriptNode) { try { state.scriptNode.onaudioprocess = null; state.scriptNode.disconnect(); } catch (_) { } state.scriptNode = null; }
+        if (state.mediaStream) {
+          state.mediaStream.getTracks().forEach((tr) => {
+            try { tr.onmute = null; tr.onunmute = null; tr.onended = null; tr.stop(); } catch (_) { }
+          });
+          state.mediaStream = null;
+        }
+        if (state.audioContext && state.audioContext.state !== 'closed') {
+          try { state.audioContext.onstatechange = null; state.audioContext.close(); } catch (_) { }
+        }
         state.audioContext = null;
+        state.micDiag.trackStatus = 'Inactive';
+        state.micDiag.recorderState = 'inactive';
+        state.micDiag.audioContextState = 'closed';
+        state.micDiag.liveAmplitude = '0% (RMS 0.0000)';
+        renderMicDiagnostics();
       }
 
       function collectAndZeroAudioSamples() {
@@ -5265,6 +5690,7 @@
           showToast(err.message, true);
         } finally {
           state.isStartingSession = false;
+          state.lastActionTriggerAt = 0;
           setVoicePhase(state.voicePhase);
         }
       }
@@ -5303,6 +5729,14 @@
           state.diag.recDurationMs = recordingMeta.durationMs || 0;
           state.diag.recSizeBytes = recordingMeta.sizeBytes || 0;
           state.diag.recMime = recordingMeta.mimeType || '—';
+          state.micDiag.recordedDurationMs = recordingMeta.durationMs || 0;
+          state.micDiag.recordedBytes = recordingMeta.sizeBytes || 0;
+          state.micDiag.selectedMime = recordingMeta.mimeType || '—';
+        }
+        const hasAudioUpload = Boolean(audioBase64 || (audioSamples && audioSamples.length));
+        if (hasAudioUpload) {
+          state.micDiag.backendUploadStatus = 'Uploading…';
+          renderMicDiagnostics();
         }
         state.diag.lastError = 'None';
         renderVoiceDiagnostics();
@@ -5341,6 +5775,10 @@
           });
 
           if (myTurnSeq !== state.turnSeq) return;
+          if (hasAudioUpload) {
+            state.micDiag.backendUploadStatus = 'Uploaded (HTTP 200)';
+            renderMicDiagnostics();
+          }
 
           if (res.stt_provider) {
             const stt = res.stt_provider;
@@ -5464,8 +5902,17 @@
           await loadOverview();
         } catch (err) {
           if (err && err.name === 'AbortError') {
+            if (hasAudioUpload) {
+              state.micDiag.backendUploadStatus = 'Cancelled';
+              renderMicDiagnostics();
+            }
             setVoicePhase('ready');
           } else {
+            if (hasAudioUpload) {
+              state.micDiag.backendUploadStatus = 'Upload failed: ' + ((err && err.message) || 'error');
+              state.micDiag.lastError = state.micDiag.backendUploadStatus;
+              renderMicDiagnostics();
+            }
             state.pendingRetry = true;
             setVoicePhase('clarification_required');
             el('voiceStateText').textContent = t('voice_prompt_retry');
@@ -5476,7 +5923,7 @@
             state.isSubmittingTurn = false;
             state.turnAbortController = null;
             setVoicePhase(state.voicePhase);
-            el('btnStopVoice').disabled = !state.isSpeaking && !state.isListening;
+            el('btnStopVoice').disabled = !state.isSpeaking && !state.isListening && !state.isOpeningMic;
           }
         }
       }
@@ -5487,73 +5934,113 @@
         state.isListening = false;
         state.isSubmittingTurn = true;
         state.recFinishedAt = Date.now();
+        if (state.maxRecordTimer) { clearTimeout(state.maxRecordTimer); state.maxRecordTimer = null; }
+        if (state.vuRafId) { cancelAnimationFrame(state.vuRafId); state.vuRafId = null; }
         el('btnStopVoice').disabled = false;
         setVoicePhase('processing');
         if (el('voiceStateText')) el('voiceStateText').textContent = t('voice_prompt_processing');
 
         const recorder = state.mediaRecorder;
-        const recordedMime = (recorder && recorder.mimeType) || 'audio/webm';
+        const recordedMime = state.micDiag.selectedMime || (recorder && recorder.mimeType) || 'audio/webm';
         const recDurationMs = state.recordStartedAt ? Math.max(0, state.recFinishedAt - state.recordStartedAt) : 0;
 
-        if (recorder && recorder.state !== 'inactive') {
-          await new Promise((resolve) => {
-            recorder.onstop = () => resolve();
-            recorder.ondataavailable = (ev) => {
-              if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
-            };
-            try { if (typeof recorder.requestData === 'function') recorder.requestData(); } catch (_) { }
-            try { recorder.stop(); } catch (_) { resolve(); }
-          });
-        }
-        const blobs = state.mediaChunks.slice();
-        const fallbackSamples = collectAndZeroAudioSamples();
-        const sr = state.sampleRate || 16000;
-        stopAllAudioCaptureAndZeroBuffer();
+        await stopRecorderSafely(recorder, (ev) => {
+          if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
+        });
 
+        const blobs = state.mediaChunks.slice();
+        const sr = state.sampleRate || 16000;
+        const pcmStats = computePcmChunkStats(state.recordedChunks);
+        const pcmWav = state.recordedChunks.length ? encodePcmChunksToWavBlob(state.recordedChunks, sr) : null;
+        zeroFloatChunkArray(state.recordedChunks);
+        stopAllAudioCaptureAndZeroBuffer(true);
+
+        let uploadBlob = null;
+        let uploadSr = sr;
+        let uploadMime = recordedMime;
         if (blobs.length > 0) {
-          try {
-            const combined = new Blob(blobs, { type: recordedMime });
-            blobs.length = 0;
-            const recMeta = {
-              durationMs: recDurationMs,
-              sizeBytes: combined.size,
-              mimeType: combined.type || recordedMime
-            };
-            state.diag.recDurationMs = recMeta.durationMs;
-            state.diag.recSizeBytes = recMeta.sizeBytes;
-            state.diag.recMime = recMeta.mimeType;
-            renderVoiceDiagnostics();
-            if (combined.size > 128) {
-              const b64 = await blobToBase64(combined);
-              await submitVoiceTurn({ audioBase64: b64, sampleRate: sr, recordingMeta: recMeta });
-              return;
-            }
-          } catch (encErr) {
-            state.diag.lastError = (encErr && encErr.message) || 'Audio encode failed';
-            renderVoiceDiagnostics();
-            showToast(t('voice_prompt_retry'), true);
+          const combined = new Blob(blobs, { type: recordedMime });
+          blobs.length = 0;
+          if (combined.size > 128) {
+            uploadBlob = combined;
+            uploadMime = combined.type || recordedMime;
           }
         }
-        if (fallbackSamples.length > 0) {
-          const recMeta = {
-            durationMs: recDurationMs,
-            sizeBytes: fallbackSamples.length * 4,
-            mimeType: 'audio/pcm-f32'
-          };
-          state.diag.recDurationMs = recMeta.durationMs;
-          state.diag.recSizeBytes = recMeta.sizeBytes;
-          state.diag.recMime = recMeta.mimeType;
-          renderVoiceDiagnostics();
-          await submitVoiceTurn({ audioSamples: fallbackSamples, recordingMeta: recMeta });
-        } else {
-          state.isSubmittingTurn = false;
-          state.pendingRetry = true;
-          state.diag.lastError = 'No non-empty audio chunks captured (' + blobs.length + ' chunks)';
-          renderVoiceDiagnostics();
-          setVoicePhase('audio_quality_warning');
-          el('voiceStateText').textContent = t('voice_prompt_retry');
-          showToast(t('voice_prompt_retry'), true);
+        if (!uploadBlob && pcmWav && pcmWav.blob && pcmWav.blob.size > 128 && pcmStats.peak > 0) {
+          uploadBlob = pcmWav.blob;
+          uploadSr = pcmWav.sampleRate;
+          uploadMime = 'audio/wav';
         }
+
+        const recMeta = {
+          durationMs: recDurationMs,
+          sizeBytes: uploadBlob ? uploadBlob.size : 0,
+          mimeType: uploadBlob ? uploadMime : 'empty'
+        };
+        state.diag.recDurationMs = recMeta.durationMs;
+        state.diag.recSizeBytes = recMeta.sizeBytes;
+        state.diag.recMime = recMeta.mimeType;
+        state.micDiag.recordedDurationMs = recMeta.durationMs;
+        state.micDiag.recordedBytes = recMeta.sizeBytes;
+        state.micDiag.selectedMime = recMeta.mimeType;
+
+        if (uploadBlob && uploadBlob.size > 128) {
+          try {
+            state.sampleRate = uploadSr;
+            renderVoiceDiagnostics();
+            renderMicDiagnostics();
+            const b64 = await blobToBase64(uploadBlob);
+            await submitVoiceTurn({ audioBase64: b64, sampleRate: uploadSr, recordingMeta: recMeta });
+            return;
+          } catch (encErr) {
+            state.diag.lastError = (encErr && encErr.message) || 'Audio encode failed';
+            state.micDiag.lastError = state.diag.lastError;
+            state.micDiag.backendUploadStatus = 'Encode failed';
+            renderVoiceDiagnostics();
+            renderMicDiagnostics();
+            state.isSubmittingTurn = false;
+            setVoicePhase('audio_quality_warning');
+            showToast(t('voice_prompt_retry'), true);
+            return;
+          }
+        }
+
+        state.isSubmittingTurn = false;
+        state.pendingRetry = true;
+        const emptyReason = pcmStats.samples > 0 && pcmStats.peak === 0
+          ? 'Microphone captured digital silence only (check OS/hardware mute)'
+          : ('Empty recording captured (' + recDurationMs + ' ms, ' + recMeta.sizeBytes + ' B)');
+        state.diag.lastError = emptyReason;
+        state.micDiag.lastError = emptyReason;
+        state.micDiag.backendUploadStatus = 'Skipped (empty recording)';
+        renderVoiceDiagnostics();
+        renderMicDiagnostics();
+        setVoicePhase('audio_quality_warning');
+        el('voiceStateText').textContent = emptyReason;
+        showToast(t('voice_prompt_retry'), true);
+      }
+
+      function stopDiagCapture(zeroPcm) {
+        state.isoDiagListening = false;
+        if (state.diagMaxTimer) { clearTimeout(state.diagMaxTimer); state.diagMaxTimer = null; }
+        if (state.diagMediaRecorder && state.diagMediaRecorder.state !== 'inactive') {
+          try { state.diagMediaRecorder.onstop = null; state.diagMediaRecorder.onerror = null; state.diagMediaRecorder.stop(); } catch (_) { }
+        }
+        state.diagMediaRecorder = null;
+        state.diagMediaChunks = [];
+        if (zeroPcm) zeroFloatChunkArray(state.diagRecordedPcm);
+        if (state.diagGainNode) { try { state.diagGainNode.disconnect(); } catch (_) { } state.diagGainNode = null; }
+        if (state.diagScriptNode) { try { state.diagScriptNode.onaudioprocess = null; state.diagScriptNode.disconnect(); } catch (_) { } state.diagScriptNode = null; }
+        if (state.diagStream) {
+          state.diagStream.getTracks().forEach((tr) => {
+            try { tr.onmute = null; tr.onunmute = null; tr.onended = null; tr.stop(); } catch (_) { }
+          });
+          state.diagStream = null;
+        }
+        if (state.diagAudioContext && state.diagAudioContext.state !== 'closed') {
+          try { state.diagAudioContext.onstatechange = null; state.diagAudioContext.close(); } catch (_) { }
+        }
+        state.diagAudioContext = null;
       }
 
       async function toggleIsolatedDiagnosticRecording() {
@@ -5565,46 +6052,79 @@
 
         if (state.isoDiagListening) {
           state.isoDiagListening = false;
+          if (state.diagMaxTimer) { clearTimeout(state.diagMaxTimer); state.diagMaxTimer = null; }
           btnRun.disabled = true;
           btnRun.textContent = 'Processing diagnostic…';
           statusTxt.textContent = 'Analyzing speech & TTS latency without touching medication records…';
           const recorder = state.diagMediaRecorder;
-          const recMime = (recorder && recorder.mimeType) || 'audio/webm';
+          const recMime = state.micDiag.selectedMime || (recorder && recorder.mimeType) || 'audio/webm';
           const recDurMs = state.diagRecordStartedAt ? Math.max(0, Date.now() - state.diagRecordStartedAt) : 0;
           state.recFinishedAt = Date.now();
-          if (recorder && recorder.state !== 'inactive') {
-            await new Promise((resolve) => {
-              recorder.onstop = () => resolve();
-              recorder.ondataavailable = (ev) => {
-                if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data);
-              };
-              try { if (typeof recorder.requestData === 'function') recorder.requestData(); } catch (_) { }
-              try { recorder.stop(); } catch (_) { resolve(); }
-            });
-          }
-          if (state.diagStream) { state.diagStream.getTracks().forEach((tr) => tr.stop()); state.diagStream = null; }
-          state.diagMediaRecorder = null;
+          await stopRecorderSafely(recorder, (ev) => {
+            if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data);
+          });
           const chunks = state.diagMediaChunks.slice();
-          state.diagMediaChunks = [];
+          const sr = state.diagSampleRate || 48000;
+          const pcmStats = computePcmChunkStats(state.diagRecordedPcm);
+          const pcmWav = state.diagRecordedPcm.length ? encodePcmChunksToWavBlob(state.diagRecordedPcm, sr) : null;
+          stopDiagCapture(true);
+
+          let uploadBlob = null;
+          let uploadSr = sr;
+          let uploadMime = recMime;
+          if (chunks.length > 0) {
+            const combined = new Blob(chunks, { type: recMime });
+            chunks.length = 0;
+            if (combined.size > 128) {
+              uploadBlob = combined;
+              uploadMime = combined.type || recMime;
+            }
+          }
+          if (!uploadBlob && pcmWav && pcmWav.blob && pcmWav.blob.size > 128 && pcmStats.peak > 0) {
+            uploadBlob = pcmWav.blob;
+            uploadSr = pcmWav.sampleRate;
+            uploadMime = 'audio/wav';
+          }
+
+          if (!uploadBlob || uploadBlob.size <= 128) {
+            state.diag.lastError = 'Empty diagnostic recording captured (' + recDurMs + ' ms)';
+            state.micDiag.lastError = state.diag.lastError;
+            state.micDiag.recordedDurationMs = recDurMs;
+            state.micDiag.recordedBytes = 0;
+            state.micDiag.backendUploadStatus = 'Skipped (empty recording)';
+            statusTxt.textContent = state.diag.lastError;
+            renderVoiceDiagnostics();
+            renderMicDiagnostics();
+            btnRun.disabled = false;
+            btnRun.textContent = 'Record diagnostic sample';
+            if (btnRetry) btnRetry.style.display = 'inline-flex';
+            return;
+          }
 
           try {
-            const combined = new Blob(chunks, { type: recMime });
             const lang = getSelectedSpokenLang();
             state.diag.spokenLang = lang;
             state.diag.sttSentLang = lang;
             state.diag.recDurationMs = recDurMs;
-            state.diag.recSizeBytes = combined.size;
-            state.diag.recMime = combined.type || recMime;
+            state.diag.recSizeBytes = uploadBlob.size;
+            state.diag.recMime = uploadMime;
+            state.micDiag.recordedDurationMs = recDurMs;
+            state.micDiag.recordedBytes = uploadBlob.size;
+            state.micDiag.selectedMime = uploadMime;
+            state.micDiag.recorderState = 'inactive';
+            state.micDiag.trackStatus = 'Inactive';
+            state.micDiag.backendUploadStatus = 'Uploading diagnostic…';
             renderVoiceDiagnostics();
+            renderMicDiagnostics();
 
-            const b64 = await blobToBase64(combined);
+            const b64 = await blobToBase64(uploadBlob);
             const tPost = performance.now();
             const diagRes = await apiFetch('/api/voice/diagnostic', {
               method: 'POST',
               body: JSON.stringify({
                 language: lang,
                 audio_base64: b64,
-                sample_rate: 48000,
+                sample_rate: uploadSr,
                 include_tts: true,
                 tts_codec: 'mp3'
               })
@@ -5625,6 +6145,7 @@
             state.diag.modelLangConfig = (stt.model || '—') + ' · sent=' + (stt.requested_language || lang);
             state.diag.dbModified = diagRes.db_modified === false ? 'No (Isolated)' : 'Check needed';
             state.diag.lastError = stt.error || tts.error || 'None';
+            state.micDiag.backendUploadStatus = diagRes.db_modified === false ? 'Uploaded (Isolated · 0 DB writes)' : 'Uploaded (HTTP 200)';
             if (dbBadge) {
               dbBadge.className = diagRes.db_modified === false ? 'badge badge--sage' : 'badge badge--emergency';
               dbBadge.textContent = diagRes.db_modified === false ? 'Verified · 0 DB writes' : 'Unexpected DB change';
@@ -5638,10 +6159,13 @@
               } catch (_) { }
             }
             renderVoiceDiagnostics();
+            renderMicDiagnostics();
           } catch (err) {
             state.diag.lastError = (err && err.message) || 'Diagnostic failed';
+            state.micDiag.backendUploadStatus = 'Diagnostic failed: ' + state.diag.lastError;
             statusTxt.textContent = 'Diagnostic error: ' + state.diag.lastError;
             renderVoiceDiagnostics();
+            renderMicDiagnostics();
           } finally {
             btnRun.disabled = false;
             btnRun.textContent = 'Record diagnostic sample';
@@ -5650,38 +6174,350 @@
           return;
         }
 
-        if (state.isListening) stopAllAudioCaptureAndZeroBuffer(true);
+        if (state.isListening || state.isOpeningMic) stopAllAudioCaptureAndZeroBuffer(true);
+        if (state.isMicSelfTesting) stopTestMicrophoneCapture(true);
         stopActiveSpeech();
         unlockBrowserAudio();
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          statusTxt.textContent = t('st_mic_error');
-          return;
+
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        let diagCtx = null;
+        if (Ctx) {
+          try {
+            diagCtx = new Ctx();
+            if (diagCtx.state === 'suspended') diagCtx.resume().catch(() => { });
+          } catch (_) { diagCtx = null; }
         }
         try {
-          state.diagStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-          });
-          const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-          const mime = preferredTypes.find((mt) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mt)) || '';
-          const mr = mime ? new MediaRecorder(state.diagStream, { mimeType: mime }) : new MediaRecorder(state.diagStream);
+          state.micDiag.lastError = 'None';
+          state.micDiag.backendUploadStatus = 'Waiting for mic permission…';
+          renderMicDiagnostics();
+
+          const stream = await requestResilientUserMedia(state.selectedMicDeviceId);
+          state.diagStream = stream;
+          const track = stream.getAudioTracks()[0];
+          if (!track || track.readyState !== 'live') {
+            throw Object.assign(new Error('Audio track failed to enter live state'), { name: 'NotReadableError' });
+          }
+          track.enabled = true;
+          refreshMicInventoryAndPermission().catch(() => { });
+
+          state.diagAudioContext = diagCtx;
+          if (diagCtx && diagCtx.state === 'suspended') {
+            await diagCtx.resume().catch(() => { });
+          }
+          const trackSr = (track.getSettings && track.getSettings().sampleRate) || 48000;
+          state.diagSampleRate = (diagCtx && diagCtx.sampleRate) ? diagCtx.sampleRate : trackSr;
+          state.diagRecordedPcm = [];
+
+          if (diagCtx) {
+            try {
+              const src = diagCtx.createMediaStreamSource(stream);
+              const sn = diagCtx.createScriptProcessor(4096, 1, 1);
+              const gn = diagCtx.createGain();
+              gn.gain.value = 0;
+              sn.onaudioprocess = (ev) => {
+                if (!state.isoDiagListening) return;
+                state.diagRecordedPcm.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+                if (state.diagRecordedPcm.length > 160) state.diagRecordedPcm.shift().fill(0);
+              };
+              src.connect(sn);
+              sn.connect(gn);
+              gn.connect(diagCtx.destination);
+              state.diagScriptNode = sn;
+              state.diagGainNode = gn;
+            } catch (_) { }
+          }
+
           state.diagMediaChunks = [];
-          state.diagMediaRecorder = mr;
-          mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data); };
-          mr.start(100);
+          const mrSetup = createBestMediaRecorder(
+            stream,
+            (ev) => { if (ev.data && ev.data.size > 0) state.diagMediaChunks.push(ev.data); },
+            (errEv) => {
+              state.micDiag.lastError = 'Diagnostic MediaRecorder error: ' + ((errEv && errEv.error && errEv.error.message) || 'error');
+              renderMicDiagnostics();
+            }
+          );
+          state.diagMediaRecorder = mrSetup.recorder;
           state.diagRecordStartedAt = Date.now();
           state.isoDiagListening = true;
+          state.micDiag.selectedDevice = track.label || 'Active microphone';
+          state.micDiag.trackStatus = (track.muted ? 'Muted · ' : 'Live · Unmuted · ') + state.diagSampleRate + ' Hz';
+          state.micDiag.recorderState = mrSetup.mode;
+          state.micDiag.audioContextState = diagCtx ? diagCtx.state : 'unavailable';
+          state.micDiag.selectedMime = mrSetup.mimeType;
+          state.micDiag.backendUploadStatus = 'Recording isolated diagnostic…';
+          renderMicDiagnostics();
+
+          state.diagMaxTimer = setTimeout(() => {
+            if (state.isoDiagListening) toggleIsolatedDiagnosticRecording();
+          }, 15000);
           btnRun.textContent = 'Stop & inspect';
           if (btnRetry) btnRetry.style.display = 'none';
           statusTxt.textContent = 'Listening in ' + getSelectedSpokenLang().toUpperCase() + '… Speak a natural sentence, then click "Stop & inspect".';
         } catch (err) {
-          statusTxt.textContent = 'Mic error: ' + ((err && err.message) || 'unavailable');
+          if (diagCtx && diagCtx.state !== 'closed') { try { diagCtx.close(); } catch (_) { } }
+          stopDiagCapture(true);
+          const inputs = await refreshMicInventoryAndPermission();
+          const info = classifyMicError(err, inputs.length);
+          state.micDiag.lastError = info.diagText;
+          state.micDiag.backendUploadStatus = 'Failed before capture';
+          renderMicDiagnostics();
+          statusTxt.textContent = 'Mic error (' + info.summary + '): ' + info.detail;
+        }
+      }
+
+      function stopTestMicrophoneCapture(zeroPcm) {
+        state.isMicSelfTesting = false;
+        if (state.testMicTimer) { clearTimeout(state.testMicTimer); state.testMicTimer = null; }
+        if (state.testMicRafId) { cancelAnimationFrame(state.testMicRafId); state.testMicRafId = null; }
+        if (state.testMicRecorder && state.testMicRecorder.state !== 'inactive') {
+          try { state.testMicRecorder.onstop = null; state.testMicRecorder.onerror = null; state.testMicRecorder.stop(); } catch (_) { }
+        }
+        state.testMicRecorder = null;
+        state.testMicChunks = [];
+        if (zeroPcm) zeroFloatChunkArray(state.testMicPcmChunks);
+        state.testMicAnalyser = null;
+        if (state.testMicGainNode) { try { state.testMicGainNode.disconnect(); } catch (_) { } state.testMicGainNode = null; }
+        if (state.testMicScriptNode) { try { state.testMicScriptNode.onaudioprocess = null; state.testMicScriptNode.disconnect(); } catch (_) { } state.testMicScriptNode = null; }
+        if (state.testMicStream) {
+          state.testMicStream.getTracks().forEach((tr) => {
+            try { tr.onmute = null; tr.onunmute = null; tr.onended = null; tr.stop(); } catch (_) { }
+          });
+          state.testMicStream = null;
+        }
+        if (state.testMicAudioContext && state.testMicAudioContext.state !== 'closed') {
+          try { state.testMicAudioContext.onstatechange = null; state.testMicAudioContext.close(); } catch (_) { }
+        }
+        state.testMicAudioContext = null;
+      }
+
+      async function finishTestMicrophoneAndPlayLocally() {
+        if (!state.isMicSelfTesting) return;
+        state.isMicSelfTesting = false;
+        if (state.testMicTimer) { clearTimeout(state.testMicTimer); state.testMicTimer = null; }
+        if (state.testMicRafId) { cancelAnimationFrame(state.testMicRafId); state.testMicRafId = null; }
+        const btn = el('btnTestMicrophone');
+        const badge = el('testMicStatusBadge');
+        const txt = el('testMicStatusText');
+        if (btn) btn.disabled = true;
+
+        const durMs = state.testMicStartedAt ? Math.max(0, Date.now() - state.testMicStartedAt) : 0;
+        const recorder = state.testMicRecorder;
+        const recMime = state.micDiag.selectedMime || (recorder && recorder.mimeType) || 'audio/webm';
+        await stopRecorderSafely(recorder, (ev) => {
+          if (ev.data && ev.data.size > 0) state.testMicChunks.push(ev.data);
+        });
+        const chunks = state.testMicChunks.slice();
+        const pcmStats = computePcmChunkStats(state.testMicPcmChunks);
+        const pcmWav = state.testMicPcmChunks.length ? encodePcmChunksToWavBlob(state.testMicPcmChunks, state.testMicSampleRate || 48000) : null;
+        stopTestMicrophoneCapture(true);
+
+        let localBlob = null;
+        let localMime = recMime;
+        if (chunks.length > 0) {
+          const combined = new Blob(chunks, { type: recMime });
+          chunks.length = 0;
+          if (combined.size > 128) {
+            localBlob = combined;
+            localMime = combined.type || recMime;
+          }
+        }
+        if (!localBlob && pcmWav && pcmWav.blob && pcmWav.blob.size > 128 && pcmStats.peak > 0) {
+          localBlob = pcmWav.blob;
+          localMime = 'audio/wav';
+        }
+
+        state.micDiag.recordedDurationMs = durMs;
+        state.micDiag.recordedBytes = localBlob ? localBlob.size : 0;
+        state.micDiag.selectedMime = localBlob ? localMime : 'empty';
+        state.micDiag.trackStatus = 'Inactive';
+        state.micDiag.recorderState = 'inactive';
+        state.micDiag.audioContextState = 'closed';
+        state.micDiag.backendUploadStatus = 'Local test only (not uploaded)';
+        if (el('micLevelFill')) el('micLevelFill').style.width = '0%';
+
+        if (!localBlob || localBlob.size <= 128) {
+          state.micDiag.lastError = 'Local mic test captured empty audio (' + durMs + ' ms)';
+          if (badge) { badge.className = 'badge badge--emergency'; badge.textContent = 'Empty capture'; }
+          if (txt) txt.textContent = state.micDiag.lastError;
+          if (btn) { btn.disabled = false; btn.textContent = 'Test Microphone'; }
+          renderMicDiagnostics();
+          return;
+        }
+
+        if (state.testMicAudioUrl) {
+          try { URL.revokeObjectURL(state.testMicAudioUrl); } catch (_) { }
+          state.testMicAudioUrl = null;
+        }
+        const localUrl = URL.createObjectURL(localBlob);
+        state.testMicAudioUrl = localUrl;
+        const player = state.testMicAudio || new Audio();
+        state.testMicAudio = player;
+        player.volume = 1.0;
+        player.muted = false;
+        player.src = localUrl;
+        const cleanupLocalUrl = () => {
+          if (state.testMicAudioUrl === localUrl) {
+            try { URL.revokeObjectURL(localUrl); } catch (_) { }
+            state.testMicAudioUrl = null;
+          }
+          try { player.removeAttribute('src'); player.load(); } catch (_) { }
+        };
+        player.onended = () => {
+          cleanupLocalUrl();
+          if (badge) { badge.className = 'badge badge--sage'; badge.textContent = 'Local playback OK'; }
+          if (txt) txt.textContent = 'Played back ' + localBlob.size + ' B (' + durMs + ' ms, peak RMS ' + pcmStats.peak.toFixed(4) + ') locally. Zero backend uploads or DB writes.';
+        };
+        player.onerror = () => {
+          cleanupLocalUrl();
+          state.micDiag.lastError = 'Local browser audio playback error';
+          if (badge) { badge.className = 'badge badge--caution'; badge.textContent = 'Captured · Playback err'; }
+          renderMicDiagnostics();
+        };
+
+        if (badge) { badge.className = 'badge badge--caution'; badge.textContent = 'Playing local sample…'; }
+        if (txt) txt.textContent = 'Playing ' + localBlob.size + ' B (' + localMime + ') locally… (0 bytes uploaded)';
+        if (btn) { btn.disabled = false; btn.textContent = 'Test Microphone'; }
+        renderMicDiagnostics();
+        try {
+          await player.play();
+        } catch (playErr) {
+          cleanupLocalUrl();
+          state.micDiag.lastError = (playErr && playErr.name ? playErr.name + ': ' : '') + ((playErr && playErr.message) || 'Playback blocked');
+          if (badge) { badge.className = 'badge badge--caution'; badge.textContent = 'Captured · Click retry'; }
+          renderMicDiagnostics();
+        }
+      }
+
+      async function toggleTestMicrophone() {
+        const btn = el('btnTestMicrophone');
+        const badge = el('testMicStatusBadge');
+        const txt = el('testMicStatusText');
+        if (!btn) return;
+
+        if (state.isMicSelfTesting) {
+          await finishTestMicrophoneAndPlayLocally();
+          return;
+        }
+        if (state.isListening || state.isOpeningMic) stopAllAudioCaptureAndZeroBuffer(true);
+        if (state.isoDiagListening) stopDiagCapture(true);
+        stopActiveSpeech();
+        unlockBrowserAudio();
+
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        let testCtx = null;
+        if (Ctx) {
+          try {
+            testCtx = new Ctx();
+            if (testCtx.state === 'suspended') testCtx.resume().catch(() => { });
+          } catch (_) { testCtx = null; }
+        }
+
+        try {
+          state.micDiag.lastError = 'None';
+          state.micDiag.backendUploadStatus = 'Local test only (not uploaded)';
+          if (badge) { badge.className = 'badge badge--caution'; badge.textContent = 'Opening mic…'; }
+          renderMicDiagnostics();
+
+          const stream = await requestResilientUserMedia(state.selectedMicDeviceId);
+          state.testMicStream = stream;
+          const track = stream.getAudioTracks()[0];
+          if (!track || track.readyState !== 'live') {
+            throw Object.assign(new Error('Audio track failed to become live'), { name: 'NotReadableError' });
+          }
+          track.enabled = true;
+          refreshMicInventoryAndPermission().catch(() => { });
+
+          state.testMicAudioContext = testCtx;
+          if (testCtx && testCtx.state === 'suspended') {
+            await testCtx.resume().catch(() => { });
+          }
+          const trackSr = (track.getSettings && track.getSettings().sampleRate) || 48000;
+          state.testMicSampleRate = (testCtx && testCtx.sampleRate) ? testCtx.sampleRate : trackSr;
+          state.testMicPcmChunks = [];
+          state.testMicChunks = [];
+
+          if (testCtx) {
+            const src = testCtx.createMediaStreamSource(stream);
+            const an = testCtx.createAnalyser();
+            an.fftSize = 512;
+            src.connect(an);
+            state.testMicAnalyser = an;
+            const sn = testCtx.createScriptProcessor(4096, 1, 1);
+            const gn = testCtx.createGain();
+            gn.gain.value = 0;
+            sn.onaudioprocess = (ev) => {
+              if (!state.isMicSelfTesting) return;
+              state.testMicPcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+              if (state.testMicPcmChunks.length > 64) state.testMicPcmChunks.shift().fill(0);
+            };
+            src.connect(sn);
+            sn.connect(gn);
+            gn.connect(testCtx.destination);
+            state.testMicScriptNode = sn;
+            state.testMicGainNode = gn;
+
+            const buf = new Float32Array(an.fftSize);
+            const tickTestVu = () => {
+              if (!state.isMicSelfTesting || !state.testMicAnalyser) return;
+              state.testMicAnalyser.getFloatTimeDomainData(buf);
+              let sumSq = 0;
+              for (let i = 0; i < buf.length; i += 1) sumSq += buf[i] * buf[i];
+              const rms = Math.sqrt(sumSq / buf.length);
+              const pct = Math.min(100, Math.round(Math.sqrt(rms) * 260));
+              if (el('micLevelFill')) el('micLevelFill').style.width = pct + '%';
+              state.micDiag.liveAmplitude = pct + '% (RMS ' + rms.toFixed(4) + ')';
+              scheduleMicDiagRender(false);
+              state.testMicRafId = requestAnimationFrame(tickTestVu);
+            };
+            state.testMicRafId = requestAnimationFrame(tickTestVu);
+          }
+
+          const mrSetup = createBestMediaRecorder(
+            stream,
+            (ev) => { if (ev.data && ev.data.size > 0) state.testMicChunks.push(ev.data); },
+            (errEv) => {
+              state.micDiag.lastError = 'Test MediaRecorder error: ' + ((errEv && errEv.error && errEv.error.message) || 'error');
+              renderMicDiagnostics();
+            }
+          );
+          state.testMicRecorder = mrSetup.recorder;
+          state.testMicStartedAt = Date.now();
+          state.isMicSelfTesting = true;
+          state.micDiag.selectedDevice = track.label || 'Active physical microphone';
+          state.micDiag.trackStatus = (track.muted ? 'Muted · ' : 'Live · Unmuted · ') + state.testMicSampleRate + ' Hz';
+          state.micDiag.recorderState = mrSetup.mode;
+          state.micDiag.audioContextState = testCtx ? testCtx.state : 'unavailable';
+          state.micDiag.selectedMime = mrSetup.mimeType;
+          renderMicDiagnostics();
+
+          btn.textContent = 'Stop Mic Test';
+          if (badge) { badge.className = 'badge badge--sage'; badge.textContent = 'Recording test…'; }
+          if (txt) txt.textContent = 'Recording locally on "' + state.micDiag.selectedDevice + '" for up to 3.8s… Speak now.';
+
+          state.testMicTimer = setTimeout(() => {
+            if (state.isMicSelfTesting) finishTestMicrophoneAndPlayLocally();
+          }, 3800);
+        } catch (err) {
+          if (testCtx && testCtx.state !== 'closed') { try { testCtx.close(); } catch (_) { } }
+          stopTestMicrophoneCapture(true);
+          const inputs = await refreshMicInventoryAndPermission();
+          const info = classifyMicError(err, inputs.length);
+          state.micDiag.lastError = info.diagText;
+          state.micDiag.audioContextState = 'closed';
+          state.micDiag.trackStatus = 'Error';
+          if (badge) { badge.className = 'badge badge--emergency'; badge.textContent = info.summary; }
+          if (txt) txt.textContent = info.detail;
+          btn.textContent = 'Test Microphone';
+          renderMicDiagnostics();
         }
       }
 
       /* Shared single-flight debounced interaction handler for Medallion, Primary CTA & Home Launch */
       function acquireVoiceActionSlot(allowBargeIn) {
+        if (state.isListening) return true;
+        if (state.isOpeningMic || state.isStartingSession || state.isSubmittingTurn) return false;
         const now = Date.now();
-        if (state.isStartingSession || state.isSubmittingTurn) return false;
         if (!allowBargeIn && state.isSpeaking) return false;
         if ((now - state.lastActionTriggerAt) < 420) return false;
         state.lastActionTriggerAt = now;
@@ -5690,6 +6526,10 @@
 
       async function handlePrimaryVoiceAction() {
         unlockBrowserAudio();
+        if (state.isListening) {
+          await finishAndSubmitRecording();
+          return;
+        }
         if (!acquireVoiceActionSlot(true)) return;
         if (!state.sessionId || state.sessionCompleted) {
           stopActiveSpeech();
@@ -5700,14 +6540,15 @@
       }
 
       async function startMicrophoneCapture() {
-        if (state.isSubmittingTurn) return;
+        if (state.isSubmittingTurn || state.isOpeningMic) return;
         if (state.isListening) {
           await finishAndSubmitRecording();
           return;
         }
-        if (state.isSpeaking) {
-          stopActiveSpeech();
-        }
+        if (state.isoDiagListening) stopDiagCapture(true);
+        if (state.isMicSelfTesting) stopTestMicrophoneCapture(true);
+        stopActiveSpeech();
+
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast(t('consent_banner'), true);
@@ -5720,101 +6561,249 @@
           stopActiveSpeech();
         }
 
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          const info = classifyMicError(new Error('MediaDevices unavailable'), -1);
           state.pendingRetry = true;
-          setVoicePhase('mic_error');
-          el('voiceStateText').textContent = t('st_mic_error');
-          showToast(t('st_mic_error'), true);
+          state.micDiag.lastError = info.diagText;
+          state.diag.lastError = info.diagText;
+          renderMicDiagnostics();
+          renderVoiceDiagnostics();
+          setVoicePhase('mic_error', info.summary);
+          el('voiceStateText').textContent = info.detail;
+          showToast(info.detail, true);
           return;
         }
 
-        state.isListening = true;
-        state.pendingRetry = false;
-        state.speechDetectedInTurn = false;
-        state.voicedFramesCount = 0;
-        state.recordStartedAt = Date.now();
-        state.lastSpeechRmsAt = Date.now();
-        state.recordedChunks = [];
-        state.mediaChunks = [];
+        // Create and resume AudioContext synchronously inside user click gesture before async permission await
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        let preCtx = null;
+        if (Ctx) {
+          try {
+            preCtx = new Ctx();
+            if (preCtx.state === 'suspended') {
+              preCtx.resume().catch(() => { });
+            }
+          } catch (_) {
+            preCtx = null;
+          }
+        }
+
+        const myOpenSeq = ++state.micOpenSeq;
+        state.isOpeningMic = true;
+        state.micDiag.lastError = 'None';
+        state.micDiag.audioContextState = preCtx ? preCtx.state : 'unavailable';
         el('btnStopVoice').disabled = false;
-        setVoicePhase('listening');
-        el('voiceStateText').textContent = t('voice_prompt_listening');
+        setVoicePhase('ready', 'Opening microphone');
+        el('voiceStateText').textContent = 'Opening microphone… Allow permission if prompted.';
+        renderMicDiagnostics();
 
         try {
-          state.mediaStream = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-          });
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          if (Ctx) {
-            state.audioContext = new Ctx();
-            state.sampleRate = state.audioContext.sampleRate || 16000;
-            const src = state.audioContext.createMediaStreamSource(state.mediaStream);
-            const analyser = state.audioContext.createAnalyser();
+          const stream = await requestResilientUserMedia(state.selectedMicDeviceId);
+          if (myOpenSeq !== state.micOpenSeq || !state.isOpeningMic) {
+            stream.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) { } });
+            if (preCtx && preCtx.state !== 'closed') { try { preCtx.close(); } catch (_) { } }
+            return;
+          }
+
+          const audioTrack = stream.getAudioTracks()[0];
+          if (!audioTrack || audioTrack.readyState !== 'live') {
+            stream.getTracks().forEach((tr) => { try { tr.stop(); } catch (_) { } });
+            throw Object.assign(new Error('Microphone audio track is not live'), { name: 'NotReadableError' });
+          }
+          audioTrack.enabled = true;
+          state.mediaStream = stream;
+
+          refreshMicInventoryAndPermission().catch(() => { });
+
+          state.recordedChunks = [];
+          state.mediaChunks = [];
+          state.pendingRetry = false;
+          state.speechDetectedInTurn = false;
+          state.speechFrameStreak = 0;
+          state.genuineSpeechMs = 0;
+          state.voicedFramesCount = 0;
+          state.noiseFloorRms = 0.004;
+          state.ambientSamplesSum = 0;
+          state.ambientSamplesCount = 0;
+
+          if (preCtx) {
+            state.audioContext = preCtx;
+            preCtx.onstatechange = () => {
+              state.micDiag.audioContextState = state.audioContext ? state.audioContext.state : 'closed';
+              scheduleMicDiagRender(true);
+            };
+            if (preCtx.state === 'suspended') {
+              await preCtx.resume().catch(() => { });
+            }
+            if (preCtx.state === 'suspended') {
+              state.micDiag.lastError = 'AudioContext suspended by browser policy; MediaRecorder capture still active';
+            }
+            state.sampleRate = preCtx.sampleRate || 48000;
+            const src = preCtx.createMediaStreamSource(stream);
+            const analyser = preCtx.createAnalyser();
             analyser.fftSize = 512;
             src.connect(analyser);
             state.analyserNode = analyser;
-            const vuBuf = new Float32Array(analyser.fftSize);
-            const tickVu = () => {
-              if (!state.isListening || !state.analyserNode) return;
-              state.analyserNode.getFloatTimeDomainData(vuBuf);
-              let sumSq = 0;
-              for (let i = 0; i < vuBuf.length; i += 1) sumSq += vuBuf[i] * vuBuf[i];
-              const rms = Math.sqrt(sumSq / vuBuf.length);
-              el('micLevelFill').style.width = Math.min(100, Math.round(rms * 420)) + '%';
-              if (el('voiceMedallion')) {
-                el('voiceMedallion').style.setProperty('--voice-amp', String(Math.min(1, Number((rms * 4.5).toFixed(3)))));
-              }
-              const nowMs = Date.now();
-              if (rms >= 0.025) {
-                state.speechDetectedInTurn = true;
-                state.voicedFramesCount += 1;
-                state.lastSpeechRmsAt = nowMs;
-                setVoicePhase('speech_detected');
-              } else if (state.speechDetectedInTurn && state.voicedFramesCount >= 8 && (nowMs - state.lastSpeechRmsAt) >= 2200) {
-                // Elder-safe endpointing: submits only after >130ms voiced speech + 2.2s quiet pause
-                finishAndSubmitRecording();
-                return;
-              } else if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 950) {
-                setVoicePhase('waiting');
-                el('voiceStateText').textContent = t('voice_prompt_waiting');
-              }
-              state.vuRafId = requestAnimationFrame(tickVu);
-            };
-            state.vuRafId = requestAnimationFrame(tickVu);
 
-            if (typeof MediaRecorder === 'undefined') {
-              state.scriptNode = state.audioContext.createScriptProcessor(4096, 1, 1);
-              state.gainNode = state.audioContext.createGain();
+            // Always run lightweight muted PCM safety buffer alongside MediaRecorder in case driver yields 0-byte compressed chunks
+            try {
+              state.scriptNode = preCtx.createScriptProcessor(4096, 1, 1);
+              state.gainNode = preCtx.createGain();
               state.gainNode.gain.value = 0;
               state.scriptNode.onaudioprocess = (ev) => {
                 if (!state.isListening) return;
                 state.recordedChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
-                if (state.recordedChunks.length > 64) state.recordedChunks.shift().fill(0);
+                if (state.recordedChunks.length > 240) state.recordedChunks.shift().fill(0);
               };
               src.connect(state.scriptNode);
               state.scriptNode.connect(state.gainNode);
-              state.gainNode.connect(state.audioContext.destination);
-            }
+              state.gainNode.connect(preCtx.destination);
+            } catch (_) { }
+          } else {
+            const trackSr = (audioTrack.getSettings && audioTrack.getSettings().sampleRate) || 48000;
+            state.sampleRate = trackSr;
           }
 
-          if (typeof MediaRecorder !== 'undefined') {
-            const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-            const mime = preferredTypes.find((mt) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(mt)) || '';
-            const mr = mime ? new MediaRecorder(state.mediaStream, { mimeType: mime }) : new MediaRecorder(state.mediaStream);
-            state.mediaRecorder = mr;
-            mr.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data); };
-            mr.start(100);
+          const trackDeviceLabel = audioTrack.label || 'Active physical microphone';
+          state.micDiag.selectedDevice = trackDeviceLabel;
+          state.micDiag.trackStatus = (audioTrack.muted ? 'Muted by hardware/OS · ' : 'Live · Unmuted · ') + state.sampleRate + ' Hz';
+          state.micDiag.audioContextState = state.audioContext ? state.audioContext.state : 'unavailable';
+          if (audioTrack.muted) {
+            state.micDiag.lastError = 'Microphone track is muted in OS/hardware';
+          }
+
+          audioTrack.onmute = () => {
+            state.micDiag.trackStatus = 'Muted by OS or hardware switch';
+            state.micDiag.lastError = 'Microphone muted during capture';
+            renderMicDiagnostics();
+            if (el('voiceStateText') && state.isListening) {
+              el('voiceStateText').textContent = 'Microphone is muted. Unmute your mic or tap again when finished.';
+            }
+          };
+          audioTrack.onunmute = () => {
+            state.micDiag.trackStatus = 'Live · Unmuted · ' + (state.sampleRate || 48000) + ' Hz';
+            state.ambientSamplesSum = 0;
+            state.ambientSamplesCount = 0;
+            renderMicDiagnostics();
+            if (el('voiceStateText') && state.isListening) {
+              el('voiceStateText').textContent = t('voice_prompt_listening');
+            }
+          };
+          audioTrack.onended = () => {
+            state.micDiag.trackStatus = 'Disconnected (track ended)';
+            state.micDiag.lastError = 'Microphone disconnected while listening';
+            renderMicDiagnostics();
+            if (state.isListening) {
+              finishAndSubmitRecording();
+            }
+          };
+
+          const mrSetup = createBestMediaRecorder(
+            stream,
+            (ev) => {
+              if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
+            },
+            (errEv) => {
+              state.micDiag.lastError = 'MediaRecorder error: ' + ((errEv && errEv.error && errEv.error.message) || 'error');
+              state.micDiag.recorderState = 'error';
+              renderMicDiagnostics();
+            }
+          );
+          state.mediaRecorder = mrSetup.recorder;
+          state.micDiag.recorderState = mrSetup.mode;
+          state.micDiag.selectedMime = mrSetup.mimeType;
+
+          state.isOpeningMic = false;
+          state.isListening = true;
+          state.recordStartedAt = Date.now();
+          state.lastVuTickAt = state.recordStartedAt;
+          state.lastSpeechRmsAt = state.recordStartedAt;
+          el('btnStopVoice').disabled = false;
+          setVoicePhase('listening');
+          el('voiceStateText').textContent = audioTrack.muted
+            ? 'Microphone appears muted. Unmute or tap to stop manually.'
+            : t('voice_prompt_listening');
+          renderMicDiagnostics();
+
+          if (state.analyserNode) {
+            const analyser = state.analyserNode;
+            const vuBuf = new Float32Array(analyser.fftSize);
+            const tickVu = () => {
+              if (!state.isListening || !state.analyserNode) return;
+              const nowMs = Date.now();
+              const dtMs = Math.max(0, Math.min(120, nowMs - (state.lastVuTickAt || nowMs)));
+              state.lastVuTickAt = nowMs;
+
+              state.analyserNode.getFloatTimeDomainData(vuBuf);
+              let sumSq = 0;
+              for (let i = 0; i < vuBuf.length; i += 1) sumSq += vuBuf[i] * vuBuf[i];
+              const rms = Math.sqrt(sumSq / vuBuf.length);
+              const vuPct = Math.min(100, Math.round(Math.sqrt(rms) * 260));
+              el('micLevelFill').style.width = vuPct + '%';
+              if (el('voiceMedallion')) {
+                el('voiceMedallion').style.setProperty('--voice-amp', String(Math.min(1, Number((Math.sqrt(rms) * 3.2).toFixed(3)))));
+              }
+              state.micDiag.liveAmplitude = vuPct + '% (RMS ' + rms.toFixed(4) + ')';
+              scheduleMicDiagRender(false);
+
+              const elapsedMs = nowMs - state.recordStartedAt;
+              if (elapsedMs <= 260 && rms < 0.04) {
+                state.ambientSamplesSum += rms;
+                state.ambientSamplesCount += 1;
+                if (state.ambientSamplesCount >= 3) {
+                  const est = state.ambientSamplesSum / state.ambientSamplesCount;
+                  state.noiseFloorRms = Math.max(0.002, Math.min(0.025, est));
+                }
+              }
+
+              const speechThresh = Math.max(0.011, Math.min(0.032, state.noiseFloorRms * 2.5));
+              if (rms >= speechThresh) {
+                state.speechFrameStreak += 1;
+                state.voicedFramesCount += 1;
+                if (state.speechFrameStreak >= 3) {
+                  state.genuineSpeechMs += dtMs;
+                  state.lastSpeechRmsAt = nowMs;
+                  if (state.genuineSpeechMs >= 120) {
+                    state.speechDetectedInTurn = true;
+                    setVoicePhase('speech_detected');
+                  }
+                }
+              } else {
+                state.speechFrameStreak = 0;
+                // Strictly prevent auto-endpointing until genuine sustained speech (>=500ms) has been heard
+                if (state.speechDetectedInTurn && state.genuineSpeechMs >= 500 && (nowMs - state.lastSpeechRmsAt) >= 2800) {
+                  finishAndSubmitRecording();
+                  return;
+                }
+                if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 1000) {
+                  setVoicePhase('waiting');
+                  el('voiceStateText').textContent = t('voice_prompt_waiting');
+                }
+              }
+              state.vuRafId = requestAnimationFrame(tickVu);
+            };
+            state.vuRafId = requestAnimationFrame(tickVu);
           }
 
           state.maxRecordTimer = setTimeout(() => {
             if (state.isListening) finishAndSubmitRecording();
-          }, 20000);
+          }, 22000);
         } catch (micErr) {
+          state.isOpeningMic = false;
+          if (preCtx && preCtx !== state.audioContext && preCtx.state !== 'closed') {
+            try { preCtx.close(); } catch (_) { }
+          }
           stopAllAudioCaptureAndZeroBuffer(true);
+          const inputs = await refreshMicInventoryAndPermission();
+          const info = classifyMicError(micErr, inputs.length);
           state.pendingRetry = true;
-          setVoicePhase('mic_error');
-          el('voiceStateText').textContent = t('st_mic_error');
-          showToast(t('st_mic_error'), true);
+          state.micDiag.lastError = info.diagText;
+          state.diag.lastError = info.diagText;
+          renderMicDiagnostics();
+          renderVoiceDiagnostics();
+          setVoicePhase('mic_error', info.summary);
+          el('voiceStateText').textContent = info.detail;
+          showToast(info.detail, true);
         }
       }
 
@@ -5939,8 +6928,12 @@
         document.querySelectorAll('.nav-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
             if (btn.dataset.tab !== 'tab-vitality') {
+              state.micOpenSeq += 1;
+              state.isOpeningMic = false;
               stopActiveSpeech();
-              stopAllAudioCaptureAndZeroBuffer();
+              stopAllAudioCaptureAndZeroBuffer(true);
+              stopDiagCapture(true);
+              stopTestMicrophoneCapture(true);
             }
             switchTab(btn.dataset.tab);
           });
@@ -5990,8 +6983,12 @@
         }
 
         const onPatientChange = async (newId) => {
+          state.micOpenSeq += 1;
+          state.isOpeningMic = false;
           stopActiveSpeech();
-          stopAllAudioCaptureAndZeroBuffer();
+          stopAllAudioCaptureAndZeroBuffer(true);
+          stopDiagCapture(true);
+          stopTestMicrophoneCapture(true);
           state.activePatientId = newId;
           state.sessionId = null;
           state.sessionCompleted = false;
@@ -6086,6 +7083,23 @@
           el('btnRetryIsolatedDiag').addEventListener('click', () => {
             if (!state.isoDiagListening) toggleIsolatedDiagnosticRecording();
           });
+        }
+        if (el('btnTestMicrophone')) {
+          el('btnTestMicrophone').addEventListener('click', toggleTestMicrophone);
+        }
+        if (el('btnRefreshMicDevices')) {
+          el('btnRefreshMicDevices').addEventListener('click', refreshMicInventoryAndPermission);
+        }
+        if (el('micDeviceSelect')) {
+          el('micDeviceSelect').addEventListener('change', (e) => {
+            state.selectedMicDeviceId = (e.target && e.target.value) || '';
+            const opt = e.target.options && e.target.options[e.target.selectedIndex];
+            state.micDiag.selectedDevice = opt ? opt.textContent : 'System default microphone';
+            renderMicDiagnostics();
+          });
+        }
+        if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+          navigator.mediaDevices.addEventListener('devicechange', refreshMicInventoryAndPermission);
         }
 
         el('btnStopVoice').addEventListener('click', async () => {
@@ -6323,13 +7337,17 @@
       }
 
       if ('serviceWorker' in navigator && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-        navigator.serviceWorker.register('/service-worker.js').catch(() => { });
+        navigator.serviceWorker.register('/service-worker.js').then((reg) => {
+          if (reg && typeof reg.update === 'function') reg.update().catch(() => { });
+        }).catch(() => { });
       }
 
       bindEvents();
       applyCaregiverLocalization(state.uiLang);
       renderConversation();
       renderVoiceDiagnostics();
+      renderMicDiagnostics();
+      refreshMicInventoryAndPermission();
       refreshAll(true);
     })();
   </script>

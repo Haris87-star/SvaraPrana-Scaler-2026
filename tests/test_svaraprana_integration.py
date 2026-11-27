@@ -1770,7 +1770,7 @@ def test_phase6_1_frontend_audio_unlock_seq_and_diagnostics_parity():
     sw_root = pathlib.Path("service-worker.js").read_text(encoding="utf-8")
     sw_pub = pathlib.Path("public/service-worker.js").read_text(encoding="utf-8")
     assert sw_root == sw_pub
-    assert "svaraprana-v6.1.0" in sw_root
+    assert "svaraprana-v6.3.0" in sw_root
     assert "event.request.mode === 'navigate'" in sw_root
 
     speak_idx = html_root.index("async function speakText(")
@@ -1889,3 +1889,61 @@ def test_phase6_2_regional_indicconformer_kn_te_and_diagnostic_readonly(client: 
     ov_after = client.get("/api/patients/amma_savithri/overview").json()
     assert [m["tablets_remaining"] for m in ov_after["medications"]] == stock_before
     assert len(ov_after["adherence_logs"]) == logs_before
+
+
+def test_phase6_3_live_mic_pipeline_guards_and_diagnostics(client: TestClient):
+    """Guards physical mic capture state machine, 11-tile mic diagnostics, and cache headers."""
+    import pathlib
+
+    html = pathlib.Path("index.html").read_text(encoding="utf-8")
+    pub_html = pathlib.Path("public/index.html").read_text(encoding="utf-8")
+    assert html == pub_html
+
+    for required_token in (
+        "micDiagnosticSection",
+        "micDiagnosticsGrid",
+        "btnTestMicrophone",
+        "micDeviceSelect",
+        "Microphone permission",
+        "Selected input device",
+        "Audio track active",
+        "MediaRecorder state",
+        "AudioContext state",
+        "Live amplitude",
+        "Recorded duration",
+        "Recorded bytes",
+        "Selected MIME type",
+        "Last microphone error",
+        "Backend upload status",
+        "state.isOpeningMic",
+        "requestResilientUserMedia",
+        "stopRecorderSafely",
+        "encodePcmChunksToWavBlob",
+        "classifyMicError",
+        "refreshMicInventoryAndPermission",
+        "toggleTestMicrophone",
+        "state.genuineSpeechMs >= 500",
+    ):
+        assert required_token in html, f"Missing Phase 6.3 token: {required_token}"
+
+    # Barge-in race protection: speakText sets isSpeaking before await fetch and checks recording flags
+    speak_idx = html.index("async function speakText(")
+    speak_block = html[speak_idx:speak_idx + 1800]
+    assert speak_block.index("state.isSpeaking = true;") < speak_block.index("fetch(")
+    assert "state.isListening || state.isOpeningMic" in speak_block
+
+    # Manual stop in acquireVoiceActionSlot bypasses debounce when actively listening
+    slot_idx = html.index("function acquireVoiceActionSlot(")
+    slot_block = html[slot_idx:slot_idx + 350]
+    assert "if (state.isListening) return true;" in slot_block
+
+    # Server sends no-store headers on index and service worker to prevent stale cached JS
+    r_idx = client.get("/")
+    assert r_idx.status_code == 200
+    assert "no-store" in r_idx.headers.get("cache-control", "").lower()
+
+    r_sw = client.get("/service-worker.js")
+    assert r_sw.status_code == 200
+    assert "no-store" in r_sw.headers.get("cache-control", "").lower()
+    assert "svaraprana-v6.3.0" in r_sw.text
+
