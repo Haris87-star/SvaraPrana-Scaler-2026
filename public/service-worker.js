@@ -3,11 +3,12 @@
  * Provides offline static asset caching and honest notification handling.
  */
 
-const CACHE_NAME = 'svaraprana-v3.0.0';
+const CACHE_NAME = 'svaraprana-v6.1.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
-  '/manifest.json'
+  '/manifest.json',
+  '/assets/icons/svaraprana-mark.svg'
 ];
 
 self.addEventListener('install', (event) => {
@@ -39,6 +40,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first for HTML/navigation so code updates take effect immediately without stale cache
+  const url = new URL(event.request.url);
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/service-worker.js') {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const cloned = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
+        }
+        return response;
+      }).catch(() => caches.match(event.request).then((c) => c || caches.match('/')))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then((cached) => {
       return cached || fetch(event.request).then((response) => {
@@ -65,8 +81,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/static/assets/icons/icon-192.svg',
-      badge: '/static/assets/icons/icon-192.svg',
+      icon: '/assets/icons/icon-192.svg',
+      badge: '/assets/icons/icon-192.svg',
       vibrate: [200, 100, 200],
       tag: 'svaraprana-caregiver-alert'
     })

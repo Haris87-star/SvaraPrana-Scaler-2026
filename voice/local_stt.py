@@ -129,6 +129,8 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
         return {
             "provider": self.name,
             "model": spec.model_id,
+            "multilingual": not spec.model_id.endswith(".en"),
+            "task": "transcribe",
             "license": spec.license_name,
             "ready": bool(cache_info["cached"]),
             "available": bool(cache_info["cached"]),
@@ -318,9 +320,6 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 enable_conservative_gain=True,
                 enable_gentle_denoising=enable_gentle_denoising,
             )
-            vad_segs = quality.get("vad_segments") if quality.get("vad_engine") == "silero_vad" else None
-            use_internal_vad = not bool(vad_segs)
-            whisper_audio = _slice_vad_segments_16k(audio_16k, vad_segs) if vad_segs else audio_16k
             vad_thresh = float(quality.get("vad_threshold_used", 0.45))
             vad_params = {
                 "threshold": vad_thresh,
@@ -331,23 +330,25 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "max_speech_duration_s": 28.0,
             }
 
+            # Phase 6.1 accuracy priority: pass full normalized 16k audio with beam_size=5,
+            # single fast fallback temperature (0.0, 0.25) to break repetition loops without multi-pass latency,
+            # and disable repetition_penalty/no_repeat_ngram_size which broke multi-byte Indic UTF-8 BPE tokens.
+            transcribe_kwargs: Dict[str, Any] = {
+                "language": req_lang,
+                "task": "transcribe",
+                "beam_size": 5,
+                "best_of": 2,
+                "temperature": (0.0, 0.25),
+                "condition_on_previous_text": False,
+                "compression_ratio_threshold": 2.4,
+                "vad_filter": True,
+                "vad_parameters": vad_params,
+            }
+
             with self._infer_semaphore:
                 t_stt0 = time.perf_counter()
                 try:
-                    segments_iter, info = model.transcribe(
-                        whisper_audio,
-                        language=req_lang,
-                        task="transcribe",
-                        beam_size=2,
-                        best_of=1,
-                        temperature=0.0,
-                        condition_on_previous_text=False,
-                        repetition_penalty=1.15,
-                        no_repeat_ngram_size=3,
-                        compression_ratio_threshold=2.2,
-                        vad_filter=use_internal_vad,
-                        vad_parameters=vad_params if use_internal_vad else None,
-                    )
+                    segments_iter, info = model.transcribe(audio_16k, **transcribe_kwargs)
                     segments = list(segments_iter)
                 except Exception as cuda_err:
                     if self._active_device == "cuda":
@@ -356,20 +357,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                         os.environ["SVARAPRANA_STT_DEVICE"] = "cpu"
                         try:
                             model = self._get_or_load_model()
-                            segments_iter, info = model.transcribe(
-                                whisper_audio,
-                                language=req_lang,
-                                task="transcribe",
-                                beam_size=2,
-                                best_of=1,
-                                temperature=0.0,
-                                condition_on_previous_text=False,
-                                repetition_penalty=1.15,
-                                no_repeat_ngram_size=3,
-                                compression_ratio_threshold=2.2,
-                                vad_filter=use_internal_vad,
-                                vad_parameters=vad_params if use_internal_vad else None,
-                            )
+                            segments_iter, info = model.transcribe(audio_16k, **transcribe_kwargs)
                             segments = list(segments_iter)
                         finally:
                             if prev_env is None:
@@ -378,26 +366,14 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                                 os.environ["SVARAPRANA_STT_DEVICE"] = prev_env
                     else:
                         raise cuda_err
-                finally:
-                    if whisper_audio is not audio_16k:
-                        zero_audio_buffer(whisper_audio)
 
-                # Edge recovery: if Silero VAD confirmed >= 0.20s voiced speech yet decoding produced no segments,
+                # Edge recovery: if Silero VAD confirmed >= 0.20s voiced speech yet internal VAD filtered segments,
                 # retry once on full normalized audio without internal VAD filtering.
                 if not segments and float(quality.get("voiced_duration_sec", 0.0)) >= 0.20:
-                    segments_iter, info = model.transcribe(
-                        audio_16k,
-                        language=req_lang,
-                        task="transcribe",
-                        beam_size=2,
-                        best_of=1,
-                        temperature=0.0,
-                        condition_on_previous_text=False,
-                        repetition_penalty=1.15,
-                        no_repeat_ngram_size=3,
-                        compression_ratio_threshold=2.2,
-                        vad_filter=False,
-                    )
+                    retry_kwargs = dict(transcribe_kwargs)
+                    retry_kwargs["vad_filter"] = False
+                    retry_kwargs.pop("vad_parameters", None)
+                    segments_iter, info = model.transcribe(audio_16k, **retry_kwargs)
                     segments = list(segments_iter)
                 stt_ms = round((time.perf_counter() - t_stt0) * 1000.0, 2)
 
@@ -412,7 +388,8 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
                 if no_speech >= 0.80 and avg_lp < -1.2:
                     continue
-                if comp_ratio > 2.8 and avg_lp < -1.0:
+                is_char_loop = len(txt) >= 24 and len(set(txt.replace(" ", ""))) <= 8
+                if (comp_ratio >= 3.2 and is_char_loop) or (comp_ratio > 2.8 and avg_lp < -1.0):
                     continue
                 kept_texts.append(txt)
                 # Heuristic confidence proxy (explicitly NOT a calibrated probability)
@@ -430,6 +407,9 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                     "transcribed": False,
                     "provider": self.name,
                     "model": spec.model_id,
+                    "multilingual": not spec.model_id.endswith(".en"),
+                    "task": "transcribe",
+                    "requested_language": req_lang or "auto",
                     "transcript": "",
                     "confidence": 0.0,
                     "confidence_source": "whisper_avg_logprob_no_speech_proxy",
@@ -450,6 +430,9 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "transcribed": True,
                 "provider": self.name,
                 "model": spec.model_id,
+                "multilingual": not spec.model_id.endswith(".en"),
+                "task": "transcribe",
+                "requested_language": req_lang or "auto",
                 "transcript": transcript,
                 "confidence": mean_conf,
                 "confidence_source": "whisper_avg_logprob_no_speech_proxy",
@@ -458,6 +441,7 @@ class LocalFasterWhisperSTT(BaseSTTProvider):
                 "duration_sec": duration_sec,
                 "inference_ms": elapsed_ms,
                 "stt_ms": stt_ms,
+                "latency_ms": stt_ms,
                 "device": self._active_device,
                 "compute_type": self._active_compute_type,
                 "audio_quality": quality,

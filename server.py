@@ -49,6 +49,7 @@ from voice.intent_nlu import (
     VoiceConversationEngine,
     classify_multilingual_intent,
     get_localized_system_message,
+    normalize_language_code,
     transcribe_audio_if_configured,
 )
 from voice.offline_tts import OfflineTTSError
@@ -548,15 +549,17 @@ def update_patient_consent(patient_id: str, req: ConsentRequest):
 
 @app.patch("/api/patients/{patient_id}/languages")
 def update_patient_languages_endpoint(patient_id: str, req: PatientLanguagesRequest):
-    if req.elder_language and req.elder_language.lower() not in SUPPORTED_LANGUAGES:
+    elder_lang = normalize_language_code(req.elder_language, fallback=None) if req.elder_language else None
+    caregiver_lang = normalize_language_code(req.caregiver_language, fallback=None) if req.caregiver_language else None
+    if req.elder_language and not elder_lang:
         raise HTTPException(status_code=400, detail=f"Unsupported elder_language: {req.elder_language}")
-    if req.caregiver_language and req.caregiver_language.lower() not in SUPPORTED_LANGUAGES:
+    if req.caregiver_language and not caregiver_lang:
         raise HTTPException(status_code=400, detail=f"Unsupported caregiver_language: {req.caregiver_language}")
     try:
         patient = get_db().update_patient_languages(
             patient_id,
-            elder_language=req.elder_language,
-            caregiver_language=req.caregiver_language,
+            elder_language=elder_lang,
+            caregiver_language=caregiver_lang,
         )
         return {"status": "LANGUAGES_UPDATED", "patient": patient}
     except ValueError as exc:
@@ -982,9 +985,8 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     if not patient or not patient.get("consent_voice"):
         raise HTTPException(status_code=403, detail="Voice consent is required for this session")
 
-    effective_lang = (req.language or session["language"] or "kn").lower()
-    if effective_lang not in SUPPORTED_LANGUAGES:
-        effective_lang = session["language"]
+    sess_lang = normalize_language_code(session.get("language"), fallback="kn") or "kn"
+    effective_lang = normalize_language_code(req.language, fallback=sess_lang) or sess_lang
 
     transcript = clean_text(req.transcript, 1000) if req.transcript else None
     acoustic_summary: Optional[Dict[str, Any]] = None
@@ -1091,6 +1093,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
     if req.expected_medicines:
         meds = [{"id": None, "name": m, "dosage": "", "slot": "Daily", "routine_anchor": ""} for m in req.expected_medicines]
 
+    req_lang = normalize_language_code(req.language, fallback="kn") or "kn"
     transcript = clean_text(req.transcript, 1000) if req.transcript else ""
     stt_provider = "client_speech_api"
     stt_res: Optional[Dict[str, Any]] = None
@@ -1100,10 +1103,10 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
         audio: Optional[np.ndarray] = None
         try:
             audio, fs = decode_audio_payload(audio_base64=req.audio_base64, sample_rate=req.sample_rate, target_sr=16000)
-            audio_quality = assess_audio_quality(audio, fs=fs, language=req.language)
+            audio_quality = assess_audio_quality(audio, fs=fs, language=req_lang)
             stt_res = get_voice_router().stt_provider.transcribe(
                 b"",
-                language=req.language,
+                language=req_lang,
                 sample_rate=fs,
                 audio_array=audio,
                 quality_report=audio_quality,
@@ -1130,7 +1133,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
 
     nlu = classify_multilingual_intent(
         transcript=transcript,
-        language=req.language,
+        language=req_lang,
         medications=meds,
         dtmf_digit=req.dtmf_digit,
     )
@@ -1141,7 +1144,7 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
         "stt_provider": stt_provider,
         "stt_details": stt_res,
         "audio_quality": audio_quality,
-        "language": req.language,
+        "language": req_lang,
         "transcript": transcript,
         "nlu": nlu,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

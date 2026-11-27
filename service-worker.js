@@ -3,7 +3,7 @@
  * Provides offline static asset caching and honest notification handling.
  */
 
-const CACHE_NAME = 'svaraprana-v5.0.0';
+const CACHE_NAME = 'svaraprana-v6.1.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -37,6 +37,21 @@ self.addEventListener('fetch', (event) => {
   // Always fetch fresh for API requests
   if (event.request.url.includes('/api/')) {
     event.respondWith(fetch(event.request));
+    return;
+  }
+
+  // Network-first for HTML/navigation so code updates take effect immediately without stale cache
+  const url = new URL(event.request.url);
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/service-worker.js') {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const cloned = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, cloned));
+        }
+        return response;
+      }).catch(() => caches.match(event.request).then((c) => c || caches.match('/')))
+    );
     return;
   }
 

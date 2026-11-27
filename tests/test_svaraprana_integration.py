@@ -1560,3 +1560,231 @@ def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: Te
     assert "followupLastSuccessBadge" not in html_root
     assert "acquireVoiceActionSlot" in html_root
     assert "btnCorrectLastConfirm" in html_root
+
+
+def _encode_wav_to_webm_opus(wav_bytes: bytes) -> bytes:
+    """Encodes synthesized WAV bytes to 48 kHz mono WebM/Opus matching browser MediaRecorder."""
+    import av
+    from scipy import signal
+    from dsp.acoustic_features import decode_audio_bytes
+
+    arr, sr = decode_audio_bytes(wav_bytes)
+    arr48 = signal.resample_poly(arr, 48000, sr).astype(np.float32)
+    pcm_s16 = (np.clip(arr48, -0.999, 0.999) * 32767.0).astype(np.int16).reshape(1, -1)
+    buf = io.BytesIO()
+    with av.open(buf, mode="w", format="webm") as cont:
+        stream = cont.add_stream("libopus", rate=48000)
+        stream.layout = "mono"
+        frame = av.AudioFrame.from_ndarray(pcm_s16, format="s16", layout="mono")
+        frame.sample_rate = 48000
+        for pkt in stream.encode(frame):
+            cont.mux(pkt)
+        for pkt in stream.encode(None):
+            cont.mux(pkt)
+    return buf.getvalue()
+
+
+def test_phase6_1_multilingual_15_sentence_stt_tts_and_safety(client):
+    """Verifies all 15 utterances across 5 languages end-to-end with real TTS + WebM/Opus + Whisper Small."""
+    from voice.providers import get_voice_router
+
+    router = get_voice_router()
+    assert router.get_stt_status()["ready"] is True, "Offline multilingual Faster-Whisper Small must be ready"
+    tts_status = router.get_tts_status()
+    assert tts_status["ready"] is True
+
+    test_cases = {
+        "kn": ("kn-IN", [
+            ("ಹೌದು, ನಾನು ಬೆಳಗಿನ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿದ್ದೇನೆ.", "taken"),
+            ("ಇಲ್ಲ, ನಾನು ಇನ್ನೂ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿಲ್ಲ.", "not_taken"),
+            ("ನನಗೆ ನೆನಪಿಲ್ಲ.", "uncertain"),
+        ]),
+        "ta": ("ta-IN", [
+            ("ஆமாம், நான் காலை மாத்திரையை எடுத்துக்கொண்டேன்.", "taken"),
+            ("இல்லை, நான் இன்னும் மாத்திரை எடுக்கவில்லை.", "not_taken"),
+            ("எனக்கு ஞாபகம் இல்லை.", "uncertain"),
+        ]),
+        "te": ("te-IN", [
+            ("అవును, నేను ఉదయం మాత్ర వేసుకున్నాను.", "taken"),
+            ("లేదు, నేను ఇంకా మాత్ర వేసుకోలేదు.", "not_taken"),
+            ("నాకు గుర్తు లేదు.", "uncertain"),
+        ]),
+        "hi": ("hi-IN", [
+            ("हाँ, मैंने सुबह की दवाई ले ली है।", "taken"),
+            ("नहीं, मैंने अभी तक दवाई नहीं ली है।", "not_taken"),
+            ("मुझे याद नहीं है।", "uncertain"),
+        ]),
+        "en": ("en-IN", [
+            ("Yes, I took my morning medicine.", "taken"),
+            ("No, I haven't taken my medicine yet.", "not_taken"),
+            ("I don't remember.", "uncertain"),
+        ]),
+    }
+
+    for idx_lang, (lang, (bcp47, utterances)) in enumerate(test_cases.items()):
+        # Ensure clean baseline patient with 3 scheduled doses and sufficient stock
+        ov0 = client.get("/api/patients/amma_savithri/overview").json()
+        med0 = ov0["medications"][0]
+        if med0["taken_today"]:
+            client.post(
+                "/api/adherence/log",
+                json={
+                    "patient_id": "amma_savithri",
+                    "medication_id": med0["id"],
+                    "slot_name": med0["slot"],
+                    "medication_name": f"{med0['name']} {med0.get('dosage', '')}".strip(),
+                    "status": "SKIPPED_OR_PENDING",
+                    "confirmation_method": "test_reset",
+                    "idempotency_key": f"reset_p61_{lang}_{idx_lang}",
+                },
+            )
+
+        for utt_idx, (sentence, expected_kind) in enumerate(utterances, 1):
+            tts_out = client.post(
+                "/api/tts/synthesize",
+                json={"text": sentence, "language": bcp47, "patient_id": "amma_savithri", "codec": "wav"},
+            )
+            assert tts_out.status_code == 200
+            tts_json = tts_out.json()
+            assert len(tts_json["audio_base64"]) > 100
+            wav_b = base64.b64decode(tts_json["audio_base64"])
+            webm_b = _encode_wav_to_webm_opus(wav_b)
+            webm_b64 = base64.b64encode(webm_b).decode("ascii")
+
+            med_before = client.get("/api/patients/amma_savithri/overview").json()["medications"][0]
+            stock_before = med_before["tablets_remaining"]
+
+            sess = client.post(
+                "/api/voice/session/start",
+                json={"patient_id": "amma_savithri", "language": bcp47, "mode": "microphone"},
+            )
+            assert sess.status_code == 200
+            sid = sess.json()["session_id"]
+
+            turn_resp = client.post(
+                f"/api/voice/session/{sid}/turn",
+                json={
+                    "audio_base64": webm_b64,
+                    "sample_rate": 48000,
+                    "language": bcp47,
+                    "request_id": f"p61_{lang}_{utt_idx}_{idx_lang}",
+                },
+            )
+            assert turn_resp.status_code == 200
+            tj = turn_resp.json()
+            stt = tj["stt_provider"]
+            assert stt["transcribed"] is True, f"Failed transcription for {lang} #{utt_idx}: {stt}"
+            assert stt["multilingual"] is True
+            assert stt["task"] == "transcribe"
+            assert stt["requested_language"] == lang
+            assert stt["transcript"].strip() != ""
+
+            intent = tj["nlu"]["intent"]
+            med_after = client.get("/api/patients/amma_savithri/overview").json()["medications"][0]
+            if expected_kind == "taken":
+                assert intent in ("CONFIRM_TAKEN", "AFFIRMATIVE_PENDING_CONFIRMATION"), (
+                    f"[{lang} #{utt_idx}] expected affirmative/taken, got {intent} from {stt['transcript']!r}"
+                )
+                if intent == "AFFIRMATIVE_PENDING_CONFIRMATION" or tj["session"]["current_step"] in ("PENDING_CONFIRMATION", "GENTLE_CLARIFICATION", "MANUAL_FALLBACK_OFFERED"):
+                    assert med_after["tablets_remaining"] == stock_before
+                    conf_resp = client.post(
+                        f"/api/voice/session/{sid}/turn",
+                        json={"dtmf_digit": "1", "language": bcp47, "request_id": f"p61_{lang}_{utt_idx}_confirm"},
+                    )
+                    assert conf_resp.status_code == 200
+                    med_after = client.get("/api/patients/amma_savithri/overview").json()["medications"][0]
+                assert med_after["tablets_remaining"] == stock_before - 1
+                # Undo so negative/uncertain tests run against the same first dose cleanly
+                undo_r = client.post(
+                    f"/api/voice/session/{sid}/turn",
+                    json={"transcript": "Sorry, I made a mistake, I actually have not taken it", "request_id": f"p61_{lang}_{utt_idx}_undo"},
+                )
+                assert undo_r.status_code == 200
+                med_reset = client.get("/api/patients/amma_savithri/overview").json()["medications"][0]
+                assert med_reset["taken_today"] is False
+                assert med_reset["tablets_remaining"] == stock_before
+            elif expected_kind == "not_taken":
+                assert intent in ("DENY_OR_SKIPPED", "NEGATIVE_REPORTED", "UNCERTAIN_RESPONSE", "UNCLEAR"), (
+                    f"[{lang} #{utt_idx}] negation misclassified as {intent} ({stt['transcript']!r})"
+                )
+                assert intent != "CONFIRM_TAKEN"
+                assert med_after["taken_today"] == med_before["taken_today"]
+                assert med_after["tablets_remaining"] == stock_before
+            else:
+                assert intent in ("UNCERTAIN_RESPONSE", "CLARIFICATION_NEEDED", "UNCLEAR", "REQUEST_REPEAT"), (
+                    f"[{lang} #{utt_idx}] uncertain speech dangerously classified as {intent} ({stt['transcript']!r})"
+                )
+                assert intent != "CONFIRM_TAKEN"
+                assert med_after["taken_today"] == med_before["taken_today"]
+                assert med_after["tablets_remaining"] == stock_before
+
+
+def test_phase6_1_clarification_latch_recovery_and_bcp47_normalization(client):
+    """Ensures clarification_attempts >= 3 never permanently traps subsequent valid confirmations or DTMF."""
+    lang_patch = client.patch(
+        "/api/patients/amma_savithri/languages",
+        json={"elder_language": "kn-IN", "caregiver_language": "en-IN"},
+    )
+    assert lang_patch.status_code == 200
+    assert lang_patch.json()["patient"]["language"] == "kn"
+    assert lang_patch.json()["patient"]["caregiver_language"] == "en"
+
+    start = client.post(
+        "/api/voice/session/start",
+        json={"patient_id": "amma_savithri", "language": "te-IN", "mode": "microphone"},
+    )
+    assert start.status_code == 200
+    assert start.json()["language"] == "te"
+    sid = start.json()["session_id"]
+
+    # Trigger 3 consecutive unclear utterances to reach UNABLE_TO_COMPLETE
+    for i in range(3):
+        r = client.post(
+            f"/api/voice/session/{sid}/turn",
+            json={"transcript": f"blabla xyzfoo noise {i}", "language": "te-IN", "request_id": f"latch_u_{i}"},
+        )
+        assert r.status_code == 200
+    assert r.json()["session"]["current_step"] == "UNABLE_TO_COMPLETE"
+    assert r.json()["session"]["context"]["clarification_attempts"] == 3
+
+    # Valid confirmation or language change after hitting 3 clarifications must recover cleanly (resetting counter)
+    recover = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"dtmf_digit": "1", "language": "te-IN", "request_id": "latch_recover_dtmf"},
+    )
+    assert recover.status_code == 200
+    rj = recover.json()
+    assert rj["nlu"]["intent"] == "CONFIRM_TAKEN"
+    assert rj["session"]["context"]["clarification_attempts"] == 0
+    assert rj["session"]["current_step"] != "UNABLE_TO_COMPLETE"
+
+
+def test_phase6_1_frontend_audio_unlock_seq_and_diagnostics_parity():
+    """Guards against speechSeq cancellation race, missing autoplay unlock, or stale SW caches."""
+    import pathlib
+
+    html_root = pathlib.Path("index.html").read_text(encoding="utf-8")
+    html_pub = pathlib.Path("public/index.html").read_text(encoding="utf-8")
+    assert html_root == html_pub
+
+    sw_root = pathlib.Path("service-worker.js").read_text(encoding="utf-8")
+    sw_pub = pathlib.Path("public/service-worker.js").read_text(encoding="utf-8")
+    assert sw_root == sw_pub
+    assert "svaraprana-v6.1.0" in sw_root
+    assert "event.request.mode === 'navigate'" in sw_root
+
+    speak_idx = html_root.index("async function speakText(")
+    speak_body = html_root[speak_idx:speak_idx + 1200]
+    stop_pos = speak_body.index("stopActiveSpeech();")
+    seq_pos = speak_body.index("const mySeq = ++state.speechSeq;")
+    assert stop_pos < seq_pos, "stopActiveSpeech() MUST execute before ++state.speechSeq"
+
+    for token in (
+        "unlockBrowserAudio",
+        "btnTestProfileVoice",
+        "testVoiceStatusBadge",
+        "voiceDiagnosticsGrid",
+        "audio_playback_failed",
+        "normalizeSpokenLang",
+    ):
+        assert token in html_root

@@ -28,6 +28,16 @@ SUPPORTED_LANGUAGES: Dict[str, Dict[str, str]] = {
     "en": {"name": "English (India)", "bcp47": "en-IN", "twilio_lang": "en-IN"},
 }
 
+
+def normalize_language_code(language: Optional[str], fallback: Optional[str] = "kn") -> Optional[str]:
+    """Normalize BCP-47/regional UI tags (e.g. kn-IN -> kn) onto supported short codes."""
+    raw = (language or "").strip().lower().replace("_", "-")
+    if raw:
+        base = raw.split("-")[0]
+        if base in SUPPORTED_LANGUAGES:
+            return base
+    return fallback if (fallback is None or fallback in SUPPORTED_LANGUAGES) else "kn"
+
 SCRIPT_RANGES = {
     "kn": (0x0C80, 0x0CFF),
     "ta": (0x0B80, 0x0BFF),
@@ -151,14 +161,14 @@ NEGATION_PATTERNS = [
     r"\bhaven'?t\b", r"\bhave\s*not\b", r"\bskip(?:ped)?\b", r"\bmissed\b", r"\bnever\s*took\b",
     r"\bnot\s*taken\b", r"\bforgot\b", r"\bforget\b", r"\bwill\s+take\s+later\b",
     r"\bnahi\b", r"\bnahin\b", r"\bna\b", r"\bmat\b", r"\bbhool\b", r"\bbaad\s*mein\b",
-    r"नहीं\s*(?:ली|खाई|लिया|खाया)?", r"नही", r"भूल", r"बाकी\s*है", r"अभी\s*नहीं",
+    r"नहीं\s*(?:ली|खाई|लिया|खाया)?", r"नही", r"नाही", r"भूल", r"बाकी\s*है", r"अभी\s*नहीं",
     r"\billa\b", r"\bbeda\b", r"\btegollilla\b", r"\btegedukondilla\b", r"\bmaretubitte\b", r"\bmaretu\b",
-    r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ತಗೊಂಡಿಲ್ಲ", r"ಇಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ", r"इल्ल", r"तगोंडिल्ल", r"बेडा",
+    r"ತೆಗೆದುಕೊಂಡಿಲ್ಲ", r"ತಗೊಂಡಿಲ್ಲ", r"ಇಲ್ಲ", r"ಮರೆತು", r"ಬೇಡ", r"इल्ल", r"इल्ला", r"तगोंडिल्ल", r"(?:तगे|त्गे)दू\s*कों?दिला", r"कोंटीला", r"बेडा",
     r"\billai\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bedukkavillai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
     r"எடுக்கவில்லை", r"சாப்பிடவில்லை", r"போடவில்லை", r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
     r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bteesukoledu\b", r"\bmarchipoyanu\b",
     r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను",
-    r"लेदु", r"लेद", r"लेएद", r"लेएदु", r"लेएदू", r"कादु", r"वेस्को\s*लेएदू?", r"वेसुकोलेदु", r"तीसुकोलेदु", r"इलला", r"तगूंदिल्ला",
+    r"लेदु", r"लेद", r"लेएद", r"लेएदु", r"लेएदू", r"लैगु", r"कादु", r"वेस्को\s*लेएदू?", r"विसको\s*लैगु", r"वेसुकोलेदु", r"तीसुकोलेदु", r"इलला", r"तगूंदिल्ला",
 ]
 
 UNCERTAIN_PATTERNS = [
@@ -166,22 +176,23 @@ UNCERTAIN_PATTERNS = [
     r"\bi\s*guess\b", r"\bconfused\b", r"\bum+\b", r"\buh+\b", r"\bperhaps\b", r"\bmight\s+have\b", r"\bprobably\b",
     r"\bshayad\b", r"\byaad\s*nahi\b", r"\bpata\s*nahi\b", r"\bli\s*hogi\b", r"\blagta\s*hai\b",
     r"शायद", r"याद\s*नहीं", r"पता\s*नहीं", r"ली\s*होगी", r"लगता\s*है",
-    r"\bgottilla\b", r"\bnenapilla\b", r"\banisutte\b", r"ಗೊತ್ತಿಲ್ಲ", r"ನೆನಪಿಲ್ಲ", r"ಅನಿಸುತ್ತೆ", r"ಅನ್ಸುತ್ತೆ", r"ಅನ್ನಿಸುತ್ತೆ", r"ಇರಬಹುದು",
-    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நியாபகம்", r"எடுத்தேனா",
-    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తులేదు", r"లేదో", r"వేసుకున్నట్టు",
+    r"\bga?ottilla\b", r"\bgottilla\b", r"\bnenapilla\b", r"\banisutte\b", r"ಗೊತ್ತಿಲ್ಲ", r"ನೆನಪಿಲ್ಲ", r"ಅನಿಸುತ್ತೆ", r"ಅನ್ಸುತ್ತೆ", r"ಅನ್ನಿಸುತ್ತೆ", r"ಇರಬಹುದು",
+    r"(?:नेना|नें|नेन|ने\s*ना)\s*पिल्ल", r"(?:नन|नना|नाना)\s*गे\s*(?:ने\s*ना|नेन|नेना)\s*पिल्ल", r"गेनेन\s*पिल्ला", r"नहींने\s*पिल्ला", r"गोट्टिल्ल",
+    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நினைப்பகம்", r"ஞாபகம்", r"நியாபகம்", r"நியாப்பகம்", r"நியாபாகம்", r"நேபகம்", r"நெபகம்", r"நாபகம்", r"நாப்பாக", r"நினைப்பத\S*", r"நின்ப\S*", r"எடுத்தேனா",
+    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తు\s*లేదు", r"గుర్తులేదు", r"లేదో", r"వేసుకున్నట్టు", r"गुर्त[ोूु]\s*ले[एई]?दू?", r"गुर्त्त[ोूु]\s*ले[एई]?दू?", r"गुर्ट्त?[ोूु]\s*ले[एई]?दू?", r"गुर्तु\s*लेदु", r"गर्त[ोूु]\s*ले[एई]?(?:दू|दु)", r"गरत्तू\s*ले[एई]?दू?", r"गु[ड़र]्?त्त?[ोूु]\s*ले[ईए]?दू?", r"नाको?\s*(?:गुर्त|गुर्त्त|गुर्ट|गरत्तू|गुड़)",
 ]
 
 AFFIRMATIVE_PATTERNS = [
     r"\byes\b", r"\byeah\b", r"\byep\b", r"\btaken\b", r"\btook\b", r"\bhad\s+it\b",
     r"\bdone\b", r"\bconfirmed\b", r"\bpress\s*1\b", r"\bdtmf\s*1\b",
     r"\bhaan\b", r"\bha\b", r"\bji\b", r"\ble\s*li\b", r"\bkha\s*li\b", r"\bli\s*hai\b", r"\bli\s*thi\b",
-    r"हाँ", r"हां", r"(?:^|\s)हा(?:\s|[.,!?]|$)", r"ले\s*ली", r"लेली", r"लिली\s*है", r"(?:दवाई|दर्वाई|दर्वायी)\s*(?:ली|लिली)", r"खा\s*ली", r"हो\s*गया",
+    r"हाँ", r"हां", r"(?:^|\s)हा(?:\s|[.,!?]|$)", r"ले\s*ली", r"लेली", r"लिली\s*है", r"(?:दवाई|दर्वाई|दर्वायी)\s*(?:ली|लिली|लेली)", r"खा\s*ली", r"हो\s*गया",
     r"\bhaudu\b", r"\bhoudu\b", r"\btagonde\b", r"\btegedukonde\b", r"\btegondidini\b", r"\baytu\b",
-    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"आउदू", r"अवूदू", r"(?:^|\s)(?:अदू|अवुद|अवुदु|आउ)(?:\s|[.,!?]|$)", r"तो\s*(?:गुं?दे|गोंदे|गोंडे)", r"त्त\s*कों?दे", r"तोग[ोंूु]ं?दे", r"तगोंडे", r"तगोंदे", r"तगे", r"आय्तु", r"आइत्तु",
+    r"ಹೌದು", r"ತೆಗೆದುಕೊಂಡೆ", r"ತೆಗೆದುಕೊಂಡಿದ್ದೇನೆ", r"ತಗೊಂಡೆ", r"ಆಯ್ತು", r"हौदु", r"हाउदु", r"आउदू", r"अवूदू", r"अवूदु", r"(?:^|\s)(?:अदू|अदु|अगु|अग|अवुद|अवुदु|आउ)(?:,|\s|[.!?]|$)", r"तो\s*(?:गुं?दे|गोंदे|गोंडे)", r"त्त\s*कों?दे", r"तोग[ोंूु]ं?दे", r"(?:तगे|तग|देगे)दू?\s*(?:को|कु)ं?[दट]िदेने", r"(?:तगे|तग|देगे)दू?\s*कुनिदेने", r"कों?टिदेने", r"देखेदू\s*कुं?टिदेने", r"तगोंडे", r"तगोंदे", r"तगे", r"आय्तु", r"आइत्तु",
     r"\baam\b", r"\baama\b", r"\beduthuten\b", r"\bsaapten\b", r"\bsaapittachu\b", r"\bpotten\b",
-    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"சாப்பிட்டேன்", r"சாப்பிட்டாச்சு", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
+    r"ஆம்", r"ஆமாம்", r"எடுத்துட்டேன்", r"எடுத்துக்கொண்டே", r"சாப்பிட்டேன்", r"சாப்பிட்டாச்சு", r"போட்டேன்", r"आमाम्", r"साप्पिट्टेन",
     r"\bavunu\b", r"\bveskunna\b", r"\bvesukunnanu\b", r"\bteesukunna\b", r"\bayindi\b",
-    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"अवनु", r"वेस्कुन्ना", r"वेस्कुननु", r"वेस्कून",
+    r"అవును", r"వేసుకున్నాను", r"తీసుకున్నాను", r"అయింది", r"अव\s*नु", r"अवनु", r"आवनु", r"आउनु", r"वेस्कुन्ना", r"वेस्कुनानु", r"वेस्कुननु", r"वेस्कून", r"वेस\s*कुनानु", r"वेस्को\s*नानु", r"तीस्कुलना", r"तीसुकुन्ना",
 ]
 
 ALL_MEDS_KEYWORDS = [
@@ -992,9 +1003,7 @@ class VoiceConversationEngine:
         meds = self.db.list_medications(patient_id)
         pending = [m for m in meds if not m.get("taken_today")]
         active_med = pending[0] if pending else (meds[0] if meds else None)
-        lang = (language or patient.get("language") or "kn").lower()
-        if lang not in SUPPORTED_LANGUAGES:
-            lang = "en"
+        lang = normalize_language_code(language or patient.get("language") or "kn", fallback="en") or "en"
 
         care_circle = self.db.list_care_circle(patient_id)
         caregiver_name = care_circle[0]["name"] if care_circle else LOCALIZED_CAREGIVER_DEFAULT.get(lang, "your caregiver")
@@ -1051,8 +1060,8 @@ class VoiceConversationEngine:
         patient = self.db.get_patient(session["patient_id"])
         if not patient:
             raise ValueError("Patient no longer exists")
-        lang = (language or "kn").lower()
-        if lang not in SUPPORTED_LANGUAGES:
+        lang = normalize_language_code(language or "kn", fallback=None)
+        if not lang:
             raise ValueError(f"Unsupported language: {language}")
         ctx = dict(session["context"])
         med_label = ctx.get("active_medication_name", "daily medication")
@@ -1139,9 +1148,7 @@ class VoiceConversationEngine:
         if ctx.get("patient_id") and ctx["patient_id"] != patient["id"]:
             raise PermissionError("Conversation context patient mismatch.")
 
-        lang = (override_language or session["language"] or "kn").lower()
-        if lang not in SUPPORTED_LANGUAGES:
-            lang = "kn"
+        lang = normalize_language_code(override_language or session["language"] or "kn", fallback="kn") or "kn"
         reply_lang = lang if lang in PROMPTS else "en"
 
         meds = self.db.list_medications(patient["id"])
@@ -1348,6 +1355,8 @@ class VoiceConversationEngine:
             ctx["pending_question"] = "MEDICAL_GUARDRAIL"
 
         elif intent == "CHANGE_LANGUAGE":
+            ctx["clarification_attempts"] = 0
+            ctx["silence_retries"] = 0
             new_lang = nlu.get("target_language") or reply_lang
             if new_lang in SUPPORTED_LANGUAGES:
                 reply_lang = new_lang
@@ -1415,6 +1424,8 @@ class VoiceConversationEngine:
                     logged_records.append(rec)
                     state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
                 ctx["pending_confirmation"] = None
+                ctx["clarification_attempts"] = 0
+                ctx["silence_retries"] = 0
                 ctx["last_confirmed_medication_id"] = None
                 ctx["last_confirmed_medication_name"] = None
                 ctx["all_medications_confirmed_today"] = False
@@ -1609,6 +1620,8 @@ class VoiceConversationEngine:
                     ctx["last_confirmed_medication_name"] = m_name
                     ctx["last_confirmed_slot"] = m["slot"]
             ctx["pending_confirmation"] = None
+            ctx["clarification_attempts"] = 0
+            ctx["silence_retries"] = 0
             refreshed_meds = self.db.list_medications(patient["id"])
             remaining = [m for m in refreshed_meds if not m.get("taken_today")]
             if remaining and len(targets) == 1:
@@ -1711,6 +1724,8 @@ class VoiceConversationEngine:
                 )
                 state_map[str(m["id"])] = "REPORTED_NOT_TAKEN"
             ctx["pending_confirmation"] = None
+            ctx["clarification_attempts"] = 0
+            ctx["silence_retries"] = 0
             self.db.create_reminder(
                 {
                     "patient_id": patient["id"],

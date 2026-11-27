@@ -1645,6 +1645,13 @@
               <div id="acousticMetricsGrid" class="metric-grid">
                 <div class="metric-tile"><div class="metric-label" data-i18n="signal_status_lbl">Signal status</div><div class="metric-value" data-i18n="awaiting_sample">Awaiting audio check</div></div>
               </div>
+              <div id="voiceDiagnosticsBox" style="margin-top:12px;">
+                <div class="section-heading" style="margin-bottom:8px;">
+                  <h4 style="font-size:0.95rem;margin:0;" data-i18n="diag_title">Live voice pipeline diagnostics</h4>
+                  <span id="diagStatusBadge" class="badge">Active</span>
+                </div>
+                <div id="voiceDiagnosticsGrid" class="metric-grid"></div>
+              </div>
               <div id="hesitationGuidanceBox" class="notice" data-i18n="hesitation_note">
                 Short pauses are normal. Signal clarity notes help adapt speech timing cleanly.
               </div>
@@ -1872,6 +1879,10 @@
                     <option value="en">English (India · en-IN)</option>
                   </select>
                   <span class="item-sub" data-i18n="elder_lang_hint">Sets what the companion speaks and understands during check-ins.</span>
+                  <div class="btn-row" style="margin-top:8px;">
+                    <button id="btnTestProfileVoice" class="btn btn-secondary btn-sm" type="button" data-i18n="btn_test_voice">Test voice</button>
+                    <span id="testVoiceStatusBadge" class="badge" data-i18n="test_voice_idle">Ready to test</span>
+                  </div>
                 </div>
 
                 <div class="form-field">
@@ -2252,7 +2263,14 @@
           toast_pref_saved: 'Your preferences are saved automatically.',
           toast_profile_saved: 'Profile details updated.',
           toast_sos_sim: 'Simulated 108 drill recorded. No ambulance was contacted.',
-          toast_data_deleted: 'Recorded care telemetry cleared for this profile.'
+          toast_data_deleted: 'Recorded care telemetry cleared for this profile.',
+          btn_test_voice: 'Test voice',
+          test_voice_idle: 'Ready to test',
+          test_voice_playing: 'Playing voice sample…',
+          test_voice_ok: 'Voice playback OK',
+          test_voice_sample: 'Namaste. This is SvaraPrana testing your English voice playback.',
+          audio_playback_failed: 'Audio playback could not start. Tap "Hear reply again" or check volume.',
+          diag_title: 'Live voice pipeline diagnostics'
         },
         kn: {
           tagline: 'ಆಲಿಸುವ ಆರೈಕೆ.',
@@ -2476,7 +2494,14 @@
           toast_pref_saved: 'ನಿಮ್ಮ ಆಯ್ಕೆಗಳು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಉಳಿದಿವೆ.',
           toast_profile_saved: 'ಪ್ರೊಫೈಲ್ ವಿವರಗಳನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.',
           toast_sos_sim: '108 ಪರೀಕ್ಷಾ ಅಭ್ಯಾಸ ದಾಖಲಾಗಿದೆ. ಯಾವುದೇ ಆಂಬ್ಯುಲೆನ್ಸ್ ಕರೆ ಮಾಡಲಾಗಿಲ್ಲ.',
-          toast_data_deleted: 'ಈ ಪ್ರೊಫೈಲ್‌ನ ದಾಖಲಾದ ಮಾಹಿತಿಯನ್ನು ಅಳಿಸಲಾಗಿದೆ.'
+          toast_data_deleted: 'ಈ ಪ್ರೊಫೈಲ್‌ನ ದಾಖಲಾದ ಮಾಹಿತಿಯನ್ನು ಅಳಿಸಲಾಗಿದೆ.',
+          btn_test_voice: 'ಧ್ವನಿ ಪರೀಕ್ಷಿಸಿ',
+          test_voice_idle: 'ಪರೀಕ್ಷೆಗೆ ಸಿದ್ಧ',
+          test_voice_playing: 'ಧ್ವನಿ ಪ್ಲೇ ಆಗುತ್ತಿದೆ…',
+          test_voice_ok: 'ಧ್ವನಿ ಪ್ಲೇಬ್ಯಾಕ್ ಸರಿ ಇದೆ',
+          test_voice_sample: 'ನಮಸ್ಕಾರ, ಸ್ವರಪ್ರಾಣ ಕನ್ನಡ ಧ್ವನಿ ಪರೀಕ್ಷೆ ಮಾಡುತ್ತಿದೆ.',
+          audio_playback_failed: 'ಧ್ವನಿ ಪ್ಲೇ ಆಗಲಿಲ್ಲ. "ಮತ್ತೆ ಕೇಳಿ" ಬಟನ್ ಒತ್ತಿ ಅಥವಾ ವಾಲ್ಯೂಮ್ ಪರಿಶೀಲಿಸಿ.',
+          diag_title: 'ಲೈವ್ ಧ್ವನಿ ತಪಾಸಣೆ ವಿವರಗಳು'
         },
         ta: {
           tagline: 'செவிசாய்க்கும் பராமரிப்பு.',
@@ -2700,7 +2725,14 @@
           toast_pref_saved: 'உங்கள் விருப்பங்கள் தானாகச் சேமிக்கப்பட்டன.',
           toast_profile_saved: 'சுயவிவர விவரங்கள் புதுப்பிக்கப்பட்டன.',
           toast_sos_sim: '108 ஒத்திகை பதிவானது. ஆம்புலன்ஸ் அழைக்கப்படவில்லை.',
-          toast_data_deleted: 'இந்தச் சுயவிவரத்தின் பதிவான தரவு நீக்கப்பட்டது.'
+          toast_data_deleted: 'இந்தச் சுயவிவரத்தின் பதிவான தரவு நீக்கப்பட்டது.',
+          btn_test_voice: 'குரலைச் சோதி',
+          test_voice_idle: 'சோதனைக்குத் தயார்',
+          test_voice_playing: 'குரல் ஒலிக்கிறது…',
+          test_voice_ok: 'குரல் ஒலித்தது',
+          test_voice_sample: 'வணக்கம், இது ஸ்வரபிராணா தமிழ் குரல் சோதனை.',
+          audio_playback_failed: 'ஒலி இயக்க முடியவில்லை. "மீண்டும் கேளுங்கள்" என்பதை அழுத்தவும் அல்லது ஒலி அளவைச் சரிபார்க்கவும்.',
+          diag_title: 'நேரடி குரல் செயலாக்க விவரங்கள்'
         },
         te: {
           tagline: 'వినిపించే ఆప్యాయ సంరక్షణ.',
@@ -2924,7 +2956,14 @@
           toast_pref_saved: 'మీ ప్రాధాన్యతలు స్వయంచాలకంగా సేవ్ అయ్యాయి.',
           toast_profile_saved: 'ప్రొఫైల్ వివరాలు సేవ్ చేయబడ్డాయి.',
           toast_sos_sim: '108 నమూనా డ్రిల్ నమోదైంది. అంబులెన్స్‌కు కాల్ చేయబడలేదు.',
-          toast_data_deleted: 'ఈ ప్రొఫైల్ నమోదైన డేటా తొలగించబడింది.'
+          toast_data_deleted: 'ఈ ప్రొఫైల్ నమోదైన డేటా తొలగించబడింది.',
+          btn_test_voice: 'వాయిస్ పరీక్షించండి',
+          test_voice_idle: 'పరీక్షకు సిద్ధం',
+          test_voice_playing: 'వాయిస్ ప్లే అవుతోంది…',
+          test_voice_ok: 'వాయిస్ ప్లేబ్యాక్ సరిగా ఉంది',
+          test_voice_sample: 'నమస్కారం, స్వరప్రాణ తెలుగు వాయిస్ పరీక్ష చేస్తోంది.',
+          audio_playback_failed: 'ఆడియో ప్లే కాలేదు. "సమాధానం మళ్ళీ వినండి" నొక్కండి లేదా వాల్యూమ్ చూడండి.',
+          diag_title: 'లైవ్ వాయిస్ పైప్‌లైన్ వివరాలు'
         },
         hi: {
           tagline: 'संवेदनशील देखभाल जो सुनती है।',
@@ -3148,7 +3187,14 @@
           toast_pref_saved: 'आपकी प्राथमिकताएँ स्वतः सहेजी गईं।',
           toast_profile_saved: 'प्रोफ़ाइल विवरण सहेजे गए।',
           toast_sos_sim: '108 अभ्यास दर्ज हुआ। कोई एम्बुलेंस संपर्क नहीं किया गया।',
-          toast_data_deleted: 'इस प्रोफ़ाइल का दर्ज डेटा साफ़ कर दिया गया।'
+          toast_data_deleted: 'इस प्रोफ़ाइल का दर्ज डेटा साफ़ कर दिया गया।',
+          btn_test_voice: 'आवाज़ जांचें',
+          test_voice_idle: 'जांच के लिए तैयार',
+          test_voice_playing: 'आवाज़ चल रही है…',
+          test_voice_ok: 'आवाज़ सही चल रही है',
+          test_voice_sample: 'नमस्ते, स्वरप्राण आपकी हिन्दी आवाज़ की जांच कर रहा है।',
+          audio_playback_failed: 'ऑडियो चल नहीं सका। "उत्तर फिर सुनें" दबाएँ या आवाज़ की मात्रा जाँचें।',
+          diag_title: 'लाइव वॉइस पाइपलाइन विवरण'
         }
       };
 
@@ -3201,11 +3247,112 @@
         lastPromptEndedAt: null,
         lastSpokenText: '',
         lastSpokenLang: 'kn',
+        playbackAudio: null,
+        unlockCtx: null,
+        recordStartedAt: 0,
+        diag: {
+          spokenLang: 'kn',
+          sttSentLang: 'kn',
+          modelLangConfig: 'Loading…',
+          recDurationMs: 0,
+          recSizeBytes: 0,
+          recMime: '—',
+          sttProvider: '—',
+          rawTranscript: '—',
+          detectedLang: '—',
+          sttLatencyMs: null,
+          ttsProvider: '—',
+          ttsMime: '—',
+          playbackStatus: 'Ready',
+          lastError: 'None'
+        },
         uiLang: localStorage.getItem('svaraprana_ui_lang') || 'en',
         gps: { available: false, lat: null, lng: null, accuracy: null }
       };
 
       const el = (id) => document.getElementById(id);
+
+      function normalizeSpokenLang(raw, fallback) {
+        const fb = fallback || 'kn';
+        const s = String(raw || fb).trim().toLowerCase().replace(/_/g, '-');
+        const base = s.split('-')[0];
+        return ['kn', 'ta', 'te', 'hi', 'en'].includes(base) ? base : fb;
+      }
+
+      function getSelectedSpokenLang() {
+        return normalizeSpokenLang(el('langSelect') && el('langSelect').value, 'kn');
+      }
+
+      function unlockBrowserAudio() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) {
+            if (!state.unlockCtx || state.unlockCtx.state === 'closed') {
+              state.unlockCtx = new Ctx();
+            }
+            if (state.unlockCtx.state === 'suspended') {
+              state.unlockCtx.resume().catch(() => {});
+            }
+          }
+          if (!state.playbackAudio) {
+            const a = new Audio();
+            a.preload = 'auto';
+            a.volume = 1.0;
+            a.muted = false;
+            state.playbackAudio = a;
+            if (!state.isSpeaking) {
+              a.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+              const p = a.play();
+              if (p && p.catch) p.catch(() => {});
+            }
+          } else {
+            state.playbackAudio.volume = 1.0;
+            state.playbackAudio.muted = false;
+          }
+        } catch (_) { }
+      }
+
+      function renderVoiceDiagnostics() {
+        const grid = el('voiceDiagnosticsGrid');
+        if (!grid) return;
+        const d = state.diag;
+        const tiles = [
+          ['Spoken language', d.spokenLang || '—'],
+          ['Sent to STT', d.sttSentLang || '—'],
+          ['Whisper config', d.modelLangConfig || '—'],
+          ['Recording duration', d.recDurationMs ? d.recDurationMs + ' ms' : '0 ms'],
+          ['Upload size & type', (d.recSizeBytes ? d.recSizeBytes + ' B' : '0 B') + ' · ' + (d.recMime || '—')],
+          ['STT provider', d.sttProvider || '—'],
+          ['Raw transcript', d.rawTranscript || '—'],
+          ['Detected language', d.detectedLang || '—'],
+          ['STT latency', d.sttLatencyMs != null ? d.sttLatencyMs + ' ms' : '—'],
+          ['TTS provider', d.ttsProvider || '—'],
+          ['TTS MIME / size', d.ttsMime || '—'],
+          ['Playback status', d.playbackStatus || 'Ready'],
+          ['Last error', d.lastError || 'None']
+        ];
+        grid.innerHTML = '';
+        tiles.forEach(([label, val]) => {
+          const tile = document.createElement('div');
+          tile.className = 'metric-tile';
+          const lbl = document.createElement('div');
+          lbl.className = 'metric-label';
+          lbl.textContent = label;
+          const v = document.createElement('div');
+          v.className = 'metric-value';
+          v.style.wordBreak = 'break-word';
+          v.textContent = String(val);
+          tile.appendChild(lbl);
+          tile.appendChild(v);
+          grid.appendChild(tile);
+        });
+        const badge = el('diagStatusBadge');
+        if (badge) {
+          const hasErr = d.lastError && d.lastError !== 'None';
+          badge.className = hasErr ? 'badge badge--emergency' : 'badge badge--sage';
+          badge.textContent = hasErr ? 'Check needed' : (d.playbackStatus || 'Active');
+        }
+      }
 
       function t(key, vars) {
         const dict = I18N[state.uiLang] || I18N.en;
@@ -4262,7 +4409,16 @@
           state.patients = patientsRes.patients || [];
           state.telephony = telStatus || health.telephony;
           state.ttsStatus = ttsStatus || health.tts || null;
+          state.sttStatus = health.stt || null;
+          if (state.sttStatus) {
+            state.diag.modelLangConfig = (state.sttStatus.model || 'whisper-small') + (state.sttStatus.multilingual ? ' · multilingual' : '') + ' · task=' + (state.sttStatus.task || 'transcribe');
+          }
+          if (state.ttsStatus && state.diag.ttsProvider === '—') {
+            state.diag.ttsProvider = state.ttsStatus.active_provider || state.ttsStatus.provider || 'offline_tts';
+          }
+          state.diag.spokenLang = getSelectedSpokenLang();
           renderTtsStatusBadge();
+          renderVoiceDiagnostics();
           if (!state.patients.find((p) => p.id === state.activePatientId) && state.patients.length) {
             state.activePatientId = state.patients[0].id;
           }
@@ -4325,8 +4481,15 @@
         }
         if (state.activeAudio) {
           try {
+            state.activeAudio.onended = null;
+            state.activeAudio.onerror = null;
             state.activeAudio.pause();
-            state.activeAudio.src = '';
+            if (state.activeAudio !== state.playbackAudio) {
+              state.activeAudio.src = '';
+            } else {
+              state.activeAudio.removeAttribute('src');
+              state.activeAudio.load();
+            }
           } catch (_) { }
           state.activeAudio = null;
         }
@@ -4428,21 +4591,27 @@
         });
       }
 
-      async function speakText(text, langCode) {
-        if (!text) return;
-        const lang = (langCode || el('langSelect').value || 'kn').toLowerCase();
+      async function speakText(text, langCode, opts) {
+        if (!text) return false;
+        const lang = normalizeSpokenLang(langCode || getSelectedSpokenLang(), 'kn');
+        const statusEl = opts && opts.statusElId ? el(opts.statusElId) : null;
         state.lastSpokenText = text;
         state.lastSpokenLang = lang;
         if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
-        const mySeq = ++state.speechSeq;
 
         if (state.isListening) {
           stopAllAudioCaptureAndZeroBuffer();
         }
         stopActiveSpeech();
+        const mySeq = ++state.speechSeq;
 
         el('btnStopVoice').disabled = false;
         setVoicePhase('speaking');
+        state.diag.spokenLang = lang;
+        state.diag.playbackStatus = 'Synthesizing audio…';
+        state.diag.lastError = 'None';
+        if (statusEl) { statusEl.className = 'badge badge--caution'; statusEl.textContent = t('test_voice_playing'); }
+        renderVoiceDiagnostics();
 
         try {
           const ctrl = new AbortController();
@@ -4463,7 +4632,7 @@
           });
 
           const data = await res.json().catch(() => ({}));
-          if (mySeq !== state.speechSeq) return;
+          if (mySeq !== state.speechSeq) return false;
 
           if (res.ok && data.audio_base64) {
             const binStr = atob(data.audio_base64);
@@ -4472,32 +4641,100 @@
             const mime = data.mime_type || (data.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
             const blob = new Blob([bytes], { type: mime });
             const url = URL.createObjectURL(blob);
-            const audio = new Audio(url);
+            const audio = state.playbackAudio || new Audio();
+            state.playbackAudio = audio;
+            audio.volume = 1.0;
+            audio.muted = false;
+            audio.src = url;
             state.activeAudio = audio;
             state.activeAudioUrl = url;
             state.isSpeaking = true;
+            state.diag.ttsProvider = data.provider || 'offline_tts';
+            state.diag.ttsMime = mime + ' (' + bytes.length + ' B)';
+            state.diag.playbackStatus = 'Playing (' + lang + ')';
+            renderVoiceDiagnostics();
             setVoicePhase('speaking');
-            audio.onended = () => handleSpeechEnded(mySeq);
-            audio.onerror = () => handleSpeechEnded(mySeq);
-            await audio.play();
-            return;
+            audio.onended = () => {
+              if (mySeq === state.speechSeq) {
+                state.diag.playbackStatus = 'Completed (' + lang + ')';
+                if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok') + ' · ' + (data.provider || 'TTS'); }
+                renderVoiceDiagnostics();
+              }
+              handleSpeechEnded(mySeq);
+            };
+            audio.onerror = () => {
+              if (mySeq === state.speechSeq) {
+                const mediaErr = audio.error ? ('MediaError code ' + audio.error.code) : 'Audio element playback error';
+                state.diag.playbackStatus = 'Playback error';
+                state.diag.lastError = mediaErr;
+                if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = mediaErr; }
+                renderVoiceDiagnostics();
+                showToast(t('audio_playback_failed'), true);
+              }
+              handleSpeechEnded(mySeq);
+            };
+            try {
+              await audio.play();
+              return true;
+            } catch (playErr) {
+              if (mySeq !== state.speechSeq) return false;
+              const playMsg = (playErr && playErr.name ? playErr.name + ': ' : '') + ((playErr && playErr.message) || 'Audio playback blocked');
+              state.isSpeaking = false;
+              state.diag.playbackStatus = 'Blocked (' + (playErr && playErr.name ? playErr.name : 'Error') + ')';
+              state.diag.lastError = playMsg;
+              if (statusEl) { statusEl.className = 'badge badge--caution'; statusEl.textContent = playMsg; }
+              renderVoiceDiagnostics();
+              showToast(t('audio_playback_failed'), true);
+              el('btnStopVoice').disabled = !state.isListening;
+              setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
+              return false;
+            }
           }
 
+          const synthErr = data.detail || data.message || ('TTS HTTP ' + res.status);
+          state.diag.ttsProvider = data.provider || 'unavailable';
+          state.diag.ttsMime = '—';
+          state.diag.playbackStatus = 'TTS failed';
+          state.diag.lastError = synthErr;
           const spokeNative = data.allow_native_fallback !== false && await speakNativeMatchingLocale(text, lang, mySeq);
-          if (!spokeNative && mySeq === state.speechSeq) {
+          if (spokeNative) {
+            state.diag.ttsProvider = 'browser_speech_synthesis';
+            state.diag.playbackStatus = 'Playing browser native voice (' + lang + ')';
+            if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok'); }
+            renderVoiceDiagnostics();
+            return true;
+          }
+          if (mySeq === state.speechSeq) {
             state.isSpeaking = false;
+            if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = synthErr; }
+            renderVoiceDiagnostics();
+            showToast(t('audio_playback_failed'), true);
             el('btnStopVoice').disabled = !state.isListening;
             setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
           }
+          return false;
         } catch (err) {
-          if (err && err.name === 'AbortError') return;
-          if (mySeq !== state.speechSeq) return;
+          if (err && err.name === 'AbortError') return false;
+          if (mySeq !== state.speechSeq) return false;
+          const errMsg = (err && err.message) || String(err || 'TTS error');
+          state.diag.playbackStatus = 'TTS error';
+          state.diag.lastError = errMsg;
           const spokeNative = await speakNativeMatchingLocale(text, lang, mySeq);
-          if (!spokeNative && mySeq === state.speechSeq) {
+          if (spokeNative) {
+            state.diag.ttsProvider = 'browser_speech_synthesis';
+            state.diag.playbackStatus = 'Playing browser native voice (' + lang + ')';
+            renderVoiceDiagnostics();
+            return true;
+          }
+          if (mySeq === state.speechSeq) {
             state.isSpeaking = false;
+            if (statusEl) { statusEl.className = 'badge badge--emergency'; statusEl.textContent = errMsg; }
+            renderVoiceDiagnostics();
+            showToast(t('audio_playback_failed'), true);
             el('btnStopVoice').disabled = !state.isListening;
             setVoicePhase(state.confirmationNeeded ? 'confirmation_required' : 'ready');
           }
+          return false;
         }
       }
 
@@ -4528,7 +4765,8 @@
         if (state.gainNode) { try { state.gainNode.disconnect(); } catch (_) { } state.gainNode = null; }
         if (state.scriptNode) { try { state.scriptNode.disconnect(); } catch (_) { } state.scriptNode = null; }
         if (state.mediaStream) { state.mediaStream.getTracks().forEach((tr) => tr.stop()); state.mediaStream = null; }
-        if (state.audioContext) { try { state.audioContext.close(); } catch (_) { } state.audioContext = null; }
+        if (state.audioContext && state.audioContext.state !== 'closed') { try { state.audioContext.close(); } catch (_) { } }
+        state.audioContext = null;
       }
 
       function collectAndZeroAudioSamples() {
@@ -4576,7 +4814,9 @@
         state.lastConfirmedMedName = '';
         if (el('btnCorrectLastConfirm')) el('btnCorrectLastConfirm').style.display = 'none';
         setVoicePhase('processing');
-        const lang = el('langSelect').value || 'kn';
+        const lang = getSelectedSpokenLang();
+        state.diag.spokenLang = lang;
+        renderVoiceDiagnostics();
         try {
           const res = viaTelephonyDemo
             ? await apiFetch('/api/telephony/call', {
@@ -4614,7 +4854,7 @@
         }
       }
 
-      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples, audioBase64, asrConfidence }) {
+      async function submitVoiceTurn({ transcript, dtmfDigit, audioSamples, audioBase64, asrConfidence, recordingMeta }) {
         const active = getActivePatient();
         if (!active.consent_voice) {
           showToast(t('consent_banner'), true);
@@ -4636,6 +4876,17 @@
           el('audioQualityNotice').style.display = 'none';
           el('audioQualityNotice').textContent = '';
         }
+
+        const langToSend = getSelectedSpokenLang();
+        state.diag.spokenLang = langToSend;
+        state.diag.sttSentLang = langToSend;
+        if (recordingMeta) {
+          state.diag.recDurationMs = recordingMeta.durationMs || 0;
+          state.diag.recSizeBytes = recordingMeta.sizeBytes || 0;
+          state.diag.recMime = recordingMeta.mimeType || '—';
+        }
+        state.diag.lastError = 'None';
+        renderVoiceDiagnostics();
 
         try {
           if (!state.sessionId) {
@@ -4660,7 +4911,7 @@
             audio_base64: audioBase64 || null,
             sample_rate: state.sampleRate || 16000,
             response_latency_ms: latencyMs,
-            language: el('langSelect').value || 'kn',
+            language: langToSend,
             asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null,
             request_id: reqId
           };
@@ -4671,6 +4922,25 @@
           });
 
           if (myTurnSeq !== state.turnSeq) return;
+
+          if (res.stt_provider) {
+            const stt = res.stt_provider;
+            state.diag.sttProvider = stt.provider || 'faster_whisper_local';
+            state.diag.rawTranscript = stt.transcript || '—';
+            state.diag.detectedLang = stt.detected_language || (res.nlu && res.nlu.detected_language) || '—';
+            const sttLat = stt.latency_ms != null ? stt.latency_ms : (stt.stt_ms != null ? stt.stt_ms : stt.inference_ms);
+            state.diag.sttLatencyMs = sttLat != null ? sttLat : null;
+            if (stt.model) {
+              state.diag.modelLangConfig = stt.model + (stt.multilingual ? ' · multilingual' : '') + ' · task=' + (stt.task || 'transcribe') + ' · sent=' + (stt.requested_language || langToSend);
+            }
+            if (stt.error) state.diag.lastError = stt.error;
+            renderVoiceDiagnostics();
+          } else if (transcript) {
+            state.diag.sttProvider = dtmfDigit ? 'dtmf_keypad' : 'text_input';
+            state.diag.rawTranscript = transcript;
+            state.diag.detectedLang = (res.nlu && res.nlu.detected_language) || langToSend;
+            renderVoiceDiagnostics();
+          }
 
           if (!transcript && !dtmfDigit) {
             const sttTx = res.stt_provider && res.stt_provider.transcript;
@@ -4701,7 +4971,7 @@
             updateSessionContextBanner('', '', 'NOT_YET_CHECKED_IN');
             setVoicePhase('session_expired');
             el('voiceStateText').textContent = t('voice_prompt_expired');
-            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+            speakText(res.assistant_reply, normalizeSpokenLang(res.reply_language || langToSend, 'kn'));
           } else {
             const sctx = res.session && res.session.context ? res.session.context : {};
             const medIdKey = sctx.active_medication_id != null ? String(sctx.active_medication_id) : null;
@@ -4752,7 +5022,7 @@
               if (!state.isSpeaking) setVoicePhase('ready');
             }
 
-            speakText(res.assistant_reply, res.reply_language || el('langSelect').value);
+            speakText(res.assistant_reply, normalizeSpokenLang(res.reply_language || langToSend, 'kn'));
           }
 
           if (res.acoustic_summary) {
@@ -4791,39 +5061,63 @@
       async function finishAndSubmitRecording() {
         if (!state.isListening) return;
         const recorder = state.mediaRecorder;
-        const recordedMime = recorder && recorder.mimeType ? recorder.mimeType : 'audio/webm';
-        const blobs = state.mediaChunks.slice();
-        const fallbackSamples = collectAndZeroAudioSamples();
-        const sr = state.sampleRate || 16000;
+        const recordedMime = (recorder && recorder.mimeType) || 'audio/webm';
+        const recDurationMs = state.recordStartedAt ? Math.max(0, Date.now() - state.recordStartedAt) : 0;
 
         if (recorder && recorder.state !== 'inactive') {
           await new Promise((resolve) => {
             recorder.onstop = () => resolve();
             recorder.ondataavailable = (ev) => {
-              if (ev.data && ev.data.size > 0) blobs.push(ev.data);
+              if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
             };
+            try { if (typeof recorder.requestData === 'function') recorder.requestData(); } catch (_) { }
             try { recorder.stop(); } catch (_) { resolve(); }
           });
         }
+        const blobs = state.mediaChunks.slice();
+        const fallbackSamples = collectAndZeroAudioSamples();
+        const sr = state.sampleRate || 16000;
         stopAllAudioCaptureAndZeroBuffer();
 
         if (blobs.length > 0) {
           try {
             const combined = new Blob(blobs, { type: recordedMime });
             blobs.length = 0;
+            const recMeta = {
+              durationMs: recDurationMs,
+              sizeBytes: combined.size,
+              mimeType: combined.type || recordedMime
+            };
+            state.diag.recDurationMs = recMeta.durationMs;
+            state.diag.recSizeBytes = recMeta.sizeBytes;
+            state.diag.recMime = recMeta.mimeType;
+            renderVoiceDiagnostics();
             if (combined.size > 128) {
               const b64 = await blobToBase64(combined);
-              await submitVoiceTurn({ audioBase64: b64, sampleRate: sr });
+              await submitVoiceTurn({ audioBase64: b64, sampleRate: sr, recordingMeta: recMeta });
               return;
             }
           } catch (encErr) {
+            state.diag.lastError = (encErr && encErr.message) || 'Audio encode failed';
+            renderVoiceDiagnostics();
             showToast(t('voice_prompt_retry'), true);
           }
         }
         if (fallbackSamples.length > 0) {
-          await submitVoiceTurn({ audioSamples: fallbackSamples });
+          const recMeta = {
+            durationMs: recDurationMs,
+            sizeBytes: fallbackSamples.length * 4,
+            mimeType: 'audio/pcm-f32'
+          };
+          state.diag.recDurationMs = recMeta.durationMs;
+          state.diag.recSizeBytes = recMeta.sizeBytes;
+          state.diag.recMime = recMeta.mimeType;
+          renderVoiceDiagnostics();
+          await submitVoiceTurn({ audioSamples: fallbackSamples, recordingMeta: recMeta });
         } else {
           state.pendingRetry = true;
+          state.diag.lastError = 'No non-empty audio chunks captured (' + blobs.length + ' chunks)';
+          renderVoiceDiagnostics();
           setVoicePhase('audio_quality_warning');
           el('voiceStateText').textContent = t('voice_prompt_retry');
           showToast(t('voice_prompt_retry'), true);
@@ -4840,6 +5134,7 @@
       }
 
       async function handlePrimaryVoiceAction() {
+        unlockBrowserAudio();
         if (!acquireVoiceActionSlot()) return;
         if (!state.sessionId || state.sessionCompleted) {
           await startCheckInSession(false);
@@ -4880,6 +5175,7 @@
         state.isListening = true;
         state.pendingRetry = false;
         state.speechDetectedInTurn = false;
+        state.recordStartedAt = Date.now();
         state.lastSpeechRmsAt = Date.now();
         state.recordedChunks = [];
         state.mediaChunks = [];
@@ -5031,23 +5327,31 @@
       }
 
       async function handleElderLanguageChange(newLang) {
-        syncLanguageSelectors(newLang, null);
+        const lang = normalizeSpokenLang(newLang, 'kn');
+        syncLanguageSelectors(lang, null);
+        state.diag.spokenLang = lang;
+        state.diag.sttSentLang = lang;
+        if (el('testVoiceStatusBadge')) {
+          el('testVoiceStatusBadge').className = 'badge';
+          el('testVoiceStatusBadge').textContent = t('test_voice_idle');
+        }
+        renderVoiceDiagnostics();
         renderTtsStatusBadge();
         renderPatientHome();
         stopActiveSpeech();
         try {
           await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
             method: 'PATCH',
-            body: JSON.stringify({ elder_language: newLang })
+            body: JSON.stringify({ elder_language: lang })
           });
           if (state.sessionId) {
             const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
               method: 'PATCH',
-              body: JSON.stringify({ language: newLang })
+              body: JSON.stringify({ language: lang })
             });
             state.conversation.push({ speaker: 'assistant', text: updated.assistant_reply });
             renderConversation();
-            speakText(updated.assistant_reply, newLang);
+            speakText(updated.assistant_reply, lang);
           }
           showToast(t('toast_pref_saved'));
         } catch (err) {
@@ -5081,6 +5385,7 @@
         });
 
         const launchFromHome = async () => {
+          unlockBrowserAudio();
           if (!acquireVoiceActionSlot()) return;
           switchTab('tab-vitality');
           await startCheckInSession(false);
@@ -5093,6 +5398,7 @@
         if (el('btnListenMic')) el('btnListenMic').addEventListener('click', handlePrimaryVoiceAction);
         if (el('btnCorrectLastConfirm')) {
           el('btnCorrectLastConfirm').addEventListener('click', () => {
+            unlockBrowserAudio();
             if (!state.sessionId || state.isSubmittingTurn) return;
             stopActiveSpeech();
             submitVoiceTurn({ transcript: 'Sorry, I made a mistake, I actually have not taken it' });
@@ -5101,18 +5407,21 @@
 
         if (el('btnConfirmTakenYes')) {
           el('btnConfirmTakenYes').addEventListener('click', () => {
+            unlockBrowserAudio();
             stopActiveSpeech();
             submitVoiceTurn({ transcript: 'Yes, I took it', dtmfDigit: '1' });
           });
         }
         if (el('btnConfirmNotYet')) {
           el('btnConfirmNotYet').addEventListener('click', () => {
+            unlockBrowserAudio();
             stopActiveSpeech();
             submitVoiceTurn({ transcript: 'No, not yet', dtmfDigit: '2' });
           });
         }
         if (el('btnConfirmUnsure')) {
           el('btnConfirmUnsure').addEventListener('click', () => {
+            unlockBrowserAudio();
             stopActiveSpeech();
             submitVoiceTurn({ transcript: 'I am not sure' });
           });
@@ -5191,22 +5500,43 @@
           });
         }
 
-        el('btnStartVoiceSession').addEventListener('click', () => startCheckInSession(false));
-        el('btnStartCallOrDemo').addEventListener('click', () => startCheckInSession(true));
+        el('btnStartVoiceSession').addEventListener('click', () => {
+          unlockBrowserAudio();
+          startCheckInSession(false);
+        });
+        el('btnStartCallOrDemo').addEventListener('click', () => {
+          unlockBrowserAudio();
+          startCheckInSession(true);
+        });
+        if (el('btnTestProfileVoice')) {
+          el('btnTestProfileVoice').addEventListener('click', () => {
+            unlockBrowserAudio();
+            const lang = getSelectedSpokenLang();
+            const langDict = I18N[lang] || I18N.en;
+            const sample = (langDict && langDict.test_voice_sample) || I18N.en.test_voice_sample;
+            speakText(sample, lang, { statusElId: 'testVoiceStatusBadge' });
+          });
+        }
 
         el('btnStopVoice').addEventListener('click', async () => {
           await cancelActiveVoiceTurn(true);
         });
         if (el('btnRetrySpeech')) {
           el('btnRetrySpeech').addEventListener('click', () => {
+            unlockBrowserAudio();
             if (state.lastSpokenText) {
-              speakText(state.lastSpokenText, state.lastSpokenLang || el('langSelect').value);
+              speakText(state.lastSpokenText, state.lastSpokenLang || getSelectedSpokenLang());
+            } else {
+              const lang = getSelectedSpokenLang();
+              const sample = ((I18N[lang] || I18N.en).test_voice_sample) || I18N.en.test_voice_sample;
+              speakText(sample, lang);
             }
           });
         }
 
         el('voiceTurnForm').addEventListener('submit', async (e) => {
           e.preventDefault();
+          unlockBrowserAudio();
           const val = el('voiceTextInput').value.trim();
           if (!val) return;
           el('voiceTextInput').value = '';
@@ -5216,6 +5546,7 @@
 
         document.querySelectorAll('.dtmf-btn').forEach((btn) => {
           btn.addEventListener('click', () => {
+            unlockBrowserAudio();
             stopActiveSpeech();
             submitVoiceTurn({ dtmfDigit: btn.dataset.dtmf });
           });
@@ -5428,6 +5759,7 @@
       bindEvents();
       applyCaregiverLocalization(state.uiLang);
       renderConversation();
+      renderVoiceDiagnostics();
       refreshAll(true);
     })();
   </script>

@@ -43,8 +43,8 @@ def main():
                 shutil.copy2(os.path.join(root, f), os.path.join(target_dir, f))
         print("Synchronized assets/ -> public/assets/")
 
-    # 3. Sync manifest.json & favicon.png
-    for f in ["manifest.json", "favicon.png"]:
+    # 3. Sync manifest.json, favicon.png & service-worker.js
+    for f in ["manifest.json", "favicon.png", "service-worker.js"]:
         if os.path.exists(f):
             shutil.copy2(f, os.path.join(public_dir, f))
             print(f"Synchronized {f} -> public/{f}")
