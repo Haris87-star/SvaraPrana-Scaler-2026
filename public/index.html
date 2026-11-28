@@ -6,13 +6,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#173C34">
   <meta name="description"
-    content="SvaraPrana — Care that listens. Calm, multilingual voice-first healthcare companion for elder medication check-ins and family coordination.">
-  <title>SvaraPrana — Care that listens.</title>
+    content="SvaraPrana — Every voice matters. Every life matters. Calm, multilingual voice-first healthcare companion for elder medication check-ins and family coordination.">
+  <title>SvaraPrana — Every voice matters. Every life matters.</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="assets/icons/svaraprana-mark.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
-  <link rel="apple-touch-icon" href="assets/icons/icon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
   <style>
     /* Locally Bundled SIL OFL-1.1 Fonts (Zero External Font CDN Calls) */
     @font-face {
@@ -681,7 +682,9 @@
       background-color: var(--ivory);
       border: 1px solid var(--border-hairline);
       color: var(--charcoal);
-      white-space: nowrap;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
       max-width: 100%;
     }
 
@@ -1199,6 +1202,7 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
+      min-width: 0;
     }
 
     .form-field--full {
@@ -1209,6 +1213,7 @@
       font-size: 0.8rem;
       font-weight: 700;
       color: var(--ink-muted);
+      overflow-wrap: anywhere;
     }
 
     input[type="text"],
@@ -1216,6 +1221,8 @@
     input[type="tel"],
     select {
       width: 100%;
+      max-width: 100%;
+      min-width: 0;
       min-height: 48px;
       padding: 10px 14px;
       border-radius: var(--radius-sm);
@@ -1234,8 +1241,9 @@
 
     .inline-form input[type="text"],
     .inline-form select {
-      flex: 1;
-      min-width: 145px;
+      flex: 1 1 140px;
+      min-width: 0;
+      max-width: 100%;
     }
 
     /* List Items & Metrics */
@@ -1281,11 +1289,14 @@
       border-radius: var(--radius-sm);
       background-color: var(--ivory);
       flex-wrap: wrap;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .item-main {
-      min-width: 200px;
-      flex: 1;
+      min-width: 0;
+      flex: 1 1 150px;
+      max-width: 100%;
     }
 
     .item-title {
@@ -1296,12 +1307,15 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 8px;
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
 
     .item-sub {
       font-size: 0.85rem;
       color: var(--ink-muted);
       margin-top: 4px;
+      overflow-wrap: anywhere;
     }
 
     /* Notice Banners */
@@ -1370,9 +1384,11 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 8px 12px;
       list-style: none;
       min-height: 36px;
+      min-width: 0;
     }
 
     details.quiet-disclosure>summary::-webkit-details-marker {
@@ -1458,7 +1474,7 @@
       }
 
       .grid-voice {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       .hero-voice-card {
@@ -1472,7 +1488,23 @@
       }
     }
 
-    /* Mobile Adaptive Shell (360px - 719px) */
+    @media (max-width: 920px) {
+      .grid-home,
+      .grid-2,
+      .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      #homeVoiceLangSelect,
+      #micDeviceSelect,
+      #medDosageInput,
+      #medSlotSelect {
+        min-width: 0 !important;
+        max-width: 100% !important;
+      }
+    }
+
+    /* Mobile Adaptive Shell (320px - 719px) */
     @media (max-width: 719px) {
       html,
       body {
@@ -1490,18 +1522,17 @@
       .editorial-stage,
       .tab-panel,
       .card,
-      .stack {
+      .stack,
+      .disclosure-body,
+      .btn-row {
         min-width: 0;
         max-width: 100%;
       }
 
-      .mobile-topbar {
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
       #homeVoiceLangSelect,
-      #micDeviceSelect {
+      #micDeviceSelect,
+      #medDosageInput,
+      #medSlotSelect {
         min-width: 0 !important;
         max-width: 100% !important;
         width: 100% !important;
@@ -1523,25 +1554,34 @@
         color: var(--porcelain);
         padding: 8px 12px;
         border-bottom: 1px solid var(--champagne-hairline);
+        max-width: 100%;
+        box-sizing: border-box;
       }
 
       .mobile-topbar-left {
         display: flex;
         align-items: center;
-        gap: 9px;
+        gap: 8px;
         min-width: 0;
+        flex: 1 1 auto;
       }
 
       .mobile-topbar-title {
         font-family: var(--font-brand);
-        font-size: 1.18rem;
+        font-size: clamp(0.96rem, 4.3vw, 1.18rem);
         font-weight: 600;
         color: var(--porcelain);
         line-height: 1.1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .mobile-select {
         min-height: 38px;
+        min-width: 0;
+        flex: 0 1 46%;
         max-width: 152px;
         padding: 4px 8px;
         border-radius: var(--radius-pill);
@@ -1627,15 +1667,24 @@
         justify-content: center;
         gap: 3px;
         min-height: 50px;
+        min-width: 0;
         padding: 4px 2px;
         border: none;
         border-radius: 10px;
         background: transparent;
         color: var(--ink-muted);
-        font-size: 0.68rem;
+        font-size: clamp(0.58rem, 2.5vw, 0.7rem);
+        line-height: 1.15;
         font-weight: 600;
         cursor: pointer;
         text-align: center;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+      }
+
+      .mobile-bottom-nav .nav-btn span {
+        max-width: 100%;
+        overflow-wrap: anywhere;
       }
 
       .mobile-bottom-nav .nav-btn[aria-selected="true"] {
@@ -2370,7 +2419,7 @@
       </main>
 
       <footer class="editorial-footer">
-        <span data-i18n="footer_brand">SvaraPrana · Care that listens. · Scaler × Wispr Flow Hackathon 2026</span>
+        <span data-i18n="footer_brand">SvaraPrana · Care that listens. · Every voice matters. Every life matters. · Scaler × Wispr Flow Hackathon 2026</span>
         <span data-i18n="footer_privacy">Voice processing runs locally on the application server. Recordings are not
           retained by default.</span>
       </footer>

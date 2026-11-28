@@ -1,11 +1,11 @@
 {
-    "name": "svaraprana",
-    "short_name": "svaraprana",
+    "name": "SvaraPrana — Every voice matters. Every life matters.",
+    "short_name": "SvaraPrana",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#173C34",
+    "theme_color": "#173C34",
+    "description": "Multilingual voice-first eldercare medication companion (Care that listens.).",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

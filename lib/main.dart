@@ -1177,25 +1177,42 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            const Text(
-              'SvaraPrana',
-              style: TextStyle(
-                fontFamily: 'CormorantGaramond',
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                color: SvaraPranaTheme.cardPorcelain,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/icons/icon-192.png',
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+                semanticLabel: 'SvaraPrana Voice of Care emblem',
               ),
             ),
-            Text(
-              'Care that listens. • ${_activePatient.name} • ${_languages[_selectedLang] ?? _selectedLang}',
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                color: SvaraPranaTheme.softSage,
-                fontWeight: FontWeight.w500,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'SvaraPrana',
+                    style: TextStyle(
+                      fontFamily: 'CormorantGaramond',
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: SvaraPranaTheme.cardPorcelain,
+                    ),
+                  ),
+                  Text(
+                    'Care that listens. • ${_activePatient.name} • ${_languages[_selectedLang] ?? _selectedLang}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: SvaraPranaTheme.softSage,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

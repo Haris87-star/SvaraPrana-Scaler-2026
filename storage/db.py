@@ -119,6 +119,7 @@ class DatabaseManager:
     ) -> None:
         default_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data",
             "svarapraana.db",
         )
         self.db_path = db_path or os.environ.get("SVARAPRANA_DB_PATH") or default_path

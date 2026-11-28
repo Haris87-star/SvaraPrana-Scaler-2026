@@ -33,10 +33,10 @@ DEFAULT_POST_GRACE_MINUTES = 60
 # These windows govern ONLY automated voice check-in questioning — they never alter
 # prescribed medication times or suggest dosage adjustments.
 ROUTINE_SLOT_WINDOWS: Dict[str, Tuple[int, int]] = {
-    "Morning": (5 * 60, 11 * 60 + 59),      # 05:00 - 11:59
-    "Afternoon": (12 * 60, 16 * 60 + 29),   # 12:00 - 16:29
-    "Evening": (16 * 60 + 30, 21 * 60 + 29),# 16:30 - 21:29
-    "Night": (21 * 60, 23 * 60 + 59),       # 21:00 - 23:59
+    "Morning": (5 * 60, 11 * 60 + 59),        # 05:00 - 11:59
+    "Afternoon": (12 * 60, 16 * 60 + 29),     # 12:00 - 16:29
+    "Evening": (16 * 60 + 30, 20 * 60 + 59),  # 16:30 - 20:59
+    "Night": (21 * 60, 23 * 60 + 59),         # 21:00 - 23:59
 }
 
 SLOT_DEFAULT_TIME: Dict[str, str] = {
@@ -89,12 +89,13 @@ def normalize_slot_name(slot: Optional[str], scheduled_time: Optional[str] = Non
     if key in ("night", "bedtime"):
         return "Night"
     if scheduled_time:
-        hh, _ = parse_scheduled_hhmm(scheduled_time, fallback_slot="Morning")
-        if hh < 12:
+        hh, mm = parse_scheduled_hhmm(scheduled_time, fallback_slot="Morning")
+        mins = hh * 60 + mm
+        if mins < 12 * 60:
             return "Morning"
-        if hh < 17:
+        if mins < 16 * 60 + 30:
             return "Afternoon"
-        if hh < 21:
+        if mins < 21 * 60:
             return "Evening"
         return "Night"
     return "Morning"
@@ -204,14 +205,14 @@ def deterministic_test_clock(now_dt: datetime | str | Callable[[], datetime]) ->
 
 
 def compute_checkin_window_minutes(slot: str, sched_mins: int) -> Tuple[int, int]:
-    norm_slot = normalize_slot_name(slot)
-    _, slot_end = ROUTINE_SLOT_WINDOWS.get(norm_slot, (5 * 60, 23 * 60 + 59))
+    """Compute bounded [sched - early, sched + post_grace] check-in window."""
+    normalize_slot_name(slot)
     early = _early_checkin_minutes()
     post_grace = _post_grace_minutes()
     win_start = max(0, sched_mins - early)
-    win_end = min(23 * 60 + 59, max(slot_end, sched_mins + post_grace))
+    win_end = min(23 * 60 + 59, sched_mins + post_grace)
     if win_end < win_start:
-        win_end = min(23 * 60 + 59, sched_mins + post_grace)
+        win_end = win_start
     return win_start, win_end
 
 

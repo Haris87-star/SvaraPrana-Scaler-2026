@@ -1796,7 +1796,9 @@ def test_phase6_1_frontend_audio_unlock_seq_and_diagnostics_parity():
     sw_root = pathlib.Path("service-worker.js").read_text(encoding="utf-8")
     sw_pub = pathlib.Path("public/service-worker.js").read_text(encoding="utf-8")
     assert sw_root == sw_pub
-    assert "svaraprana-v6.3.0" in sw_root
+    assert "svaraprana-v7.2.0" in sw_root
+    assert "/assets/icons/icon-192.png" in sw_root
+    assert "icon-192.svg" not in sw_root
     assert "event.request.mode === 'navigate'" in sw_root
 
     speak_idx = html_root.index("async function speakText(")
@@ -1972,7 +1974,7 @@ def test_phase6_3_live_mic_pipeline_guards_and_diagnostics(client: TestClient):
     r_sw = client.get("/service-worker.js")
     assert r_sw.status_code == 200
     assert "no-store" in r_sw.headers.get("cache-control", "").lower()
-    assert "svaraprana-v6.3.0" in r_sw.text
+    assert "svaraprana-v7.2.0" in r_sw.text
 
 
 @pytest.mark.parametrize(
@@ -2116,6 +2118,7 @@ def test_phase7_five_language_complete_medication_safety_matrix(
         f"/api/voice/session/{sid}/turn",
         json={"transcript": f"Telmisartan {confirm_txt}", "language": lang, "request_id": f"p7_{lang}_dup2"},
     ).json()
+    assert r_dup["adherence_logged"][0]["duplicate_prevented"] is True
     med_after_dup = client.get("/api/patients/amma_savithri/overview").json()["medications"]
     assert med_after_dup[0]["tablets_remaining"] == m0_init_stock - med_after_dup[0]["daily_dosage"]
 
@@ -2278,7 +2281,6 @@ def test_phase7_1_all_15_scheduling_scenarios_and_stock_safety(client: TestClien
     ov_init = client.get("/api/patients/amma_savithri/overview").json()
     tel_init = ov_init["medications"][0]["tablets_remaining"]
     met_init = ov_init["medications"][1]["tablets_remaining"]
-    cal_init = ov_init["medications"][2]["tablets_remaining"]
 
     # 1. Before morning medication time (06:30 IST < 07:30 window start for 08:00 Telmisartan)
     monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T06:30:00+05:30")
@@ -2520,6 +2522,55 @@ def test_phase7_1_five_language_routine_prompts_and_inline_timings(client: TestC
         assert cont1["ok"] is True and cont1["codec"] == "wav" and len(cont1["audio_base64"]) > 100
         cont2 = client.get(f"/api/tts/continuation/{tok}").json()
         assert cont2["ok"] is False and cont2["reason"] == "EXPIRED_OR_CONSUMED"
+
+
+def test_phase7_2_scheduling_window_disjointness_and_grace_boundary(client: TestClient, monkeypatch):
+    """Phase 7.2 audit: Routine slot windows must never overlap and 60-min post-grace must govern due->overdue."""
+    from storage.scheduler import ROUTINE_SLOT_WINDOWS, normalize_slot_name
+
+    # 1. Verify strict pairwise disjointness across all routine windows
+    ranges = sorted(ROUTINE_SLOT_WINDOWS.values(), key=lambda r: r[0])
+    for idx in range(len(ranges) - 1):
+        assert ranges[idx][1] < ranges[idx + 1][0], f"Overlapping windows: {ranges[idx]} vs {ranges[idx + 1]}"
+    assert ROUTINE_SLOT_WINDOWS["Evening"] == (16 * 60 + 30, 20 * 60 + 59)
+    assert ROUTINE_SLOT_WINDOWS["Night"] == (21 * 60, 23 * 60 + 59)
+    assert normalize_slot_name("", "16:29") == "Afternoon"
+    assert normalize_slot_name("", "16:30") == "Evening"
+    assert normalize_slot_name("", "20:59") == "Evening"
+    assert normalize_slot_name("", "21:00") == "Night"
+
+    # 2. Verify 08:00 Telmisartan exact check-in window [07:30, 09:00] and 09:52 IST overdue classification
+    boundary_cases = [
+        ("2026-11-28T07:29:00+05:30", "upcoming", 0),
+        ("2026-11-28T07:30:00+05:30", "due", 1),
+        ("2026-11-28T09:00:00+05:30", "due", 1),
+        ("2026-11-28T09:01:00+05:30", "overdue", 0),
+        ("2026-11-28T09:52:00+05:30", "overdue", 0),
+    ]
+    for iso_ts, expected_status, expected_due_count in boundary_cases:
+        monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", iso_ts)
+        ov = client.get("/api/patients/amma_savithri/overview").json()
+        tel = ov["medications"][0]
+        assert tel["scheduled_time"] == "08:00"
+        assert tel["checkin_window_start"] == "07:30"
+        assert tel["checkin_window_end"] == "09:00"
+        assert tel["schedule_status"] == expected_status, f"At {iso_ts}, got {tel['schedule_status']}"
+        assert ov["schedule_summary"]["counts"]["due"] == expected_due_count
+
+    # 3. At 09:52 IST (past 08:00 + 60m grace), active check-in does NOT ask unprompted Afternoon/due questions,
+    #    reports next due Afternoon 13:30, and still permits explicit historical Morning self-reporting.
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T09:52:00+05:30")
+    s_late = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_late["active_medication"] is None
+    assert s_late["due_count"] == 0
+    assert len(s_late["overdue_occurrences"]) == 1
+    assert s_late["next_scheduled"]["slot"] == "Afternoon"
+    assert "13:30" in s_late["assistant_reply"]
+    t_hist = client.post(
+        f"/api/voice/session/{s_late['session_id']}/turn",
+        json={"transcript": "Yes I took my morning Telmisartan", "request_id": "p72_hist_0952"},
+    ).json()
+    assert t_hist["adherence_logged"][0]["slot_name"] == "Morning"
 
 
 

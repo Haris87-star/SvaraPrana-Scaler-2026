@@ -76,4 +76,4 @@ All fonts are bundled locally inside `assets/fonts/` and synchronized into `publ
 | **Noto Sans Telugu** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-telugu-telugu-{400,600}-normal.woff2`, `noto-sans-telugu-LICENSE.txt` |
 | **Noto Sans Devanagari** | Google Fonts / The Noto Project Authors | **SIL OFL-1.1** | `noto-sans-devanagari-devanagari-{400,600}-normal.woff2`, `noto-sans-devanagari-LICENSE.txt` |
 
-Custom application SVG/PNG icons in `assets/icons/` (`svaraprana-mark.svg`, `icon-192.*`, `icon-512.*`, `app-logo.png`, `favicon.png`) are original assets authored for SvaraPrana under [`LICENSE`](LICENSE).
+Custom application SVG/PNG icons in `assets/icons/` (`svaraprana-mark.svg`, `icon-192.png`, `icon-192-maskable.png`, `icon-512.png`, `icon-512-maskable.png`, `apple-touch-icon.png`, `favicon-32.png`, `app-logo.png`, `favicon.png`) are original "Voice of Care" visual assets authored for SvaraPrana under [`LICENSE`](LICENSE).

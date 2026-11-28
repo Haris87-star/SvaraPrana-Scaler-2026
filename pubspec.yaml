@@ -19,6 +19,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/svaraprana-mark.svg
+    - assets/icons/app-logo.png
     - assets/icons/icon-192.png
     - assets/icons/icon-512.png
   fonts:

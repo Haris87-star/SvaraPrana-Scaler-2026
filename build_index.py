@@ -35,7 +35,7 @@ def main():
     if os.path.exists("assets"):
         public_assets = os.path.join(public_dir, "assets")
         os.makedirs(public_assets, exist_ok=True)
-        for root, dirs, files in os.walk("assets"):
+        for root, _dirs, files in os.walk("assets"):
             rel = os.path.relpath(root, "assets")
             target_dir = os.path.join(public_assets, rel)
             os.makedirs(target_dir, exist_ok=True)
@@ -56,19 +56,21 @@ def main():
     scripts = re.findall(r'<script(?:\s+[^>]*)?>(.*?)</script>', html, re.DOTALL | re.IGNORECASE)
     print(f"Validating {len(scripts)} embedded JavaScript script blocks...")
 
-    for i, s in enumerate(scripts):
-        if not s.strip():
-            continue
-        test_js = os.path.join("scratch", f"validate_script_{i}.js")
-        os.makedirs("scratch", exist_ok=True)
-        with open(test_js, "w", encoding="utf-8") as sf:
-            sf.write(s)
-        res = subprocess.run(["node", "--check", test_js], capture_output=True, text=True)
-        if res.returncode == 0:
-            print(f"  Script block {i} ({len(s):,} chars): SYNTAX VALIDATED OK")
-        else:
-            print(f"  Script block {i} ERROR:\n{res.stderr}")
-            raise SyntaxError(f"JavaScript syntax error in script block {i}")
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="sp_js_check_") as tmp_dir:
+        for i, s in enumerate(scripts):
+            if not s.strip():
+                continue
+            test_js = os.path.join(tmp_dir, f"validate_script_{i}.js")
+            with open(test_js, "w", encoding="utf-8") as sf:
+                sf.write(s)
+            res = subprocess.run(["node", "--check", test_js], capture_output=True, text=True)
+            if res.returncode == 0:
+                print(f"  Script block {i} ({len(s):,} chars): SYNTAX VALIDATED OK")
+            else:
+                print(f"  Script block {i} ERROR:\n{res.stderr}")
+                raise SyntaxError(f"JavaScript syntax error in script block {i}")
 
     print("=" * 60)
     print("[SUCCESS] Build completed successfully! Ready for Vercel and Netlify deployment.")

@@ -1,12 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="SvaraPrana brand mark">
-  <rect width="192" height="192" rx="44" fill="#173C34"/>
-  <rect x="6" y="6" width="180" height="180" rx="39" fill="none" stroke="#B99A60" stroke-opacity="0.34" stroke-width="1.5"/>
-  <!-- Breath & Care vessel -->
-  <path d="M 44 104 C 48 136, 74 150, 96 150 C 118 150, 144 136, 148 104" fill="none" stroke="#B99A60" stroke-width="6.5" stroke-linecap="round"/>
-  <!-- Gentle voice cadence arcs -->
-  <path d="M 62 94 Q 96 64 130 94" fill="none" stroke="#DCE5D8" stroke-width="6" stroke-linecap="round"/>
-  <path d="M 75 112 Q 96 92 117 112" fill="none" stroke="#B99A60" stroke-width="5.5" stroke-linecap="round"/>
-  <!-- Vitality focal point -->
-  <circle cx="96" cy="52" r="8.5" fill="#B99A60"/>
-  <circle cx="96" cy="52" r="3" fill="#FFFCF7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192" role="img" aria-label="SvaraPrana Voice of Care brand mark">
+  <defs>
+    <linearGradient id="sp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A443B"/>
+      <stop offset="100%" stop-color="#13332C"/>
+    </linearGradient>
+    <linearGradient id="sp-gold" x1="0.15" y1="0.1" x2="0.85" y2="0.9">
+      <stop offset="0%" stop-color="#DFC186"/>
+      <stop offset="55%" stop-color="#C8A76B"/>
+      <stop offset="100%" stop-color="#B08F55"/>
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="44" fill="url(#sp-bg)"/>
+  <rect x="6.5" y="6.5" width="179" height="179" rx="38.5" fill="none" stroke="#D8B77A" stroke-opacity="0.34" stroke-width="1.5"/>
+  <!-- Voice of Care: Heart outline -->
+  <path d="M96 63 C96 44, 67 37, 51 50 C35 63, 36 89, 55 109 C69 124, 88 138, 96 145 C104 138, 123 124, 137 109 C156 89, 157 63, 141 50 C125 37, 96 44, 96 63 Z"
+        fill="none" stroke="url(#sp-gold)" stroke-width="10.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- Voice of Care: Centered Voice Waveform -->
+  <g fill="none" stroke="#FFFCF7" stroke-width="8" stroke-linecap="round">
+    <line x1="70" y1="88" x2="70" y2="100"/>
+    <line x1="83" y1="80" x2="83" y2="108"/>
+    <line x1="96" y1="73" x2="96" y2="115"/>
+    <line x1="109" y1="80" x2="109" y2="108"/>
+    <line x1="122" y1="88" x2="122" y2="100"/>
+  </g>
 </svg>

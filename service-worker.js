@@ -3,12 +3,15 @@
  * Provides offline static asset caching and honest notification handling.
  */
 
-const CACHE_NAME = 'svaraprana-v6.3.0';
+const CACHE_NAME = 'svaraprana-v7.2.0';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/assets/icons/svaraprana-mark.svg'
+  '/favicon.png',
+  '/assets/icons/svaraprana-mark.svg',
+  '/assets/icons/icon-192.png',
+  '/assets/icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -81,8 +84,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/assets/icons/icon-192.svg',
-      badge: '/assets/icons/icon-192.svg',
+      icon: '/assets/icons/icon-192.png',
+      badge: '/assets/icons/icon-192.png',
       vibrate: [200, 100, 200],
       tag: 'svaraprana-caregiver-alert'
     })
