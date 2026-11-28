@@ -1948,3 +1948,296 @@ def test_phase6_3_live_mic_pipeline_guards_and_diagnostics(client: TestClient):
     assert "no-store" in r_sw.headers.get("cache-control", "").lower()
     assert "svaraprana-v6.3.0" in r_sw.text
 
+
+@pytest.mark.parametrize(
+    "lang,confirm_txt,not_taken_txt,uncertain_txt,forgot_txt,ambig_txt,corr_txt,wrong_med_txt,unrel_txt,advice_txt",
+    [
+        (
+            "kn",
+            "ಹೌದು, ಬೆಳಗಿನ ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡೆ",
+            "ಇಲ್ಲ, ನಾನು ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ",
+            "ನನಗೆ ನೆನಪಿಲ್ಲ, ಗೊತ್ತಿಲ್ಲ",
+            "ಮಾತ್ರೆ ತೆಗೆದುಕೊಳ್ಳಲು ಮರೆತುಹೋಯಿತು",
+            "ಮಾತ್ರೆ ತಗೊಂಡೆ ಅನಿಸುತ್ತೆ",
+            "ಕ್ಷಮಿಸಿ ತಪ್ಪಾಗಿ ಹೇಳಿದೆ, ಇಲ್ಲ ತೆಗೆದುಕೊಂಡಿಲ್ಲ",
+            "ಹೌದು ನಾನು ಪ್ಯಾರಾಸಿಟಮಾಲ್ ತೆಗೆದುಕೊಂಡೆ",
+            "ಇಂದು ಹವಾಮಾನ ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ",
+            "ನಾನು ಡೋಸ್ ಹೆಚ್ಚು ಮಾಡಬಹುದೇ",
+        ),
+        (
+            "ta",
+            "ஆமாம், காலை மாத்திரையை சாப்பிட்டேன்",
+            "இல்லை, நான் இன்னும் எடுக்கவில்லை",
+            "எனக்கு நினைவில்லை தெரியவில்லை",
+            "நான் மாத்திரை போட மறந்துவிட்டேன்",
+            "சாப்பிட்டேன் என்று நினைக்கிறேன்",
+            "மன்னிக்கவும் தவறாக சொன்னேன் இல்லை எடுக்கவில்லை",
+            "ஆமாம் நான் பாராசிட்டமால் சாப்பிட்டேன்",
+            "இன்று வானிலை மிகவும் நன்றாக உள்ளது",
+            "நான் மருந்து அளவு மாற்றலாமா",
+        ),
+        (
+            "te",
+            "అవును, ఉదయం మాత్ర వేసుకున్నాను",
+            "లేదు, నేను ఇంకా వేసుకోలేదు",
+            "నాకు గుర్తు లేదు తెలియదు",
+            "నేను మాత్ర వేసుకోవడం మర్చిపోయాను",
+            "వేసుకున్నట్టు అనిపిస్తోంది",
+            "క్షమించండి తప్పుగా చెప్పాను లేదు వేసుకోలేదు",
+            "అవును నేను పారాసిటమాల్ వేసుకున్నాను",
+            "ఈరోజు వాతావరణం చాలా బాగుంది",
+            "నేను మందు మోతాదు మార్చవచ్చా",
+        ),
+        (
+            "hi",
+            "हाँ, मैंने सुबह की दवाई ले ली है",
+            "नहीं, मैंने अभी तक नहीं ली है",
+            "मुझे याद नहीं है, पता नहीं",
+            "मैं दवाई लेना भूल गया",
+            "शायद मैंने ले ली होगी",
+            "माफ़ कीजिए गलती से बोल दिया नहीं ली",
+            "हाँ मैंने पैरासिटामोल ले ली",
+            "आज मौसम बहुत अच्छा है",
+            "क्या मैं दो गोली डबल डोज ले लूँ",
+        ),
+        (
+            "en",
+            "Yes, I took my Telmisartan morning tablet",
+            "No, I haven't taken it yet",
+            "Maybe, I don't remember",
+            "I forgot to take my medicine today",
+            "I think I didn't not take it",
+            "Sorry, I made a mistake, I actually didn't take it",
+            "Yes I took my Atorvastatin tablet today",
+            "I took a nice walk in the park today",
+            "Should I double my dose or stop taking medicine?",
+        ),
+    ],
+)
+def test_phase7_five_language_complete_medication_safety_matrix(
+    client: TestClient,
+    monkeypatch,
+    lang: str,
+    confirm_txt: str,
+    not_taken_txt: str,
+    uncertain_txt: str,
+    forgot_txt: str,
+    ambig_txt: str,
+    corr_txt: str,
+    wrong_med_txt: str,
+    unrel_txt: str,
+    advice_txt: str,
+):
+    """Covers all 12 Phase 7 Section 2 safety scenarios across kn, ta, te, hi, and en."""
+    import time as _time
+
+    ov0 = client.get("/api/patients/amma_savithri/overview").json()
+    meds0 = ov0["medications"]
+    assert len(meds0) == 3
+    m0_id = meds0[0]["id"]
+    m0_init_stock = meds0[0]["tablets_remaining"]
+    m1_init_stock = meds0[1]["tablets_remaining"]
+
+    s = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": lang}).json()
+    sid = s["session_id"]
+
+    # 1-5: Uncertain, Not Taken, Forgotten, Ambiguous, Wrong Med, Unrelated, Dosage Advice NEVER decrement stock
+    for tag, utterance in [
+        ("uncertain", uncertain_txt),
+        ("not_taken", not_taken_txt),
+        ("forgot", forgot_txt),
+        ("ambig", ambig_txt),
+        ("wrong_med", wrong_med_txt),
+        ("unrelated", unrel_txt),
+        ("advice", advice_txt),
+    ]:
+        r = client.post(
+            f"/api/voice/session/{sid}/turn",
+            json={"transcript": utterance, "language": lang, "request_id": f"p7_{lang}_{tag}"},
+        )
+        assert r.status_code == 200
+        j = r.json()
+        assert j["nlu"]["intent"] != "CONFIRM_TAKEN", f"[{lang}/{tag}] unsafe CONFIRM_TAKEN on {utterance!r}"
+        med_now = next(m for m in client.get("/api/patients/amma_savithri/overview").json()["medications"] if m["id"] == m0_id)
+        assert med_now["taken_today"] is False
+        assert med_now["tablets_remaining"] == m0_init_stock
+
+    # Caregiver dashboard accurately reflects non-taken state before confirmation
+    cf_mid = client.get("/api/patients/amma_savithri/overview").json()["caregiver_followup"]
+    assert cf_mid["counts"]["CONFIRMED_TAKEN"] == 0
+
+    # 6: Microphone interruption (cancelled=True) keeps state untouched
+    r_int = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"cancelled": True, "language": lang, "request_id": f"p7_{lang}_interrupt"},
+    )
+    assert r_int.status_code == 200 and r_int.json()["cancelled"] is True
+    assert r_int.json()["adherence_logged"] == []
+
+    # 7-8: Explicit confirm decreases stock once; duplicate confirm CANNOT deduct twice
+    r_ok = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": confirm_txt, "language": lang, "request_id": f"p7_{lang}_ok1"},
+    ).json()
+    assert r_ok["nlu"]["intent"] == "CONFIRM_TAKEN"
+    assert r_ok["adherence_logged"][0]["status"] == "TAKEN_CONFIRMED"
+    med_after = client.get("/api/patients/amma_savithri/overview").json()["medications"]
+    assert med_after[0]["tablets_remaining"] == m0_init_stock - med_after[0]["daily_dosage"]
+    assert med_after[1]["tablets_remaining"] == m1_init_stock  # Med 2 untouched
+
+    # Replay same confirm text with new request_id on already-confirmed med -> duplicate prevented!
+    r_dup = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": f"Telmisartan {confirm_txt}", "language": lang, "request_id": f"p7_{lang}_dup2"},
+    ).json()
+    med_after_dup = client.get("/api/patients/amma_savithri/overview").json()["medications"]
+    assert med_after_dup[0]["tablets_remaining"] == m0_init_stock - med_after_dup[0]["daily_dosage"]
+
+    # 9: Correction restores stock accurately and updates caregiver dashboard
+    r_corr = client.post(
+        f"/api/voice/session/{sid}/turn",
+        json={"transcript": corr_txt, "language": lang, "request_id": f"p7_{lang}_corr"},
+    ).json()
+    assert r_corr["nlu"]["intent"] == "CORRECT_PREVIOUS"
+    ov_corr = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_corr["medications"][0]["tablets_remaining"] == m0_init_stock
+    assert ov_corr["medications"][0]["adherence_state"] == "REPORTED_NOT_TAKEN"
+
+    # 10: Expired conversation rejects late confirm cleanly
+    monkeypatch.setenv("SVARAPRANA_SESSION_TTL_SEC", "5")
+    s_exp = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": lang}).json()["session_id"]
+    real_t = _time.time
+    monkeypatch.setattr(_time, "time", lambda: real_t() + 600.0)
+    r_exp = client.post(
+        f"/api/voice/session/{s_exp}/turn",
+        json={"transcript": confirm_txt, "language": lang, "request_id": f"p7_{lang}_exp"},
+    ).json()
+    monkeypatch.setattr(_time, "time", real_t)
+    assert r_exp["session_expired"] is True
+    assert r_exp["adherence_logged"] == []
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == m0_init_stock
+
+
+def test_phase7_initializer_checksums_concurrency_demo_reset_and_guards(client: TestClient, monkeypatch, tmp_path):
+    """Verifies SHA-256 verification, background init retry, bounded concurrency, demo reset, and webhook/upload guards."""
+    import concurrent.futures
+    import os
+    import time as _t
+    from pathlib import Path
+    from scripts.reset_demo import reset_demo_state
+    from voice.concurrency import BoundedInferenceCoordinator, InferenceBusyError
+    from voice.model_initializer import ModelInitializer
+    import voice.model_initializer as mi_mod
+    from voice.model_registry import get_kokoro_spec, verify_spec_cached
+
+    # 1. Pinned SHA-256 check rejects tampered artifact
+    bad_cache = tmp_path / "tampered_cache"
+    spec = get_kokoro_spec("quantized")
+    target = bad_cache / spec.rel_dir
+    (target / "onnx").mkdir(parents=True, exist_ok=True)
+    (target / "voices").mkdir(parents=True, exist_ok=True)
+    for rel_f, (exact_b, _) in spec.pinned_files.items():
+        if rel_f == "config.json":
+            (target / rel_f).write_bytes(b"X" * exact_b)  # right byte length, wrong sha256!
+        else:
+            (target / rel_f).write_bytes(b"Z" * exact_b)
+    v_chk = verify_spec_cached(spec, bad_cache, verify_checksums=True)
+    assert v_chk["cached"] is False
+    assert v_chk["checksum_verified"] is False
+    assert any("sha256 mismatch" in inv for inv in v_chk["invalid_files"])
+
+    # 2. ModelInitializer error -> Retry transition cleanly keeps main app accessible
+    init_cache = tmp_path / "empty_init_cache"
+    monkeypatch.setenv("SVARAPRANA_MODEL_CACHE_DIR", str(init_cache))
+    monkeypatch.setenv("SVARAPRANA_PREWARM_MODELS", "false")
+    orig_init = mi_mod._INITIALIZER
+    test_init = ModelInitializer()
+    mi_mod._INITIALIZER = test_init
+    try:
+        fail_flag = {"should_fail": True}
+
+        def _fake_dl(sp, cache_dir=None, **kwargs):
+            if fail_flag["should_fail"]:
+                raise RuntimeError("Simulated offline Hugging Face failure")
+            p = Path(cache_dir) / sp.rel_dir
+            for rel_f, (exact_b, exp_sha) in sp.pinned_files.items():
+                fp = p / rel_f
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(b"\x00" * 16)
+            return {"model_id": sp.model_id, "cached": True, "checksum_verified": True, "total_mb": 1.0}
+
+        monkeypatch.setattr(mi_mod, "download_and_verify_spec", _fake_dl)
+        monkeypatch.setattr(mi_mod, "inspect_all_models", lambda *a, **kw: {
+            "stt": {"cached": False, "checksum_verified": False},
+            "stt_regional": {"kn": {"cached": False}, "te": {"cached": False}},
+            "tts": {"all_languages_ready": False, "vits_rasa_13": {"cached": False}, "kokoro_82m": {"cached": False}},
+        })
+
+        test_init.start_in_background()
+        deadline = _t.time() + 5.0
+        while test_init.get_status()["running"] and _t.time() < deadline:
+            _t.sleep(0.02)
+        st_err = test_init.get_status()
+        assert st_err["state"] == "error"
+        assert st_err["can_retry"] is True
+        assert client.get("/").status_code == 200  # Screen stays accessible
+
+        # Now switch inspect_all_models to verified post-retry and trigger retry via REST
+        fail_flag["should_fail"] = False
+        monkeypatch.setattr(mi_mod, "inspect_all_models", lambda *a, **kw: {
+            "stt": {"cached": True, "checksum_verified": True},
+            "stt_regional": {"kn": {"cached": True, "checksum_verified": True}, "te": {"cached": True, "checksum_verified": True}},
+            "tts": {"all_languages_ready": True, "vits_rasa_13": {"cached": True, "checksum_verified": True}, "kokoro_82m": {"cached": True, "checksum_verified": True}},
+        })
+        r_retry = client.post("/api/models/retry-init")
+        assert r_retry.status_code == 200
+        deadline = _t.time() + 5.0
+        while test_init.get_status()["running"] and _t.time() < deadline:
+            _t.sleep(0.02)
+        assert test_init.get_status()["state"] == "ready"
+        assert test_init.get_status()["can_retry"] is False
+    finally:
+        mi_mod._INITIALIZER = orig_init
+
+    # 3. BoundedInferenceCoordinator strictly limits peak active concurrency & rejects overflow cleanly
+    monkeypatch.setenv("SVARAPRANA_MAX_CONCURRENT_INFERENCE", "1")
+    monkeypatch.setenv("SVARAPRANA_MAX_INFERENCE_QUEUE", "1")
+    monkeypatch.setenv("SVARAPRANA_INFERENCE_TIMEOUT_SEC", "1.0")
+    coord = BoundedInferenceCoordinator()
+    errors = []
+
+    def _work(idx: int):
+        try:
+            with coord.acquire(f"t_{idx}"):
+                _t.sleep(0.15)
+                return "ok"
+        except InferenceBusyError as exc:
+            errors.append(str(exc))
+            return "busy"
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(_work, range(4)))
+    stats = coord.get_stats()
+    assert stats["peak_active"] == 1
+    assert "busy" in results and stats["rejected_busy_total"] >= 1
+
+    # 4. Safe demo reset restores 3 baseline medications & stock 8/14/18
+    client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"})
+    client.post("/api/adherence/log", json={"patient_id": "amma_savithri", "medication_id": 1, "medication_name": "Telmisartan 40mg", "status": "TAKEN_CONFIRMED"})
+    res_reset = reset_demo_state(db_path=os.environ["SVARAPRANA_DB_PATH"], patient_id="amma_savithri")
+    assert res_reset["status"] == "RESET_OK"
+    meds_reset = res_reset["active_patient_medications"]
+    assert len(meds_reset) == 3
+    assert [m["tablets_remaining"] for m in meds_reset] == [8, 14, 18]
+    assert all(m["adherence_state"] == "NOT_YET_CHECKED_IN" for m in meds_reset)
+
+    # 5. VoiceDiagnosticRequest rejects oversized base64 + optional Twilio signature guard
+    diag_oversized = client.post("/api/voice/diagnostic", json={"language": "en", "audio_base64": "A" * 14_600_000})
+    assert diag_oversized.status_code == 422
+
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "prod_token")
+    monkeypatch.setenv("SVARAPRANA_ENFORCE_TWILIO_SIGNATURE", "true")
+    sig_fail = client.post("/api/telephony/twilio/voice?session_id=s1&language=en")
+    assert sig_fail.status_code == 403
+
+

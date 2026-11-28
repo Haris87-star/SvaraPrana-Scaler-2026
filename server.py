@@ -46,6 +46,7 @@ from dsp.escalation_matrix import (
 from dsp.pharmacy_reconciliation import reconcile_blister_pack_velocity
 from storage.db import VALID_ADHERENCE_STATUSES, clean_text, get_db
 from telephony.gateway import get_telephony_gateway
+from voice.concurrency import InferenceBusyError, get_inference_coordinator
 from voice.intent_nlu import (
     SUPPORTED_LANGUAGES,
     VoiceConversationEngine,
@@ -54,11 +55,41 @@ from voice.intent_nlu import (
     normalize_language_code,
     transcribe_audio_if_configured,
 )
+from voice.model_initializer import get_model_initializer
+from voice.model_registry import inspect_all_models
 from voice.offline_tts import OfflineTTSError
 from voice.providers import get_voice_router
 from voice.sarvam_tts import TTSSynthesisError, get_tts_service
 
+
+def _inference_busy_response(language: str, exc: InferenceBusyError) -> JSONResponse:
+    lang = normalize_language_code(language, fallback="en") or "en"
+    busy_notices = {
+        "kn": "ಸರ್ವರ್ ಇನ್ನೊಂದು ಧ್ವನಿ ಪರಿಶೀಲನೆಯನ್ನು ಪೂರ್ಣಗೊಳಿಸುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "ta": "மற்றொரு குரல் சரிபார்ப்பு செயலில் உள்ளது. தயவுசெய்து சில நொடிகளில் மீண்டும் முயற்சிக்கவும்.",
+        "te": "సర్వర్ మరొక వాయిస్ చెక్-ఇన్‌ను పూర్తి చేస్తోంది. దయచేసి కొద్దిసేపట్లో మళ్లీ ప్రయత్నించండి.",
+        "hi": "सर्वर अभी एक अन्य वॉइस जांच पूरी कर रहा है। कृपया थोड़ी देर बाद फिर प्रयास करें।",
+        "en": "Voice engine is finishing another check-in. Please wait a moment and try again.",
+    }
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "3"},
+        content={
+            "status": "BUSY",
+            "error_code": "VOICE_ENGINE_BUSY",
+            "detail": str(exc),
+            "message": str(exc),
+            "localized_notice": busy_notices.get(lang, busy_notices["en"]),
+            "retry_after_sec": 3,
+        },
+    )
+
+
 def _start_background_prewarm() -> None:
+    if get_model_initializer().is_auto_init_enabled():
+        get_model_initializer().start_in_background()
+        return
+
     if os.getenv("SVARAPRANA_PREWARM_MODELS", "false").strip().lower() not in ("1", "true", "yes"):
         return
 
@@ -100,6 +131,7 @@ _PROTECTED_PATH_PREFIXES = (
     "/api/tts/synthesize",
     "/api/telephony/call",
     "/api/parent-enquiry",
+    "/api/models/retry-init",
 )
 
 
@@ -417,6 +449,8 @@ def get_system_health():
     tts_status = get_tts_service().get_status() if sarvam_on else router.get_tts_status()
     stt_status = router.get_stt_status()
     stt_configured = bool(stt_status.get("ready"))
+    model_init = get_model_initializer().get_status()
+    concurrency = get_inference_coordinator().get_stats()
     public_deploy = os.environ.get("SVARAPRANA_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes")
     auth_configured = bool(os.environ.get("SVARAPRANA_API_AUTH_TOKEN", "").strip())
     return {
@@ -427,6 +461,8 @@ def get_system_health():
         "telephony": caps,
         "tts": tts_status,
         "stt": stt_status,
+        "model_init": model_init,
+        "concurrency": concurrency,
         "server_stt_configured": stt_configured,
         "secret_free_startup": True,
         "paid_apis_enabled": bool(sarvam_on),
@@ -443,6 +479,23 @@ def get_system_health():
             "data_deletion_endpoint": "/api/patients/{patient_id}/data",
         },
         "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
+    }
+
+
+@app.get("/api/models/status")
+def get_models_status():
+    return {
+        "initializer": get_model_initializer().get_status(),
+        "inventory": inspect_all_models(verify_checksums=False),
+    }
+
+
+@app.post("/api/models/retry-init")
+def retry_model_init():
+    status = get_model_initializer().start_in_background(force_retry=True)
+    return {
+        "status": "STARTED" if status.get("running") else status.get("state", "IDLE").upper(),
+        "model_init": status,
     }
 
 
@@ -480,13 +533,16 @@ def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
 
     if not router.is_sarvam_explicitly_enabled():
         try:
-            return router.tts_provider.synthesize(
-                text=req.text,
-                language=req.language,
-                pace=req.pace,
-                codec=req.codec,
-                is_personalized=personalized,
-            )
+            with get_inference_coordinator().acquire("tts"):
+                return router.tts_provider.synthesize(
+                    text=req.text,
+                    language=req.language,
+                    pace=req.pace,
+                    codec=req.codec,
+                    is_personalized=personalized,
+                )
+        except InferenceBusyError as exc:
+            return _inference_busy_response(req.language, exc)
         except OfflineTTSError as exc:
             payload = exc.to_payload()
             return JSONResponse(
@@ -990,12 +1046,12 @@ _DIAGNOSTIC_ACKS: Dict[str, str] = {
 
 
 class VoiceDiagnosticRequest(BaseModel):
-    language: str = Field(default="kn", description="Target language code (kn/ta/te/hi/en)")
-    audio_base64: Optional[str] = Field(default=None, description="Base64-encoded audio payload (WebM/WAV/PCM)")
+    language: str = Field(default="kn", max_length=10, description="Target language code (kn/ta/te/hi/en)")
+    audio_base64: Optional[str] = Field(default=None, max_length=14_500_000, description="Base64-encoded audio payload (WebM/WAV/PCM)")
     sample_rate: int = Field(default=48000, ge=8000, le=96000)
     text_input: Optional[str] = Field(default=None, max_length=500, description="Optional manual transcript for NLU test without audio")
     include_tts: bool = Field(default=True, description="Synthesize non-personalized diagnostic playback acknowledgment")
-    tts_codec: str = Field(default="mp3")
+    tts_codec: str = Field(default="mp3", max_length=12)
 
     @field_validator("language")
     @classmethod
@@ -1037,15 +1093,18 @@ def voice_diagnostic(req: VoiceDiagnosticRequest):
                 target_sr=16000,
             )
             audio_quality = assess_audio_quality(audio, fs=fs, language=req_lang)
-            stt_res = get_voice_router().stt_provider.transcribe(
-                b"",
-                language=req_lang,
-                sample_rate=fs,
-                audio_array=audio,
-                quality_report=audio_quality,
-            )
+            with get_inference_coordinator().acquire("diagnostic_stt"):
+                stt_res = get_voice_router().stt_provider.transcribe(
+                    b"",
+                    language=req_lang,
+                    sample_rate=fs,
+                    audio_array=audio,
+                    quality_report=audio_quality,
+                )
             if stt_res.get("transcribed") and stt_res.get("transcript"):
                 transcript = stt_res["transcript"]
+        except InferenceBusyError as exc:
+            return _inference_busy_response(req_lang, exc)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         finally:
@@ -1063,13 +1122,14 @@ def voice_diagnostic(req: VoiceDiagnosticRequest):
         ack_text = _DIAGNOSTIC_ACKS.get(req_lang, _DIAGNOSTIC_ACKS["en"])
         t_tts0 = _time.perf_counter()
         try:
-            tts_out = get_voice_router().tts_provider.synthesize(
-                text=ack_text,
-                language=req_lang,
-                pace=0.92,
-                codec="wav" if str(req.tts_codec).strip().lower() == "wav" else "mp3",
-                is_personalized=False,
-            )
+            with get_inference_coordinator().acquire("diagnostic_tts"):
+                tts_out = get_voice_router().tts_provider.synthesize(
+                    text=ack_text,
+                    language=req_lang,
+                    pace=0.92,
+                    codec="wav" if str(req.tts_codec).strip().lower() == "wav" else "mp3",
+                    is_personalized=False,
+                )
             tts_ms = round((_time.perf_counter() - t_tts0) * 1000.0, 2)
             tts_diag = {
                 "ok": bool(tts_out.get("ok")),
@@ -1084,6 +1144,8 @@ def voice_diagnostic(req: VoiceDiagnosticRequest):
                 "audio_bytes": tts_out.get("audio_bytes"),
                 "audio_base64": tts_out.get("audio_base64"),
             }
+        except InferenceBusyError as exc:
+            return _inference_busy_response(req_lang, exc)
         except OfflineTTSError as exc:
             tts_diag = {
                 "ok": False,
@@ -1194,13 +1256,14 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
 
             audio_quality = assess_audio_quality(audio, fs=fs, language=effective_lang)
             if not transcript:
-                stt_info = get_voice_router().stt_provider.transcribe(
-                    b"",
-                    language=effective_lang,
-                    sample_rate=fs,
-                    audio_array=audio,
-                    quality_report=audio_quality,
-                )
+                with get_inference_coordinator().acquire("voice_turn_stt"):
+                    stt_info = get_voice_router().stt_provider.transcribe(
+                        b"",
+                        language=effective_lang,
+                        sample_rate=fs,
+                        audio_array=audio,
+                        quality_report=audio_quality,
+                    )
                 if stt_info.get("transcribed") and stt_info.get("transcript"):
                     transcript = stt_info["transcript"]
             acoustic_summary = extract_acoustic_biomarkers(
@@ -1209,6 +1272,8 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                 response_latency_ms=req.response_latency_ms,
                 zero_after_extract=False,
             )
+        except InferenceBusyError as exc:
+            return _inference_busy_response(effective_lang, exc)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         finally:
@@ -1282,13 +1347,14 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
         try:
             audio, fs = decode_audio_payload(audio_base64=req.audio_base64, sample_rate=req.sample_rate, target_sr=16000)
             audio_quality = assess_audio_quality(audio, fs=fs, language=req_lang)
-            stt_res = get_voice_router().stt_provider.transcribe(
-                b"",
-                language=req_lang,
-                sample_rate=fs,
-                audio_array=audio,
-                quality_report=audio_quality,
-            )
+            with get_inference_coordinator().acquire("stt_transcribe"):
+                stt_res = get_voice_router().stt_provider.transcribe(
+                    b"",
+                    language=req_lang,
+                    sample_rate=fs,
+                    audio_array=audio,
+                    quality_report=audio_quality,
+                )
             stt_provider = stt_res["provider"]
             if stt_res.get("transcribed") and stt_res.get("transcript"):
                 transcript = stt_res["transcript"]
@@ -1303,6 +1369,8 @@ def transcribe_and_evaluate_semantic(req: SpeechToTextRequest):
                     "intent": "SILENCE_OR_EMPTY",
                     "needs_clarification": True,
                 }
+        except InferenceBusyError as exc:
+            return _inference_busy_response(req_lang, exc)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         finally:
@@ -1378,6 +1446,11 @@ async def twilio_voice_webhook(
     db = get_db()
     engine = VoiceConversationEngine(db)
     gateway = get_telephony_gateway()
+    if os.environ.get("SVARAPRANA_ENFORCE_TWILIO_SIGNATURE", "false").strip().lower() in ("1", "true", "yes"):
+        form_data = dict(await request.form())
+        sig = request.headers.get("X-Twilio-Signature")
+        if not gateway.validate_twilio_signature(str(request.url), form_data, sig):
+            raise HTTPException(status_code=403, detail="Invalid X-Twilio-Signature")
 
     if session_id and db.get_voice_session(session_id):
         session = db.get_voice_session(session_id)
@@ -1398,6 +1471,7 @@ async def twilio_voice_webhook(
 @app.post("/api/telephony/twilio/gather")
 @app.post("/process-response")
 async def twilio_gather_webhook(
+    request: Request,
     session_id: Optional[str] = Query(default=None),
     Digits: Optional[str] = Form(default=None),
     SpeechResult: Optional[str] = Form(default=None),
@@ -1405,6 +1479,11 @@ async def twilio_gather_webhook(
     db = get_db()
     engine = VoiceConversationEngine(db)
     gateway = get_telephony_gateway()
+    if os.environ.get("SVARAPRANA_ENFORCE_TWILIO_SIGNATURE", "false").strip().lower() in ("1", "true", "yes"):
+        form_data = dict(await request.form())
+        sig = request.headers.get("X-Twilio-Signature")
+        if not gateway.validate_twilio_signature(str(request.url), form_data, sig):
+            raise HTTPException(status_code=403, detail="Invalid X-Twilio-Signature")
 
     if not session_id:
         started = engine.start_session(patient_id="amma_savithri", mode="LIVE_TELEPHONY_TWILIO", language="kn")

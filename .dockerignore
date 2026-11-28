@@ -10,6 +10,8 @@ build
 flutter
 flutter_application_1
 scratch
+qa_artifacts
+PHASE7_RESUME.md
 node_modules
 android
 ios

@@ -110,15 +110,18 @@ No secrets or paid API keys are needed to run SvaraPrana locally. `.env.example`
 cp .env.example .env   # Optional; default values work without any .env file
 ```
 
-### Step 2: One-Time Model Download (~935 MB, Internet Required Once)
-Download and verify the 5 open speech models into gitignored `./model_cache/`. Once completed, **all ASR and TTS inference runs offline with zero internet access required**:
+### Step 2: Model Cache Setup (~935 MB, Automatic on First Boot or Manual Pre-Seed)
+SvaraPrana uses 5 open speech models into gitignored `./model_cache/` with pinned byte sizes and SHA-256 digests (`voice/model_registry.py`). Once cached, **all ASR and TTS inference runs offline with zero internet access required**:
 
+- **Automatic Docker First-Boot Initialization (Default)**: When running `docker compose up --build` (`SVARAPRANA_AUTO_INIT_MODELS=true`), `voice/model_initializer.py` verifies or downloads & SHA-256 checks all 5 models in the background while keeping the UI accessible immediately (`GET /api/models/status`, retry via `POST /api/models/retry-init` or the UI banner).
+- **Manual CLI Pre-Seed or Verification**:
 ```bash
 pip install -r requirements.txt
-python scripts/setup_models.py
+python scripts/setup_models.py               # Download + SHA-256 verify into ./model_cache/
+python scripts/setup_models.py --verify-only # Offline SHA-256 audit without downloading
 ```
 
-Breakdown of downloaded artifacts verified by `python scripts/setup_models.py --verify-only`:
+Breakdown of artifacts verified by `python scripts/setup_models.py --verify-only`:
 - `Systran/faster-whisper-small`: `463.69 MB` (`MIT`)
 - `OpenVoiceOS/ai4bharat-indicconformer-kn-onnx`: `131.30 MB` (`MIT`)
 - `OpenVoiceOS/ai4bharat-indicconformer-te-onnx`: `131.30 MB` (`MIT`)
@@ -126,7 +129,7 @@ Breakdown of downloaded artifacts verified by `python scripts/setup_models.py --
 - `onnx-community/Kokoro-82M-v1.0-ONNX` (quantized): `91.07 MB` (`Apache-2.0`)
 - **Total**: **`934.99 MB`**
 
-> **Graceful Behavior Without Models:** If you run `docker compose up --build` or `python server.py` **before** running `scripts/setup_models.py`, the application starts safely (`HTTP 200`, UI loads with zero secrets or crashes) and clearly reports `"status": "OPERATIONAL"` with `stt.ready: false`, `tts.ready: false`, explicit `missing_files` / `setup_command` guidance in `/api/system/health`, and `Models uncached · Run setup_models.py` in the UI badge rather than failing or faking voice output.
+> **Graceful Behavior Without Models:** If model files are uncached or `SVARAPRANA_AUTO_INIT_MODELS=false`, the application starts safely (`HTTP 200`, UI loads with zero secrets or crashes), reports `"status": "OPERATIONAL"` with `stt.ready: false` / `tts.ready: false` in `/api/system/health`, displays initialization/retry controls in the UI, and never fakes voice output.
 
 ### Step 3: Start with One Command (Docker Compose)
 
@@ -136,8 +139,16 @@ docker compose up --build
 
 - **Web Application**: `http://localhost:8010`
 - **API & Swagger Docs**: `http://localhost:8010/docs`
-- **System & Model Health**: `http://localhost:8010/api/system/health`
-- Uses container `mem_limit: 2048m`, `cpus: 2.0`, timezone `Asia/Kolkata`, and prewarms loaded models cleanly on startup (`SVARAPRANA_PREWARM_MODELS=true`). Stop cleanly with `docker compose down`.
+- **System & Model Health**: `http://localhost:8010/api/system/health` · `/api/models/status`
+- **Startup Timing (Verified in Phase 7 QA)**:
+  - **Cold startup (fresh empty cache)**: UI ready in **`~9.7 s`**; background download + SHA-256 verify + prewarm completes in **`~453.3 s` (`~7.5 min`)**.
+  - **Cached restart (populated `./model_cache`)**: Ready and prewarmed in **`~18.4 s`**.
+- **Resource & Concurrency Protection**: Runs with `mem_limit: 2048m`, `cpus: 2.0`, timezone `Asia/Kolkata`, and `BoundedInferenceCoordinator` (`SVARAPRANA_MAX_CONCURRENT_INFERENCE=1`, `SVARAPRANA_MAX_INFERENCE_QUEUE=6`) returning localized `HTTP 503 VOICE_ENGINE_BUSY` when saturated.
+- **Deterministic Demo Reset** (restores baseline medications at `8 / 14 / 18` tablets and clears test session logs cleanly):
+  ```bash
+  docker exec svaraprana-backend python scripts/reset_demo.py   # or locally: python scripts/reset_demo.py
+  ```
+- Stop cleanly with `docker compose down`.
 
 ### Alternative: Run Backend Directly in Python
 
@@ -149,43 +160,61 @@ python server.py                      # Serves web UI + API on port 8010
 ```
 
 ### Android APK Build & Installation (Optional Flutter Client)
-The Flutter companion defaults cleanly to `http://10.0.2.2:8010` (Android emulator) or `http://127.0.0.1:8010` (desktop), and accepts a custom LAN backend URL:
+The Flutter companion defaults cleanly to `http://10.0.2.2:8010` (Android emulator) or `http://127.0.0.1:8010` (desktop), and supports configuring the backend URL in **Settings → Backend API Base URL** or via `--dart-define`:
+
+- **Network Security Hardening**:
+  - **Release APK** (`build/app/outputs/flutter-apk/app-release.apk`, **`48.37 MB`**) enforces `cleartextTrafficPermitted="false"` via [`android/app/src/main/res/xml/network_security_config.xml`](android/app/src/main/res/xml/network_security_config.xml) and requires an `https://` backend URL for production/public use.
+  - **Debug APK** (`build/app/outputs/flutter-apk/app-debug.apk`, **`142.39 MB`**) uses [`android/app/src/debug/res/xml/network_security_config.xml`](android/app/src/debug/res/xml/network_security_config.xml) (`cleartextTrafficPermitted="true"`) for local LAN HTTP or `adb reverse` testing.
 
 ```bash
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release --dart-define=SVARAPRANA_API_URL=http://<YOUR_PC_LAN_IP>:8010 --android-skip-build-dependency-validation
-adb install -r build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --debug --dart-define=SVARAPRANA_API_URL=http://<YOUR_PC_LAN_IP>:8010
+flutter build apk --release --dart-define=SVARAPRANA_API_URL=https://<YOUR_HTTPS_HOST> --android-skip-build-dependency-validation
+adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-*Note: Automated Flutter widget/API tests (`6/6`) and release APK compilation are verified; runtime testing on a physical Android handset remains pending.*
+*Note: Automated Flutter widget/API tests (`6/6`), `flutter analyze`, and both debug (`142.39 MB`) and release (`48.37 MB`) APK builds are verified; live runtime testing on a physical Android handset remains pending owner acceptance.*
 
 ---
 
 ## 5. Verification & Testing Commands
 
 ```bash
-python build_index.py                      # Validates embedded JS syntax & syncs public/
-python scripts/setup_models.py --verify-only   # Confirms all 5 local models are cached
-python -m pytest -v                        # Full 71-test backend & safety integration suite
-python verify_all.py                       # 6-stage DSP, NLU, escalation, FastAPI & asset check
-flutter analyze --no-fatal-infos           # Static Dart analysis (0 errors)
-flutter test                               # 6 Flutter widget & service tests
-docker compose config -q                   # Validates Compose config
+python build_index.py                          # Validates embedded JS syntax & syncs public/
+python scripts/setup_models.py --verify-only   # Confirms all 5 local models pass SHA-256 checks
+python -m pytest -v                            # Full 77-test backend, 5-lang safety & concurrency suite
+python verify_all.py                           # 6-stage DSP, NLU, escalation, FastAPI & asset check
+python scripts/reset_demo.py                   # Deterministic safe demo baseline reset (8 / 14 / 18 tabs)
+flutter analyze --no-fatal-infos               # Static Dart analysis (0 errors)
+flutter test                                   # 6 Flutter widget & service tests
+docker compose config -q                       # Validates Compose config
 ```
 
 ---
 
 ## 6. Actual Measured Performance (Docker CPU `2 vCPU / 2048 MiB`)
 
-### Loaded Container Footprint (`docker stats svaraprana-backend`)
-- Startup model prewarm: **~16s** (`ALL MODELS PREWARMED`) cleanly within `2048m` limit.
-- Loaded steady-state RSS after 5-language Chrome E2E & Phase 6.3 mic checks: **`1.48–1.51 GiB / 2 GiB`** (`~74–76%`).
+### Loaded Container Footprint (`2048m` Limit)
+- **Cold startup (fresh empty cache)**: UI ready in **`9.7 s`**, background model init + prewarm in **`453.3 s`**.
+- **Cached restart (`./model_cache` populated)**: Prewarmed & ready in **`18.43 s`**.
+- **Docker Peak RSS (Phase 7 5-lang QA + concurrency stress)**: **`1.888 GiB / 2.000 GiB`** (steady-state `1.48–1.51 GiB`, zero OOM kills).
+- **Concurrency Saturation Test**: `7/8` concurrent requests completed cleanly; `1/8` cleanly returned `HTTP 503 VOICE_ENGINE_BUSY`.
 
-### Measured Stage Latencies (Warm CPU-Only Docker)
-- **Server Pipeline Benchmarks (`Phase 6.2` identical voice engines)**:
-  - **Kannada (`kn`)**: IndicConformer STT `380.3 ms`, VITS first synthesis `1550.2 ms` (`0.04 ms` generic cache hit), post-recording total **`2141.9 ms`**.
-  - **Telugu (`te`)**: IndicConformer STT `727.0 ms`, VITS first synthesis `1410.3 ms` (`0.04 ms` cache hit), post-recording total **`2359.8 ms`**.
+### Measured 5-Language End-to-End Latencies (Docker CPU-Only)
+- **Phase 7 5-Language Median E2E Latency (5 rounds × 5 languages = 25/25 `CONFIRM_TAKEN`)**:
+
+| Language | Code | STT Engine | TTS Engine | Phase 7 Median E2E Latency |
+| --- | --- | --- | --- | --- |
+| **Telugu** | `te` | `IndicConformer TE` | `VITS Rasa 13` | **`2786 ms`** |
+| **Kannada** | `kn` | `IndicConformer KN` | `VITS Rasa 13` | **`3729 ms`** |
+| **Tamil** | `ta` | `Faster-Whisper Small` | `VITS Rasa 13` | **`4646 ms`** |
+| **Hindi** | `hi` | `Faster-Whisper Small` | `Kokoro-82M` | **`5580 ms`** |
+| **English** | `en` | `Faster-Whisper Small` | `Kokoro-82M` | **`7582 ms`** |
+
+- **Stage Benchmarks (`Phase 6.2` identical engines)**:
+  - **Kannada (`kn`)**: IndicConformer STT `380.3 ms`, VITS first synthesis `1550.2 ms` (`0.04 ms` generic cache hit), post-recording total `2141.9 ms`.
+  - **Telugu (`te`)**: IndicConformer STT `727.0 ms`, VITS first synthesis `1410.3 ms` (`0.04 ms` cache hit), post-recording total `2359.8 ms`.
   - **Tamil (`ta`)**: Faster-Whisper Small STT `3503.9 ms`, VITS first synthesis `1450.8 ms`, post-recording total `5152.8 ms`.
   - **Hindi (`hi`)**: Faster-Whisper Small STT `3574.8 ms`, Kokoro first synthesis `2697.2 ms`, post-recording total `6493.3 ms`.
   - **English (`en`)**: Faster-Whisper Small STT `2534.9 ms`, Kokoro first synthesis `2154.6 ms`, post-recording total `4927.7 ms`.

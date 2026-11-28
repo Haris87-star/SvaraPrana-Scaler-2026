@@ -191,11 +191,15 @@ def run_frontend_assets_verification():
         "assets/icons/icon-192.png",
         "build_index.py",
         "scripts/setup_models.py",
+        "scripts/reset_demo.py",
+        "voice/model_initializer.py",
+        "voice/concurrency.py",
         "requirements.txt",
         "Dockerfile",
         "docker-compose.yml",
         ".env.example",
         "THIRD_PARTY_NOTICES.md",
+        "RELEASE_CHECKLIST.md",
         "README.md",
     ]
     base_dir = os.path.dirname(__file__)

@@ -21,6 +21,8 @@ __pycache__/
 env/
 venv/
 scratch/
+qa_artifacts/
+PHASE7_RESUME.md
 
 # IDE & Editor
 *.iml

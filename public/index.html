@@ -1755,6 +1755,14 @@
             </div>
           </div>
 
+          <div id="homeModelInitNotice" class="notice notice--caution"
+            style="display:none; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px;">
+            <span id="homeModelInitText">Checking offline speech models…</span>
+            <button id="btnRetryModelInit" class="btn btn-primary btn-sm" type="button" style="display:none;">
+              Retry model setup
+            </button>
+          </div>
+
           <div class="grid-home">
             <!-- Left ~60%: Dominant Signature Voice Companion Hero -->
             <div class="card card--forest hero-voice-card">
@@ -3621,6 +3629,9 @@
         auditEvents: [],
         backendConnected: false,
         ttsStatus: null,
+        sttStatus: null,
+        modelInit: null,
+        modelInitPollTimer: null,
         recognition: null,
         isListening: false,
         isOpeningMic: false,
@@ -5203,10 +5214,13 @@
           state.telephony = telStatus || health.telephony;
           state.ttsStatus = ttsStatus || health.tts || null;
           state.sttStatus = health.stt || null;
+          state.modelInit = health.model_init || null;
           if (state.sttStatus) {
             state.diag.modelLangConfig = state.sttStatus.ready
               ? ((state.sttStatus.model || 'whisper-small') + (state.sttStatus.multilingual ? ' · multilingual' : '') + ' · task=' + (state.sttStatus.task || 'transcribe'))
-              : 'Offline models uncached · Run python scripts/setup_models.py';
+              : (state.modelInit && state.modelInit.state === 'downloading'
+                ? ('Initializing (' + (state.modelInit.completed_models || 0) + '/' + (state.modelInit.total_models || 5) + ' · ' + (state.modelInit.percent || 0) + '%)')
+                : 'Offline models uncached · Run python scripts/setup_models.py');
           }
           if (state.ttsStatus && state.diag.ttsProvider === '—') {
             state.diag.ttsProvider = state.ttsStatus.ready
@@ -5215,6 +5229,8 @@
           }
           state.diag.spokenLang = getSelectedSpokenLang();
           renderTtsStatusBadge();
+          renderModelInitNotice();
+          scheduleModelInitPoll();
           renderVoiceDiagnostics();
           if (!state.patients.find((p) => p.id === state.activePatientId) && state.patients.length) {
             state.activePatientId = state.patients[0].id;
@@ -5227,12 +5243,68 @@
         }
       }
 
+      function renderModelInitNotice() {
+        const box = el('homeModelInitNotice');
+        const txt = el('homeModelInitText');
+        const retryBtn = el('btnRetryModelInit');
+        if (!box || !txt) return;
+        const mi = state.modelInit;
+        const allReady = Boolean(state.ttsStatus && state.ttsStatus.ready && state.sttStatus && state.sttStatus.ready);
+        if (allReady && (!mi || mi.state === 'ready' || mi.state === 'idle')) {
+          box.style.display = 'none';
+          if (retryBtn) retryBtn.style.display = 'none';
+          return;
+        }
+        if (mi && (mi.state === 'checking' || mi.state === 'downloading' || mi.state === 'verifying' || mi.state === 'prewarming')) {
+          box.style.display = 'flex';
+          box.className = 'notice notice--caution';
+          txt.textContent = (mi.message || 'Initializing offline speech models…') + ' (' + (mi.percent || 0) + '%) — screen stays usable during setup.';
+          if (retryBtn) retryBtn.style.display = 'none';
+          return;
+        }
+        if (mi && mi.state === 'error') {
+          box.style.display = 'flex';
+          box.className = 'notice notice--emergency';
+          txt.textContent = mi.message || 'Offline model setup failed. Check internet connection and retry.';
+          if (retryBtn) retryBtn.style.display = 'inline-flex';
+          return;
+        }
+        if (state.backendConnected && !allReady) {
+          box.style.display = 'flex';
+          box.className = 'notice notice--caution';
+          txt.textContent = 'Offline speech models are not cached yet. Run python scripts/setup_models.py or retry initialization.';
+          if (retryBtn) retryBtn.style.display = 'inline-flex';
+          return;
+        }
+        box.style.display = 'none';
+      }
+
+      function scheduleModelInitPoll() {
+        if (state.modelInitPollTimer) {
+          clearTimeout(state.modelInitPollTimer);
+          state.modelInitPollTimer = null;
+        }
+        const mi = state.modelInit;
+        if (mi && (mi.state === 'checking' || mi.state === 'downloading' || mi.state === 'verifying' || mi.state === 'prewarming')) {
+          state.modelInitPollTimer = setTimeout(() => {
+            refreshAll(false);
+          }, 3000);
+        }
+      }
+
       function renderTtsStatusBadge() {
         const b = el('ttsEngineBadge');
         if (!b) return;
         const tts = state.ttsStatus;
         const stt = state.sttStatus;
-        if (tts && tts.ready && (!stt || stt.ready)) {
+        const mi = state.modelInit;
+        if (mi && (mi.state === 'checking' || mi.state === 'downloading' || mi.state === 'verifying' || mi.state === 'prewarming')) {
+          b.className = 'badge badge--caution';
+          b.textContent = 'Initializing models (' + (mi.percent || 0) + '%)';
+        } else if (mi && mi.state === 'error') {
+          b.className = 'badge badge--emergency';
+          b.textContent = 'Model init failed · Retry';
+        } else if (tts && tts.ready && (!stt || stt.ready)) {
           b.className = 'badge badge--sage';
           b.textContent = t('tel_ready');
         } else if (tts && (tts.partial_ready || tts.ready)) {
@@ -5927,15 +5999,18 @@
             }
             setVoicePhase('ready');
           } else {
+            const busyErr = err && err.message && err.message.toLowerCase().includes('busy');
             if (hasAudioUpload) {
-              state.micDiag.backendUploadStatus = 'Upload failed: ' + ((err && err.message) || 'error');
+              state.micDiag.backendUploadStatus = busyErr ? 'Server busy (retry)' : ('Upload failed: ' + ((err && err.message) || 'error'));
               state.micDiag.lastError = state.micDiag.backendUploadStatus;
               renderMicDiagnostics();
             }
             state.pendingRetry = true;
-            setVoicePhase('clarification_required');
-            el('voiceStateText').textContent = t('voice_prompt_retry');
-            showToast(t('voice_prompt_retry'), true);
+            setVoicePhase(busyErr ? 'waiting' : 'clarification_required');
+            el('voiceStateText').textContent = busyErr
+              ? 'Voice engine is finishing another check-in — please wait a moment and try again.'
+              : t('voice_prompt_retry');
+            showToast(busyErr ? 'Voice engine busy — please retry shortly.' : t('voice_prompt_retry'), true);
           }
         } finally {
           if (myTurnSeq === state.turnSeq) {
@@ -7329,6 +7404,19 @@
           updateConsentFlags(true, el('consentTelemetryToggle').checked);
         });
 
+        if (el('btnRetryModelInit')) {
+          el('btnRetryModelInit').addEventListener('click', async () => {
+            try {
+              const res = await apiFetch('/api/models/retry-init', { method: 'POST' });
+              state.modelInit = res.model_init || state.modelInit;
+              renderModelInitNotice();
+              renderTtsStatusBadge();
+              scheduleModelInitPoll();
+            } catch (err) {
+              showToast(err.message || 'Could not start model initialization', true);
+            }
+          });
+        }
         el('btnPrivacyShield').addEventListener('click', async () => {
           switchTab('tab-escalation');
           if (!window.confirm(t('btn_erase_data') + ' — ' + getActivePatient().name + '?')) {

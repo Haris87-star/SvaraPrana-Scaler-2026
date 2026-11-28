@@ -167,7 +167,7 @@ NEGATION_PATTERNS = [
     r"\billai\b", r"\bedukkala\b", r"\bedukkalai\b", r"\bedukkavillai\b", r"\bsaapidala\b", r"\bmarandhutten\b",
     r"எடுக்கவில்லை", r"சாப்பிடவில்லை", r"போடவில்லை", r"இல்லை", r"எடுக்கல", r"சாப்பிடல", r"மறந்து", r"इल्लै",
     r"\bledu\b", r"\bkaadu\b", r"\bvesukoledu\b", r"\bteesukoledu\b", r"\bmarchipoyanu\b",
-    r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను",
+    r"వేసుకోలేదు", r"తీసుకోలేదు", r"లేదు", r"కాదు", r"మర్చిపోయాను", r"మర్చిపో",
     r"लेदु", r"लेद", r"लेएद", r"लेएदु", r"लेएदू", r"लैगु", r"कादु", r"वेस्को\s*लेएदू?", r"विसको\s*लैगु", r"वेसुकोलेदु", r"तीसुकोलेदु", r"इलला", r"तगूंदिल्ला",
 ]
 
@@ -178,7 +178,8 @@ UNCERTAIN_PATTERNS = [
     r"शायद", r"याद\s*नहीं", r"पता\s*नहीं", r"ली\s*होगी", r"लगता\s*है",
     r"\bga?ottilla\b", r"\bgottilla\b", r"\bnenapilla\b", r"\banisutte\b", r"ಗೊತ್ತಿಲ್ಲ", r"ನೆನಪಿಲ್ಲ", r"ಅನಿಸುತ್ತೆ", r"ಅನ್ಸುತ್ತೆ", r"ಅನ್ನಿಸುತ್ತೆ", r"ಇರಬಹುದು",
     r"(?:नेना|नें|नेन|ने\s*ना)\s*पिल्ल", r"(?:नन|नना|नाना)\s*गे\s*(?:ने\s*ना|नेन|नेना)\s*पिल्ल", r"गेनेन\s*पिल्ला", r"नहींने\s*पिल्ला", r"गोट्टिल्ल",
-    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நினைப்பகம்", r"ஞாபகம்", r"ஞாபக\S*", r"நியாபகம்", r"நியாபக்கும்", r"நியாபக\S*", r"தியாபகம்", r"தின்பகம்", r"நியாப்பகம்", r"நியாபாகம்", r"நேபகம்", r"நெபகம்", r"நாபகம்", r"நாப்பாக", r"நினைப்பத\S*", r"நின்ப\S*", r"எடுத்தேனா",
+    r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நினைப்பகம்", r"ஞாபகம்", r"ஞாபக\S*", r"நியாபகம்", r"நியாபக்கும்", r"நியாபக\S*", r"தியாபகம்", r"தின்பகம்", r"நியாப்பகம்", r"நியாபாகம்", r"நேபகம்", r"நேர்பாக\S*", r"நேபாக\S*", r"நெபகம்", r"நாபகம்", r"நாப்பாக", r"நினைப்பத\S*", r"நின்ப\S*", r"எடுத்தேனா",
+    r"நினைக்கிறேன்", r"என்று\s*நினைக்கிறேன்", r"நினைக்கிறேன", r"நினைக்கிற\S*", r"நினைக்கி\S*",
     r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తు\s*లేదు", r"గుర్తులేదు", r"లేదో", r"వేసుకున్నట్టు", r"गुर्त[ोूु]\s*ले[एई]?दू?", r"गुर्त्त[ोूु]\s*ले[एई]?दू?", r"गुर्ट्त?[ोूु]\s*ले[एई]?दू?", r"गुर्तु\s*लेदु", r"गर्त[ोूु]\s*ले[एई]?(?:दू|दु)", r"गरत्तू\s*ले[एई]?दू?", r"गु[ड़र]्?त्त?[ोूु]\s*ले[ईए]?दू?", r"नाको?\s*(?:गुर्त|गुर्त्त|गुर्ट|गरत्तू|गुड़)",
 ]
 
@@ -209,12 +210,59 @@ SLOT_KEYWORDS = {
 _PHONETIC_MED_HINTS = {
     "metformin": ("ಮೆಟ್", "மெட்", "మెట్", "मेट", "मेटफार्मिन"),
     "amlodipine": ("ಆಮ್ಲೋ", "ஆம்லோ", "ఆమ్లో", "एम्लो"),
-    "atorvastatin": ("ಅಟೋರ್", "அடோர்", "అటోర్", "एटोर"),
+    "atorvastatin": ("ಅಟೋರ್", "அடோர்", "అటోర్", "एटोर", "एटोरवास्टैटिन"),
     "glimepiride": ("ಗ್ಲಿಮೆ", "கிளிமெ", "గ్లిమె", "ग्लिमे"),
     "telmisartan": ("ಟೆಲ್ಮಿ", "டெல்மி", "టెల్మి", "टेल्मि"),
-    "paracetamol": ("ಪ್ಯಾರಾ", "பாரா", "పారా", "पैरा"),
+    "paracetamol": ("ಪ್ಯಾರಾ", "பாரா", "పారా", "पैरा", "पारासिटामोल", "డోలో", "ಡೋಲೋ", "டோலோ", "डोलो"),
+    "aspirin": ("ಆಸ್ಪಿರಿನ್", "ஆஸ்பிரின்", "ఆస్పిరిన్", "एस्पिरिन"),
+    "losartan": ("ಲೋಸಾರ್ಟನ್", "லோசார்டன்", "లోసార్టన్", "लोसार्टन"),
+    "insulin": ("ಇನ್ಸುಲಿನ್", "இன்சுலின்", "ఇన్సులిన్", "इंसुलिन"),
+    "thyroxine": ("ಥೈರಾಕ್ಸಿನ್", "தைராக்சின்", "థైరాక్సిన్", "थायरोक्सिन"),
     "calcium": ("ಕ್ಯಾಲ್ಸಿ", "கால்சியம்", "కాల్షియం", "कैल्शियम"),
 }
+
+_EXTRANEOUS_MED_TOKENS = (
+    "aspirin", "paracetamol", "dolo", "crocin", "ibuprofen", "atorvastatin",
+    "rosuvastatin", "metformin", "glimepiride", "telmisartan", "amlodipine",
+    "losartan", "thyroxine", "insulin", "pantoprazole", "omeprazole",
+    "azithromycin", "amoxicillin", "ecosprin", "combiflam", "clopidogrel",
+)
+
+_NON_MED_ACTIVITY_TOKENS = (
+    "walk", "walking", "garden", "park", "bus", "train", "weather", "rain",
+    "television", "tv", "newspaper", "laundry", "cooking", "shopping", "market",
+    "मौसम", "सैर", "बाज़ार", "ಹವಾಮಾನ", "ನಡಿಗೆ", "வானிலை", "వాతావరణం",
+)
+
+_EXPLICIT_YES_ONLY_TOKENS = (
+    "yes", "yeah", "yep", "haan", "haudu", "houdu", "aytu", "aama", "aam", "avunu",
+    "ಹೌದು", "ಆಯ್ತು", "ஆம்", "ஆமாம்", "అవును", "हाँ", "हां",
+)
+
+
+def _find_unmatched_medication_name(text_lower: str, medications: List[Dict[str, Any]]) -> Optional[str]:
+    """Detects when speech explicitly names a medicine not on this patient's scheduled list."""
+    if not medications:
+        return None
+    scheduled_names = " ".join(str(m.get("name", "")).lower() for m in medications)
+    for drug in _EXTRANEOUS_MED_TOKENS:
+        if drug in text_lower and drug not in scheduled_names:
+            return drug
+    for drug_key, prefixes in _PHONETIC_MED_HINTS.items():
+        if drug_key not in scheduled_names and any(pref in text_lower for pref in prefixes):
+            return drug_key
+    return None
+
+
+def _is_unrelated_conversational_chatter(text_lower: str, medications: List[Dict[str, Any]]) -> bool:
+    """Rejects incidental 'took a walk' / 'done cooking' / weather remarks unless tied to meds/explicit yes."""
+    if any(tok in text_lower for tok in _EXPLICIT_YES_ONLY_TOKENS):
+        return False
+    if match_medications_from_text(text_lower, medications):
+        return False
+    if any(k in text_lower for k in ("medicine", "medication", "tablet", "pill", "dose", "dawai", "dawa", "goli", "maatre", "maathirai", "mandu", "ಮಾತ್ರೆ", "ಔಷಧಿ", "மாத்திரை", "மருந்து", "మాత్ర", "మందు", "दवाई", "गोली")):
+        return False
+    return any(tok in text_lower for tok in _NON_MED_ACTIVITY_TOKENS)
 
 
 def detect_script_language(text: str, fallback: str = "en") -> str:
@@ -384,6 +432,21 @@ def classify_multilingual_intent(
         }
 
     matched_meds = match_medications_from_text(text_lower, meds)
+    wrong_med_ref = _find_unmatched_medication_name(text_lower, meds) if not matched_meds else None
+    if wrong_med_ref:
+        return {
+            "intent": "WRONG_MEDICATION_REFERENCE",
+            "wrong_medication": wrong_med_ref,
+            "confidence": 0.85,
+            "confidence_source": "rule_wrong_medication_guard",
+            "detected_language": detected_lang,
+            "matched_medications": [],
+            "needs_clarification": True,
+            "emergency_detected": False,
+            "hesitation_cue": False,
+            "cross_script_phonetic": cross_phonetic,
+        }
+
     context_bound_meds = matched_meds if matched_meds else ([active_medication] if active_medication else [])
 
     # Explicit correction of an earlier statement ("Sorry, I actually haven't taken it")
@@ -562,6 +625,18 @@ def classify_multilingual_intent(
         }
 
     if pos_hits:
+        if _is_unrelated_conversational_chatter(text_lower, meds):
+            return {
+                "intent": "UNRELATED_CONVERSATION",
+                "confidence": 0.65,
+                "confidence_source": "rule_unrelated_chatter_guard",
+                "detected_language": detected_lang,
+                "matched_medications": [],
+                "needs_clarification": True,
+                "emergency_detected": False,
+                "hesitation_cue": False,
+                "cross_script_phonetic": cross_phonetic,
+            }
         word_count = len(clean_transcript.split())
         conf = 0.91 if word_count <= 8 else 0.84
         return {
@@ -625,6 +700,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "audio_quality_retry": "{quality_msg} Please confirm if you took your {med}, or press 1 for taken or 2 for not yet.",
         "medical_guardrail": "I can only remind and record your scheduled doses, {salutation}. Please speak with your doctor, pharmacist, or {caregiver} before changing or making up a dose.",
         "all_done_today": "All scheduled medicines for today are now confirmed, {salutation}. If anything needs adjustment, say I made a mistake or use Correct this entry.",
+        "wrong_med": "I heard a different medicine name, {salutation}. This check-in is specifically for your {med}. Have you taken your {med} today?",
     },
     "kn": {
         "med_check": "ನಮಸ್ಕಾರ {salutation}, ಇಂದು ಬೆಳಗಿನ ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
@@ -648,6 +724,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "audio_quality_retry": "{quality_msg} ನಿಮ್ಮ {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ ಎಂದು ಖಚಿತಪಡಿಸಿ, ಅಥವಾ 1 ಅಥವಾ 2 ಒತ್ತಿ.",
         "medical_guardrail": "ನಾನು ಕೇವಲ ನಿಮ್ಮ ನಿಗದಿತ {med} ನೆನಪಿಸಲು ಮತ್ತು ದಾಖಲಿಸಲು ಮಾತ್ರ ಸಹಾಯ ಮಾಡಬಲ್ಲೆ {salutation}. ಡೋಸ್ ಬದಲಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ವೈದ್ಯರು ಅಥವಾ {caregiver} ಅವರನ್ನು ಕೇಳಿ.",
         "all_done_today": "ಇಂದಿನ ಎಲ್ಲಾ ನಿಗದಿತ ಔಷಧಿಗಳು ಈಗ ದೃಢಪಟ್ಟಿವೆ {salutation}. ಏನಾದರೂ ಬದಲಾಯಿಸಬೇಕಿದ್ದರೆ ನಾನು ತಪ್ಪು ಮಾಡಿದ್ದೇನೆ ಎಂದು ಹೇಳಬಹುದು.",
+        "wrong_med": "ನೀವು ಬೇರೆ ಔಷಧಿಯ ಹೆಸರು ಹೇಳಿದಿರಿ {salutation}. ಇದು ನಿಮ್ಮ {med} ಮಾತ್ರೆಯ ವಿಚಾರಣೆ — ಇಂದು {med} ತೆಗೆದುಕೊಂಡಿದ್ದೀರಾ?",
     },
     "ta": {
         "med_check": "வணக்கம் {salutation}, இன்று உங்கள் {med} சாப்பிட்டீர்களா?",
@@ -671,6 +748,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "audio_quality_retry": "{quality_msg} உங்கள் {med} எடுத்துக்கொண்டீர்களா என உறுதிப்படுத்தவும் அல்லது 1 அல்லது 2 அழுத்தவும்.",
         "medical_guardrail": "பரிந்துரைக்கப்பட்ட {med} நினைவூட்ட மட்டுமே என்னால் உதவ முடியும் {salutation}. அளவை மாற்றும் முன் மருத்துவர் அல்லது {caregiver} அவர்களிடம் கேளுங்கள்.",
         "all_done_today": "இன்றைய அனைத்து மருந்துகளும் இப்போது உறுதிப்படுத்தப்பட்டுள்ளன {salutation}. ஏதேனும் மாற்றம் தேவைப்பட்டால் தவறாகப் பதிவானது என்று சொல்லலாம்.",
+        "wrong_med": "நீங்கள் வேறு மருந்தின் பெயரைச் சொன்னீர்கள் {salutation}. இது உங்கள் {med} பற்றிய சரிபார்ப்பு — இன்று {med} எடுத்துக்கொண்டீர்களா?",
     },
     "te": {
         "med_check": "నమస్కారం {salutation}, ఈరోజు మీ {med} వేసుకున్నారా?",
@@ -694,6 +772,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "audio_quality_retry": "{quality_msg} మీ {med} వేసుకున్నారా అని నిర్ధారించండి లేదా 1 లేదా 2 నొక్కండి.",
         "medical_guardrail": "సూచించిన {med} గుర్తుచేయడానికి మాత్రమే నేను సహాయపడగలను {salutation}. మోతాదు మార్చే ముందు దయచేసి వైద్యుడిని లేదా {caregiver} గారిని అడగండి.",
         "all_done_today": "ఈరోజు మీ అన్ని మందులు ఇప్పుడు నిర్ధారించబడ్డాయి {salutation}. ఏదైనా మార్చాలంటే తప్పుగా నమోదైంది అని చెప్పవచ్చు.",
+        "wrong_med": "మీరు వేరే మందు పేరు చెప్పారు {salutation}. ఇది మీ {med} గురించిన చెక్-ఇన్ — ఈరోజు {med} వేసుకున్నారా?",
     },
     "hi": {
         "med_check": "नमस्ते {salutation}, क्या आपने आज अपनी {med} ली है?",
@@ -717,6 +796,7 @@ PROMPTS: Dict[str, Dict[str, str]] = {
         "audio_quality_retry": "{quality_msg} कृपया पक्का बताएं कि आपने {med} ली है, या 1 या 2 दबाएं।",
         "medical_guardrail": "मैं केवल आपकी तय {med} की याद दिला सकता हूँ {salutation}। खुराक बदलने या छूटी गोली लेने से पहले कृपया डॉक्टर या {caregiver} से सलाह लें।",
         "all_done_today": "आज की आपकी सभी तय दवाइयाँ अब दर्ज हो गई हैं {salutation}। यदि कुछ बदलना हो तो आप बता सकते हैं कि गलती से दर्ज हो गया।",
+        "wrong_med": "आपने किसी दूसरी दवाई का नाम लिया {salutation}। यह जांच आपकी {med} के लिए है — क्या आपने आज {med} ले ली है?",
     },
 }
 
@@ -1370,6 +1450,23 @@ class VoiceConversationEngine:
             ctx["pending_question"] = "MEDICATION_CHECK"
             next_step = "MEDICATION_CHECK"
 
+        elif intent == "WRONG_MEDICATION_REFERENCE":
+            assistant_reply = self._render(reply_lang, "wrong_med", patient=patient, med=med_label)
+            next_step = "PENDING_CONFIRMATION"
+            followup_action = "CLARIFY_MEDICATION"
+            if active_med:
+                ctx["pending_confirmation"] = {
+                    "medication_id": active_med["id"],
+                    "medication_name": med_label,
+                    "slot": slot_label,
+                    "reason": f"Spoken reply referenced unscheduled medicine ({nlu.get('wrong_medication', 'other')}).",
+                }
+                state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
+
+        elif intent == "UNRELATED_CONVERSATION":
+            assistant_reply = self._render(reply_lang, "which_med", patient=patient, med=med_label, slot=slot_label)
+            next_step = "CLARIFICATION"
+
         elif intent == "ASK_SCHEDULE_TIME":
             assistant_reply = self._render(reply_lang, "schedule_info", patient=patient, med=med_label, slot=slot_label, scheduled_time=sched_time, anchor=anchor)
             ctx["pending_question"] = "MEDICATION_CHECK"
@@ -1383,7 +1480,12 @@ class VoiceConversationEngine:
             next_status = "ENDED"
 
         elif intent == "CORRECT_PREVIOUS":
-            targets = list(nlu["matched_medications"])
+            # Safety invariant: CORRECT_PREVIOUS must only target medications that were
+            # actually confirmed taken today. NLU may inject the current active_medication
+            # (the NEXT medication in queue) into matched_medications — we must filter it
+            # out and prefer last_confirmed_medication_id instead.
+            nlu_matched = [m for m in nlu["matched_medications"] if m.get("taken_today")]
+            targets = nlu_matched
             if not targets:
                 if active_med and active_med.get("taken_today"):
                     targets = [active_med]

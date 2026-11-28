@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug APK override ONLY: allows local LAN HTTP testing (e.g. http://192.168.x.y:8010 or 10.0.2.2:8010) -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
