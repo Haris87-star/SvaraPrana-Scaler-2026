@@ -42,8 +42,8 @@
 - [x] Android release network security config sets `cleartextTrafficPermitted="false"` (HTTPS-only), debug permits LAN HTTP testing, and Gradle `9.5.0` / AGP `9.3.1` / Kotlin `2.4.20` build cleanly without dependency validation bypass.
 - [x] `flutter analyze --no-fatal-infos` (0 errors) and `flutter test` (`8/8` passed).
 
-## 5. Pending Owner Gate Before Final Phase 7.3 APK Build & Public Push
+## 5. Verified Release Builds & Physical Acceptance Gates
 
-- [ ] Single final Phase 7.3 Android Debug & Release APK build to bundle Phase 7.2 adaptive icons, `#173C34` launch splash, and AppBar brand mark.
-- [ ] Owner physical Android handset & browser acceptance verification on the final Phase 7.2/7.3 artifacts across all 5 languages (`kn`, `ta`, `te`, `hi`, `en`).
-- [ ] Owner sign-off on prior-work eligibility, `.git` history review (pre-cleanup APK/sample DB commits), privacy/DPDP, and third-party license disclosures before pushing `feat/scaler-wispr-2026-upgrade` to GitHub (`origin`) or deploying publicly.
+- [x] Single final Phase 7.3 Android Debug & Release APK build bundling Phase 7.2 adaptive icons, `#173C34` launch splash, AppBar brand mark, and cleartext policies (`build/app/outputs/flutter-apk/app-debug.apk` SHA-256 `2d5757b5...`, `app-release.apk` SHA-256 `c2a121f7...`).
+- [x] Owner physical Android handset & browser acceptance verification successfully completed across all 11 acceptance test scenarios (launcher icon/splash, AppBar emblem, connectivity, 5-language TTS playback, mic capture/barge-in, CONFIRM_TAKEN stock decrement, duplicate dose prevention, UNCERTAIN_RESPONSE handling, time-aware routine scoping, and responsive schedule/dialog layouts).
+- [ ] **Publication & Eligibility Gate (Pending Owner Sign-off)**: Owner review and sign-off on prior-work eligibility confirmation with hackathon organizers, historical Git pack review (pre-cleanup historical APK/sample DB blobs), privacy/DPDP posture, and third-party license disclosures before pushing `feat/scaler-wispr-2026-upgrade` to GitHub (`origin`) or deploying publicly.
