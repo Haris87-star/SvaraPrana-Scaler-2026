@@ -17,7 +17,7 @@ import os
 import re
 import time
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from storage.scheduler import normalize_slot_name
 
@@ -183,7 +183,7 @@ UNCERTAIN_PATTERNS = [
     r"(?:नेना|नें|नेन|ने\s*ना)\s*पिल्ल", r"(?:नन|नना|नाना)\s*गे\s*(?:ने\s*ना|नेन|नेना)\s*पिल्ल", r"गेनेन\s*पिल्ला", r"नहींने\s*पिल्ला", r"गोट्टिल्ल",
     r"\btheriyala\b", r"\bnyabagam\s*illai\b", r"தெரியல", r"தெரியவில்லை", r"நினைவில்லை", r"நினைப்பகம்", r"ஞாபகம்", r"ஞாபக\S*", r"நியாபகம்", r"நியாபக்கும்", r"நியாபக\S*", r"தியாபகம்", r"தின்பகம்", r"நியாப்பகம்", r"நியாபாகம்", r"நேபகம்", r"நேர்பாக\S*", r"நேபாக\S*", r"நெபகம்", r"நாபகம்", r"நாப்பாக", r"நாப்பு\S*", r"நாப\S*", r"எனக்கு\s+(?:ஞா|நியா|நா|நெ|நே|தி)\S*\s+இல்லை", r"நினைப்பத\S*", r"நின்ப\S*", r"எடுத்தேனா",
     r"நினைக்கிறேன்", r"என்று\s*நினைக்கிறேன்", r"நினைக்கிறேன", r"நினைக்கிற\S*", r"நினைக்கி\S*",
-    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తు\s*లేదు", r"గుర్తులేదు", r"లేదో", r"వేసుకున్నట్టు", r"गुर्त[ोूु]\s*ले[एई]?दू?", r"गुर्त्त[ोूु]\s*ले[एई]?दू?", r"गुर्ट्त?[ोूु]\s*ले[एई]?दू?", r"गुर्तु\s*लेदु", r"गर्त[ोूु]\s*ले[एई]?(?:दू|दु)", r"गरत्तू\s*ले[एई]?दू?", r"गु[ड़र]्?त्त?[ोूु]\s*ले[ईए]?दू?", r"नाको?\s*(?:गुर्त|गुर्त्त|गुर्ट|गरत्तू|गुड़)",
+    r"\bteleedu\b", r"\bgurtuledu\b", r"తెలియదు", r"గుర్తు\s*లేదు", r"గుర్తులేదు", r"గొర్తు\s*లేదు", r"గొర్తులేదు", r"గుర్తె?\S*\s*లేదు", r"లేదో", r"వేసుకున్నట్టు", r"गुर्त[ोूु]\s*ले[एई]?दू?", r"गुर्त्त[ोूु]\s*ले[एई]?दू?", r"गुर्ट्त?[ोूु]\s*ले[एई]?दू?", r"गुर्तु\s*लेदु", r"गर्त[ोूु]\s*ले[एई]?(?:दू|दु)", r"गरत्तू\s*ले[एई]?दू?", r"गु[ड़र]्?त्त?[ोूु]\s*ले[ईए]?दू?", r"नाको?\s*(?:गुर्त|गुर्त्त|गुर्ट|गरत्तू|गुड़)",
 ]
 
 AFFIRMATIVE_PATTERNS = [
@@ -351,20 +351,28 @@ def match_medications_from_text(
                 if med_key in name and any(pref in text_lower for pref in prefixes):
                     by_name_or_hint = True
                     break
-        if not by_name_or_hint and ("telmisartan" in name or "amlodipine" in name or "bp" in name):
-            if any(k in text_lower for k in ("bp", "blood pressure", "pressure", "ಬಿಪಿ", "बीपी", "ரத்த அழுத்த", "బీపీ")):
-                by_name_or_hint = True
-        if not by_name_or_hint and ("metformin" in name or "sugar" in name or "diabet" in name):
-            if any(k in text_lower for k in ("sugar", "diabetes", "diabetic", "glucose", "ಮಧುಮೇಹ", "ಸಕ್ಕರೆ", "शुगर", "சர்க்கரை", "షుగర్")):
-                by_name_or_hint = True
-        if not by_name_or_hint and ("calcium" in name or "vitamin" in name or "shelcal" in name):
-            if any(k in text_lower for k in ("calcium", "vitamin", "d3", "bone", "shelcal", "milk", "doodh", "haalu", "paal", "ಕ್ಯಾಲ್ಸಿಯಂ", "कैल्शियम")):
-                by_name_or_hint = True
+        if (
+            not by_name_or_hint
+            and ("telmisartan" in name or "amlodipine" in name or "bp" in name)
+            and any(k in text_lower for k in ("bp", "blood pressure", "pressure", "ಬಿಪಿ", "बीपी", "ரத்த அழுத்த", "బీపీ"))
+        ):
+            by_name_or_hint = True
+        if (
+            not by_name_or_hint
+            and ("metformin" in name or "sugar" in name or "diabet" in name)
+            and any(k in text_lower for k in ("sugar", "diabetes", "diabetic", "glucose", "ಮಧುಮೇಹ", "ಸಕ್ಕರೆ", "शुगर", "சர்க்கரை", "షుగర్"))
+        ):
+            by_name_or_hint = True
+        if (
+            not by_name_or_hint
+            and ("calcium" in name or "vitamin" in name or "shelcal" in name)
+            and any(k in text_lower for k in ("calcium", "vitamin", "d3", "bone", "shelcal", "milk", "doodh", "haalu", "paal", "ಕ್ಯಾಲ್ಸಿಯಂ", "कैल्शियम"))
+        ):
+            by_name_or_hint = True
 
         is_hit = by_name_or_hint
-        if not is_hit and slot in SLOT_KEYWORDS:
-            if any(k in text_lower for k in SLOT_KEYWORDS[slot]):
-                is_hit = True
+        if not is_hit and slot in SLOT_KEYWORDS and any(k in text_lower for k in SLOT_KEYWORDS[slot]):
+            is_hit = True
         if not is_hit and anchor:
             anchor_words = [w for w in re.split(r"[^a-z0-9]+", anchor) if len(w) >= 4]
             if any(w in text_lower for w in anchor_words):
@@ -1386,23 +1394,22 @@ class VoiceConversationEngine:
         cancelled: bool = False,
         now_override: Optional[datetime | str] = None,
     ) -> Dict[str, Any]:
-        with self.db.get_session_lock(session_id):
-            with self.db.connection():
-                return self._process_turn_locked(
-                    session_id=session_id,
-                    transcript=transcript,
-                    dtmf_digit=dtmf_digit,
-                    response_latency_ms=response_latency_ms,
-                    acoustic_summary=acoustic_summary,
-                    hesitation_assessment=hesitation_assessment,
-                    override_language=override_language,
-                    stt_info=stt_info,
-                    audio_sha256=audio_sha256,
-                    audio_quality=audio_quality,
-                    request_id=request_id,
-                    cancelled=cancelled,
-                    now_override=now_override,
-                )
+        with self.db.get_session_lock(session_id), self.db.connection():
+            return self._process_turn_locked(
+                session_id=session_id,
+                transcript=transcript,
+                dtmf_digit=dtmf_digit,
+                response_latency_ms=response_latency_ms,
+                acoustic_summary=acoustic_summary,
+                hesitation_assessment=hesitation_assessment,
+                override_language=override_language,
+                stt_info=stt_info,
+                audio_sha256=audio_sha256,
+                audio_quality=audio_quality,
+                request_id=request_id,
+                cancelled=cancelled,
+                now_override=now_override,
+            )
 
     def _process_turn_locked(
         self,
@@ -1607,11 +1614,17 @@ class VoiceConversationEngine:
         if stt_info and stt_info.get("transcribed") and not dtmf_digit:
             asr_conf = float(stt_info.get("confidence", 1.0) or 0.0)
             nlu["asr_confidence"] = round(asr_conf, 3)
-            if intent in ("CONFIRM_TAKEN", "MIXED_ADHERENCE"):
-                if asr_conf < 0.52 or (nlu.get("cross_script_phonetic") and asr_conf < 0.68):
-                    stt_low_confidence = True
-                elif (transcript or "").strip() and len((transcript or "").split()) <= 1 and not nlu.get("matched_medications") and not confirm_step_ready:
-                    stt_low_confidence = True
+            if intent in ("CONFIRM_TAKEN", "MIXED_ADHERENCE") and (
+                asr_conf < 0.52
+                or (nlu.get("cross_script_phonetic") and asr_conf < 0.68)
+                or (
+                    (transcript or "").strip()
+                    and len((transcript or "").split()) <= 1
+                    and not nlu.get("matched_medications")
+                    and not confirm_step_ready
+                )
+            ):
+                stt_low_confidence = True
         if not dtmf_digit and intent in ("CONFIRM_TAKEN", "MIXED_ADHERENCE"):
             if audio_unacceptable or audio_degraded:
                 quality_gated = True

@@ -15,7 +15,7 @@ import sqlite3
 import threading
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from storage.scheduler import (
@@ -1347,7 +1347,7 @@ class DatabaseManager:
     ) -> Dict[str, Any]:
         """Builds an explainable 6-state caregiver follow-up intelligence summary."""
         eff_clock = clock or self._clock
-        with self.connection() as conn:
+        with self.connection():
             patient = self.get_patient(patient_id) or {"id": patient_id, "timezone": DEFAULT_PATIENT_TIMEZONE}
             meds = self.list_medications(patient_id, clock=eff_clock, now_override=now_override)
             sessions = self.get_recent_voice_sessions(patient_id, limit=10)

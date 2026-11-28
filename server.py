@@ -56,7 +56,6 @@ from voice.intent_nlu import (
     classify_multilingual_intent,
     get_localized_system_message,
     normalize_language_code,
-    transcribe_audio_if_configured,
 )
 from voice.model_initializer import get_model_initializer
 from voice.model_registry import inspect_all_models
