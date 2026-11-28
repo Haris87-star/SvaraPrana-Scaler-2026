@@ -1474,8 +1474,37 @@
 
     /* Mobile Adaptive Shell (360px - 719px) */
     @media (max-width: 719px) {
+      html,
+      body {
+        max-width: 100%;
+        overflow-x: hidden;
+      }
+
       .app-shell {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 100%;
+        overflow-x: clip;
+      }
+
+      .editorial-main,
+      .editorial-stage,
+      .tab-panel,
+      .card,
+      .stack {
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      .mobile-topbar {
+        max-width: 100%;
+        box-sizing: border-box;
+      }
+
+      #homeVoiceLangSelect,
+      #micDeviceSelect {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
       }
 
       .forest-rail {
@@ -1549,7 +1578,7 @@
       .grid-voice,
       .grid-2,
       .form-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       .hero-voice-card {
@@ -2093,7 +2122,7 @@
                     <option value="Morning" data-i18n="slot_morning">Morning</option>
                     <option value="Afternoon" data-i18n="slot_afternoon">Afternoon</option>
                     <option value="Evening" data-i18n="slot_evening">Evening</option>
-                    <option value="Night" data-i18n="slot_other">Other schedule</option>
+                    <option value="Night" data-i18n="slot_night">Night</option>
                   </select>
                   <button class="btn btn-primary" type="submit" data-i18n="btn_add_med">Add medicine</button>
                 </form>
@@ -2552,11 +2581,19 @@
           meds_eyebrow: 'Daily Schedule',
           meds_title: 'Your medicines',
           med_schedule_title: 'Structured daily schedule',
-          med_schedule_sub: 'Grouped by Morning, Afternoon, and Evening. Confirmations and corrections can be updated directly here.',
+          med_schedule_sub: 'Grouped by Morning, Afternoon, Evening, and Night. Confirmations and corrections update directly here.',
           slot_morning: 'Morning',
           slot_afternoon: 'Afternoon',
           slot_evening: 'Evening',
+          slot_night: 'Night',
           slot_other: 'Other schedules',
+          sched_due: 'Due now',
+          sched_upcoming: 'Upcoming',
+          sched_completed: 'Completed',
+          sched_uncertain: 'Uncertain',
+          sched_not_taken: 'Not taken',
+          sched_overdue: 'Overdue',
+          no_meds_due_banner: 'No medication due right now · Next: {med} at {time}',
           lbl_time: 'Scheduled time',
           lbl_instructions: 'Instructions',
           lbl_stock: 'Remaining supply',
@@ -2783,11 +2820,19 @@
           meds_eyebrow: 'ದೈನಂದಿನ ವೇಳಾಪಟ್ಟಿ',
           meds_title: 'ನಿಮ್ಮ ಔಷಧಿಗಳು',
           med_schedule_title: 'ದೈನಂದಿನ ಔಷಧಿ ವೇಳಾಪಟ್ಟಿ',
-          med_schedule_sub: 'ಬೆಳಿಗ್ಗೆ, ಮಧ್ಯಾಹ್ನ ಮತ್ತು ಸಂಜೆ ವೇಳಾಪಟ್ಟಿಯಂತೆ ಜೋಡಿಸಲಾಗಿದೆ. ಇಲ್ಲಿ ನೇರವಾಗಿ ದೃಢೀಕರಿಸಬಹುದು ಅಥವಾ ಸರಿಪಡಿಸಬಹುದು.',
+          med_schedule_sub: 'ಬೆಳಿಗ್ಗೆ, ಮಧ್ಯಾಹ್ನ, ಸಂಜೆ ಮತ್ತು ರಾತ್ರಿ ವೇಳಾಪಟ್ಟಿಯಂತೆ ಜೋಡಿಸಲಾಗಿದೆ. ಇಲ್ಲಿ ನೇರವಾಗಿ ದೃಢೀಕರಿಸಬಹುದು ಅಥವಾ ಸರಿಪಡಿಸಬಹುದು.',
           slot_morning: 'ಬೆಳಿಗ್ಗೆ',
           slot_afternoon: 'ಮಧ್ಯಾಹ್ನ',
           slot_evening: 'ಸಂಜೆ',
+          slot_night: 'ರಾತ್ರಿ',
           slot_other: 'ಇತರೆ ವೇಳಾಪಟ್ಟಿಗಳು',
+          sched_due: 'ಈಗ ಸಮಯವಾಗಿದೆ',
+          sched_upcoming: 'ಮುಂದಿದೆ',
+          sched_completed: 'ಪೂರ್ಣಗೊಂಡಿದೆ',
+          sched_uncertain: 'ಅನಿಶ್ಚಿತ',
+          sched_not_taken: 'ತೆಗೆದುಕೊಂಡಿಲ್ಲ',
+          sched_overdue: 'ಸಮಯ ಮೀರಿದೆ',
+          no_meds_due_banner: 'ಈಗ ಯಾವುದೇ ಔಷಧಿ ಬಾಕಿ ಇಲ್ಲ · ಮುಂದಿನದು: {time} ಕ್ಕೆ {med}',
           lbl_time: 'ನಿಗದಿತ ಸಮಯ',
           lbl_instructions: 'ಸೂಚನೆಗಳು',
           lbl_stock: 'ಉಳಿದಿರುವ ಮಾತ್ರೆಗಳು',
@@ -3014,11 +3059,19 @@
           meds_eyebrow: 'தினசரி அட்டவணை',
           meds_title: 'உங்கள் மருந்துகள்',
           med_schedule_title: 'தினசரி மருந்து அட்டவணை',
-          med_schedule_sub: 'காலை, மதியம் மற்றும் மாலை நேரங்களாகப் பிரிக்கப்பட்டுள்ளது. இங்கேயே உறுதிப்படுத்தவோ திருத்தவோ முடியும்.',
+          med_schedule_sub: 'காலை, மதியம், மாலை மற்றும் இரவு நேரங்களாகப் பிரிக்கப்பட்டுள்ளது. இங்கேயே உறுதிப்படுத்தவோ திருத்தவோ முடியும்.',
           slot_morning: 'காலை',
           slot_afternoon: 'மதியம்',
           slot_evening: 'மாலை',
+          slot_night: 'இரவு',
           slot_other: 'பிற அட்டவணைகள்',
+          sched_due: 'இப்போது நேரம்',
+          sched_upcoming: 'அடுத்து வரும்',
+          sched_completed: 'முடிந்தது',
+          sched_uncertain: 'உறுதியற்றது',
+          sched_not_taken: 'எடுக்கவில்லை',
+          sched_overdue: 'தாமதம்',
+          no_meds_due_banner: 'இப்போது எந்த மருந்தும் எடுக்க வேண்டாம் · அடுத்தது: {time} மணிக்கு {med}',
           lbl_time: 'நிர்ணயிக்கப்பட்ட நேரம்',
           lbl_instructions: 'குறிப்புகள்',
           lbl_stock: 'மீதமுள்ள இருப்பு',
@@ -3245,11 +3298,19 @@
           meds_eyebrow: 'దైనందిన షెడ్యూల్',
           meds_title: 'మీ మందులు',
           med_schedule_title: 'రోజువారీ మందుల క్రమం',
-          med_schedule_sub: 'ఉదయం, మధ్యాహ్నం మరియు సాయంత్రం వారీగా. ఇక్కడ నేరుగా నిర్ధారించవచ్చు లేదా సరిచేయవచ్చు.',
+          med_schedule_sub: 'ఉదయం, మధ్యాహ్నం, సాయంత్రం మరియు రాత్రి వారీగా. ఇక్కడ నేరుగా నిర్ధారించవచ్చు లేదా సరిచేయవచ్చు.',
           slot_morning: 'ఉదయం',
           slot_afternoon: 'మధ్యాహ్నం',
           slot_evening: 'సాయంత్రం',
+          slot_night: 'రాత్రి',
           slot_other: 'ఇతర వేళలు',
+          sched_due: 'ఇప్పుడు సమయం',
+          sched_upcoming: 'రాబోయేది',
+          sched_completed: 'పూర్తయింది',
+          sched_uncertain: 'సందేహం',
+          sched_not_taken: 'వేసుకోలేదు',
+          sched_overdue: 'సమయం దాటింది',
+          no_meds_due_banner: 'ప్రస్తుతం మందు వేసుకోవాల్సిన అవసరం లేదు · తదుపరి: {time} గంటలకు {med}',
           lbl_time: 'సమయం',
           lbl_instructions: 'సూచనలు',
           lbl_stock: 'మిగిలిన నిల్వ',
@@ -3476,11 +3537,19 @@
           meds_eyebrow: 'दैनिक समय-सारणी',
           meds_title: 'आपकी दवाइयाँ',
           med_schedule_title: 'व्यवस्थित दैनिक सूची',
-          med_schedule_sub: 'सुबह, दोपहर और शाम के अनुसार व्यवस्थित। आप सीधे यहीं पुष्टि या सुधार कर सकते हैं।',
+          med_schedule_sub: 'सुबह, दोपहर, शाम और रात के अनुसार व्यवस्थित। आप सीधे यहीं पुष्टि या सुधार कर सकते हैं।',
           slot_morning: 'सुबह',
           slot_afternoon: 'दोपहर',
           slot_evening: 'शाम',
+          slot_night: 'रात',
           slot_other: 'अन्य समय',
+          sched_due: 'अभी समय है',
+          sched_upcoming: 'आगामी',
+          sched_completed: 'पूर्ण',
+          sched_uncertain: 'अनिश्चित',
+          sched_not_taken: 'नहीं ली',
+          sched_overdue: 'समय बीत गया',
+          no_meds_due_banner: 'अभी कोई दवाई तय नहीं है · अगली दवाई: {time} बजे {med}',
           lbl_time: 'निर्धारित समय',
           lbl_instructions: 'निर्देश',
           lbl_stock: 'शेष गोलियाँ',
@@ -3650,6 +3719,9 @@
         speechDetectedInTurn: false,
         speechFrameStreak: 0,
         genuineSpeechMs: 0,
+        speechPauseCount: 0,
+        wasInSpeechPause: false,
+        silenceGapStartAt: 0,
         noiseFloorRms: 0.004,
         ambientSamplesSum: 0,
         ambientSamplesCount: 0,
@@ -3724,12 +3796,17 @@
           recDurationMs: 0,
           recSizeBytes: 0,
           recMime: '—',
+          eosDetectMs: null,
+          encodeUploadMs: null,
+          queueWaitMs: null,
           sttProvider: '—',
           rawTranscript: '—',
           detectedLang: '—',
           nluIntent: '—',
           sttLatencyMs: null,
+          nluDbMs: null,
           ttsLatencyMs: null,
+          playbackStartMs: null,
           totalTurnMs: null,
           ttsProvider: '—',
           ttsMime: '—',
@@ -3793,13 +3870,18 @@
           ['ASR config', d.modelLangConfig || '—'],
           ['Recording duration', d.recDurationMs ? d.recDurationMs + ' ms' : '0 ms'],
           ['Upload size & type', (d.recSizeBytes ? d.recSizeBytes + ' B' : '0 B') + ' · ' + (d.recMime || '—')],
+          ['End-of-speech window', d.eosDetectMs != null ? d.eosDetectMs + ' ms' : '—'],
+          ['Encode & upload', d.encodeUploadMs != null ? d.encodeUploadMs + ' ms' : '—'],
+          ['Queue wait', d.queueWaitMs != null ? d.queueWaitMs + ' ms' : '—'],
           ['STT provider', d.sttProvider || '—'],
           ['Raw transcript', d.rawTranscript || '—'],
           ['Detected language', d.detectedLang || '—'],
           ['Detected intent', d.nluIntent || '—'],
           ['STT latency', d.sttLatencyMs != null ? d.sttLatencyMs + ' ms' : '—'],
+          ['NLU & DB latency', d.nluDbMs != null ? d.nluDbMs + ' ms' : '—'],
           ['TTS latency', d.ttsLatencyMs != null ? d.ttsLatencyMs + ' ms' : '—'],
-          ['Total post-rec time', d.totalTurnMs != null ? d.totalTurnMs + ' ms' : '—'],
+          ['Playback startup', d.playbackStartMs != null ? d.playbackStartMs + ' ms' : '—'],
+          ['EOS to audible total', d.totalTurnMs != null ? d.totalTurnMs + ' ms' : '—'],
           ['TTS provider', d.ttsProvider || '—'],
           ['TTS MIME / size', d.ttsMime || '—'],
           ['Playback status', d.playbackStatus || 'Ready'],
@@ -4173,7 +4255,19 @@
         if (s === 'morning') return t('slot_morning');
         if (s === 'afternoon') return t('slot_afternoon');
         if (s === 'evening') return t('slot_evening');
+        if (s === 'night') return t('slot_night');
         return t('slot_other');
+      }
+
+      function formatScheduleBadge(schedStatus, adherenceState) {
+        const st = String(schedStatus || '').toLowerCase();
+        if (st === 'completed') return { key: 'CONFIRMED_TAKEN', cls: 'badge badge--sage', label: t('sched_completed') };
+        if (st === 'due') return { key: 'PENDING_CONFIRMATION', cls: 'badge badge--sage', label: t('sched_due') };
+        if (st === 'overdue') return { key: 'UNABLE_TO_COMPLETE', cls: 'badge badge--emergency', label: t('sched_overdue') };
+        if (st === 'uncertain') return { key: 'UNCERTAIN', cls: 'badge badge--caution', label: t('sched_uncertain') };
+        if (st === 'not_taken') return { key: 'REPORTED_NOT_TAKEN', cls: 'badge badge--caution', label: t('sched_not_taken') };
+        if (st === 'upcoming') return { key: 'NOT_YET_CHECKED_IN', cls: 'badge', label: t('sched_upcoming') };
+        return formatAdherenceBadge(adherenceState || 'NOT_YET_CHECKED_IN');
       }
 
       function formatClockTime(hhmm) {
@@ -4459,7 +4553,9 @@
             tl.innerHTML = '<div class="notice">' + t('no_entry_today') + '</div>';
           } else {
             state.medications.forEach((m) => {
-              const st = formatAdherenceBadge(m.adherence_state || (m.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
+              const st = m.schedule_status
+                ? formatScheduleBadge(m.schedule_status, m.adherence_state)
+                : formatAdherenceBadge(m.adherence_state || (m.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
               const node = document.createElement('div');
               node.className = 'timeline-node' + (m.taken_today ? ' timeline-node--done' : '');
 
@@ -4486,25 +4582,29 @@
           }
         }
 
-        /* Compact Next Scheduled Medication */
+        /* Time-Aware Next / Due Medication Card (never confuses upcoming with due now) */
         const nextBox = el('homeNextDoseCard');
         if (nextBox) {
-          const pending = state.medications.find((m) => !m.taken_today);
+          const sched = state.overview && state.overview.schedule_summary;
+          const dueList = (sched && sched.due_occurrences) || [];
+          const overdueList = (sched && sched.overdue_occurrences) || [];
+          const nextUpcoming = (sched && sched.next_scheduled) || null;
+          const dueOcc = dueList.length ? dueList[0] : null;
+          const dueMed = dueOcc
+            ? (state.medications.find((m) => Number(m.id) === Number(dueOcc.medication_id)) || dueOcc)
+            : null;
           nextBox.innerHTML = '';
           if (!state.medications.length) {
             nextBox.className = 'notice';
             nextBox.textContent = t('no_entry_today');
-          } else if (!pending) {
-            nextBox.className = 'notice notice--sage';
-            nextBox.textContent = t('all_confirmed_today');
-          } else {
-            const st = formatAdherenceBadge(pending.adherence_state || 'NOT_YET_CHECKED_IN');
+          } else if (dueMed) {
+            const st = formatScheduleBadge(dueMed.schedule_status || 'due', dueMed.adherence_state || 'NOT_YET_CHECKED_IN');
             nextBox.className = 'item-row';
             const info = document.createElement('div');
             info.className = 'item-main';
             const title = document.createElement('div');
             title.className = 'item-title';
-            title.textContent = (pending.name || '') + ' ' + (pending.dosage || '');
+            title.textContent = ((dueMed.name || dueMed.medication_name || '') + ' ' + (dueMed.dosage || '')).trim();
             const pill = document.createElement('span');
             pill.className = st.cls;
             pill.innerHTML = svgStatusIcon(st.key) + '<span>' + st.label + '</span>';
@@ -4512,7 +4612,7 @@
 
             const sub = document.createElement('div');
             sub.className = 'item-sub';
-            sub.textContent = slotLabel(pending.slot) + ' · ' + formatClockTime(pending.scheduled_time) + (pending.routine_anchor ? ' · ' + localizeInstruction(pending.routine_anchor) : '');
+            sub.textContent = slotLabel(dueMed.slot) + ' · ' + formatClockTime(dueMed.scheduled_time) + (dueMed.routine_anchor ? ' · ' + localizeInstruction(dueMed.routine_anchor) : '');
             info.appendChild(title);
             info.appendChild(sub);
 
@@ -4520,9 +4620,27 @@
             quickBtn.type = 'button';
             quickBtn.className = 'btn btn-primary btn-sm';
             quickBtn.textContent = t('act_confirm_taken');
-            quickBtn.addEventListener('click', () => handleToggleDose(pending));
+            quickBtn.addEventListener('click', () => handleToggleDose({
+              ...dueMed,
+              id: dueMed.medication_id || dueMed.id,
+              name: dueMed.name || dueMed.medication_name,
+              taken_today: false
+            }));
             nextBox.appendChild(info);
             nextBox.appendChild(quickBtn);
+          } else if (overdueList.length > 0) {
+            const ov = overdueList[0];
+            nextBox.className = 'notice notice--caution';
+            nextBox.textContent = (ov.medication_name || ov.name) + ' (' + slotLabel(ov.slot) + ' · ' + formatClockTime(ov.scheduled_time) + ') — ' + t('sched_overdue') + (nextUpcoming ? ' · ' + t('no_meds_due_banner', { med: nextUpcoming.medication_name || nextUpcoming.name, time: formatClockTime(nextUpcoming.scheduled_time) }) : '');
+          } else if (nextUpcoming) {
+            nextBox.className = 'notice';
+            nextBox.textContent = t('no_meds_due_banner', {
+              med: nextUpcoming.medication_name || ((nextUpcoming.name || '') + ' ' + (nextUpcoming.dosage || '')).trim(),
+              time: formatClockTime(nextUpcoming.scheduled_time)
+            });
+          } else {
+            nextBox.className = 'notice notice--sage';
+            nextBox.textContent = t('all_confirmed_today');
           }
         }
 
@@ -4753,12 +4871,13 @@
         if (!state.medications.length) {
           medList.innerHTML = '<div class="notice">' + t('no_entry_today') + '</div>';
         } else {
-          const buckets = { Morning: [], Afternoon: [], Evening: [], Other: [] };
+          const buckets = { Morning: [], Afternoon: [], Evening: [], Night: [], Other: [] };
           state.medications.forEach((m) => {
             const sl = String(m.slot || '').toLowerCase();
             if (sl === 'morning') buckets.Morning.push(m);
             else if (sl === 'afternoon') buckets.Afternoon.push(m);
             else if (sl === 'evening') buckets.Evening.push(m);
+            else if (sl === 'night') buckets.Night.push(m);
             else buckets.Other.push(m);
           });
 
@@ -4766,6 +4885,7 @@
             ['Morning', t('slot_morning')],
             ['Afternoon', t('slot_afternoon')],
             ['Evening', t('slot_evening')],
+            ['Night', t('slot_night')],
             ['Other', t('slot_other')]
           ];
 
@@ -4788,7 +4908,9 @@
               const nm = document.createElement('div');
               nm.className = 'med-card-name';
               nm.textContent = (m.name || '') + ' ' + (m.dosage || '');
-              const st = formatAdherenceBadge(m.adherence_state || (m.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
+              const st = m.schedule_status
+                ? formatScheduleBadge(m.schedule_status, m.adherence_state)
+                : formatAdherenceBadge(m.adherence_state || (m.taken_today ? 'CONFIRMED_TAKEN' : 'NOT_YET_CHECKED_IN'));
               const stBadge = document.createElement('span');
               stBadge.className = st.cls;
               stBadge.innerHTML = svgStatusIcon(st.key) + '<span>' + st.label + '</span>';
@@ -5472,15 +5594,16 @@
         });
       }
 
-      function playBase64AudioClip(b64, mimeType, lang, mySeq, statusEl, ttsProvider, ttsLatMs) {
+      function playBase64AudioClip(b64, mimeType, lang, mySeq, statusEl, ttsProvider, ttsLatMs, onEndedCb) {
         if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic || state.isoDiagListening || state.isMicSelfTesting) {
           state.isSpeaking = false;
           return Promise.resolve(false);
         }
+        const tPlay0 = performance.now();
         const binStr = atob(b64);
         const bytes = new Uint8Array(binStr.length);
         for (let i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
-        const mime = mimeType || 'audio/mpeg';
+        const mime = mimeType || 'audio/wav';
         const blob = new Blob([bytes], { type: mime });
         const url = URL.createObjectURL(blob);
         const audio = state.playbackAudio || new Audio();
@@ -5494,14 +5617,33 @@
         state.diag.ttsProvider = ttsProvider || 'offline_tts';
         state.diag.ttsMime = mime + ' (' + bytes.length + ' B)';
         if (ttsLatMs != null) state.diag.ttsLatencyMs = ttsLatMs;
-        if (state.recFinishedAt) {
-          state.diag.totalTurnMs = Math.max(0, Date.now() - state.recFinishedAt);
-          state.recFinishedAt = 0;
-        }
         state.diag.playbackStatus = 'Playing (' + lang + ')';
         renderVoiceDiagnostics();
         setVoicePhase('speaking');
+        audio.onplaying = () => {
+          if (mySeq !== state.speechSeq) return;
+          if (!state.diag.playbackStartMs) {
+            state.diag.playbackStartMs = Math.round(performance.now() - tPlay0);
+          }
+          if (state.recFinishedAt) {
+            state.diag.totalTurnMs = Math.max(0, Date.now() - state.recFinishedAt);
+            state.recFinishedAt = 0;
+          }
+          renderVoiceDiagnostics();
+        };
         audio.onended = () => {
+          if (mySeq === state.speechSeq && typeof onEndedCb === 'function') {
+            Promise.resolve(onEndedCb()).then((chained) => {
+              if (chained) return;
+              if (mySeq === state.speechSeq) {
+                state.diag.playbackStatus = 'Completed (' + lang + ')';
+                if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok') + ' · ' + (ttsProvider || 'TTS'); }
+                renderVoiceDiagnostics();
+              }
+              handleSpeechEnded(mySeq);
+            }).catch(() => handleSpeechEnded(mySeq));
+            return;
+          }
           if (mySeq === state.speechSeq) {
             state.diag.playbackStatus = 'Completed (' + lang + ')';
             if (statusEl) { statusEl.className = 'badge badge--sage'; statusEl.textContent = t('test_voice_ok') + ' · ' + (ttsProvider || 'TTS'); }
@@ -5520,7 +5662,56 @@
           }
           handleSpeechEnded(mySeq);
         };
-        return audio.play();
+        const p = audio.play();
+        if (p && typeof p.then === 'function') {
+          return p.then(() => {
+            if (state.recFinishedAt && mySeq === state.speechSeq) {
+              state.diag.playbackStartMs = Math.round(performance.now() - tPlay0);
+              state.diag.totalTurnMs = Math.max(0, Date.now() - state.recFinishedAt);
+              state.recFinishedAt = 0;
+              renderVoiceDiagnostics();
+            }
+            return true;
+          });
+        }
+        return Promise.resolve(true);
+      }
+
+      async function playInlineTtsOrSpeak(inlineTts, text, langCode) {
+        if (!text) return false;
+        const lang = normalizeSpokenLang(langCode || getSelectedSpokenLang(), 'kn');
+        if (inlineTts && inlineTts.ok && inlineTts.audio_base64) {
+          state.lastSpokenText = text;
+          state.lastSpokenLang = lang;
+          if (el('btnRetrySpeech')) el('btnRetrySpeech').disabled = false;
+          if (state.isListening || state.isOpeningMic) {
+            stopAllAudioCaptureAndZeroBuffer(true);
+          }
+          stopActiveSpeech();
+          const mySeq = ++state.speechSeq;
+          const mime = inlineTts.mime_type || (inlineTts.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
+          const ttsLat = inlineTts.inference_ms != null ? Math.round(inlineTts.inference_ms) : null;
+          let contPromise = null;
+          if (inlineTts.partial && inlineTts.continuation_token) {
+            contPromise = apiFetch('/api/tts/continuation/' + encodeURIComponent(inlineTts.continuation_token)).catch(() => null);
+          }
+          const onFirstDone = contPromise
+            ? async () => {
+              if (mySeq !== state.speechSeq) return false;
+              const cont = await contPromise;
+              if (mySeq !== state.speechSeq || !cont || !cont.ok || !cont.audio_base64) return false;
+              const cMime = cont.mime_type || (cont.codec === 'wav' ? 'audio/wav' : 'audio/mpeg');
+              return await playBase64AudioClip(cont.audio_base64, cMime, lang, mySeq, null, cont.provider || inlineTts.provider || 'offline_tts', cont.inference_ms != null ? Math.round(cont.inference_ms) : null);
+            }
+            : null;
+          try {
+            const played = await playBase64AudioClip(inlineTts.audio_base64, mime, lang, mySeq, null, inlineTts.provider || 'offline_tts', ttsLat, onFirstDone);
+            return played !== false;
+          } catch (_) {
+            return await speakNativeMatchingLocale(text, lang, mySeq);
+          }
+        }
+        return await speakText(text, lang);
       }
 
       async function speakText(text, langCode, opts) {
@@ -5555,7 +5746,7 @@
             text: text,
             language: lang,
             pace: 0.92,
-            codec: 'mp3',
+            codec: 'wav',
             is_personalized: !isGenericPrompt
           };
           if (!isGenericPrompt) {
@@ -5756,7 +5947,14 @@
             })
             : await apiFetch('/api/voice/session/start', {
               method: 'POST',
-              body: JSON.stringify({ patient_id: state.activePatientId, language: lang, mode: 'microphone' })
+              body: JSON.stringify({
+                patient_id: state.activePatientId,
+                language: lang,
+                mode: 'microphone',
+                include_tts: true,
+                tts_codec: 'wav',
+                tts_early_chunk: true
+              })
             });
 
           state.sessionId = res.session_id;
@@ -5766,16 +5964,26 @@
 
           const prompt = res.initial_prompt || res.assistant_reply || 'Namaskara. Have you taken your scheduled medicine?';
           const activeMed = res.active_medication;
+          if (res.timings_ms) {
+            state.diag.queueWaitMs = res.timings_ms.queue_wait_ms != null ? Math.round(res.timings_ms.queue_wait_ms) : null;
+            state.diag.nluDbMs = res.timings_ms.nlu_db_ms != null ? Math.round(res.timings_ms.nlu_db_ms) : null;
+            if (res.timings_ms.tts_ms != null) state.diag.ttsLatencyMs = Math.round(res.timings_ms.tts_ms);
+          }
           updateSessionContextBanner(
             activeMed ? (activeMed.name + ' ' + (activeMed.dosage || '')).trim() : '',
             activeMed ? activeMed.slot : '',
             activeMed ? (activeMed.adherence_state || 'PENDING_CONFIRMATION') : 'NOT_YET_CHECKED_IN'
           );
+          if (!activeMed && el('sessionQuestionHeadline')) {
+            el('sessionQuestionHeadline').textContent = res.next_scheduled
+              ? t('no_meds_due_banner', { med: res.next_scheduled.medication_name, time: formatClockTime(res.next_scheduled.scheduled_time) })
+              : t('all_confirmed_today');
+          }
           state.conversation = [{ speaker: 'assistant', text: prompt }];
           renderConversation();
           setVoicePhase('ready');
           el('voiceStateText').textContent = t('voice_prompt_speak');
-          speakText(prompt, lang);
+          playInlineTtsOrSpeak(res.tts, prompt, lang);
         } catch (err) {
           setVoicePhase('ready');
           showToast(err.message, true);
@@ -5857,18 +6065,32 @@
             response_latency_ms: latencyMs,
             language: langToSend,
             asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null,
-            request_id: reqId
+            request_id: reqId,
+            include_tts: true,
+            tts_codec: 'wav',
+            tts_early_chunk: true
           };
+          const tTurnReq0 = performance.now();
           const res = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/turn', {
             method: 'POST',
             signal: ac.signal,
             body: JSON.stringify(body)
           });
+          const turnRttMs = Math.round(performance.now() - tTurnReq0);
 
           if (myTurnSeq !== state.turnSeq) return;
           if (hasAudioUpload) {
             state.micDiag.backendUploadStatus = 'Uploaded (HTTP 200)';
             renderMicDiagnostics();
+          }
+          if (res.timings_ms) {
+            state.diag.queueWaitMs = res.timings_ms.queue_wait_ms != null ? Math.round(res.timings_ms.queue_wait_ms) : null;
+            state.diag.nluDbMs = res.timings_ms.nlu_db_ms != null ? Math.round(res.timings_ms.nlu_db_ms) : null;
+            if (res.timings_ms.tts_ms != null) state.diag.ttsLatencyMs = Math.round(res.timings_ms.tts_ms);
+            const serverTotal = Number(res.timings_ms.backend_total_ms || 0);
+            const netEst = Math.max(0, turnRttMs - serverTotal);
+            const encMs = recordingMeta && recordingMeta.encodeMs != null ? Number(recordingMeta.encodeMs) : 0;
+            state.diag.encodeUploadMs = Math.round(encMs + netEst);
           }
 
           if (res.stt_provider) {
@@ -5950,6 +6172,14 @@
             if (sctx.all_medications_confirmed_today && !sctx.active_medication_name) {
               updateSessionContextBanner('', '', 'CONFIRMED_TAKEN');
               if (el('sessionQuestionHeadline')) el('sessionQuestionHeadline').textContent = t('all_confirmed_today');
+            } else if (sctx.routine_completed && !sctx.active_medication_name) {
+              updateSessionContextBanner('', '', 'CONFIRMED_TAKEN');
+              const nxt = sctx.next_scheduled_medication;
+              if (el('sessionQuestionHeadline')) {
+                el('sessionQuestionHeadline').textContent = nxt
+                  ? t('no_meds_due_banner', { med: nxt.medication_name || nxt.name, time: formatClockTime(nxt.scheduled_time) })
+                  : t('all_confirmed_today');
+              }
             } else {
               updateSessionContextBanner(sctx.active_medication_name || '', sctx.active_slot || '', nextState);
             }
@@ -5974,7 +6204,7 @@
               if (!state.isSpeaking) setVoicePhase('ready');
             }
 
-            speakText(res.assistant_reply, normalizeSpokenLang(res.reply_language || langToSend, 'kn'));
+            playInlineTtsOrSpeak(res.tts, res.assistant_reply, normalizeSpokenLang(res.reply_language || langToSend, 'kn'));
           }
 
           if (res.acoustic_summary) {
@@ -5990,7 +6220,7 @@
               showToast(t('voice_prompt_saved'));
             }
           }
-          await loadOverview();
+          loadOverview().catch(() => { });
         } catch (err) {
           if (err && err.name === 'AbortError') {
             if (hasAudioUpload) {
@@ -6038,17 +6268,13 @@
         const recordedMime = state.micDiag.selectedMime || (recorder && recorder.mimeType) || 'audio/webm';
         const recDurationMs = state.recordStartedAt ? Math.max(0, state.recFinishedAt - state.recordStartedAt) : 0;
 
+        const tRecStop0 = performance.now();
         await stopRecorderSafely(recorder, (ev) => {
           if (ev.data && ev.data.size > 0) state.mediaChunks.push(ev.data);
         });
 
         const blobs = state.mediaChunks.slice();
         const sr = state.sampleRate || 16000;
-        const pcmStats = computePcmChunkStats(state.recordedChunks);
-        const pcmWav = state.recordedChunks.length ? encodePcmChunksToWavBlob(state.recordedChunks, sr) : null;
-        zeroFloatChunkArray(state.recordedChunks);
-        stopAllAudioCaptureAndZeroBuffer(true);
-
         let uploadBlob = null;
         let uploadSr = sr;
         let uploadMime = recordedMime;
@@ -6060,16 +6286,24 @@
             uploadMime = combined.type || recordedMime;
           }
         }
-        if (!uploadBlob && pcmWav && pcmWav.blob && pcmWav.blob.size > 128 && pcmStats.peak > 0) {
-          uploadBlob = pcmWav.blob;
-          uploadSr = pcmWav.sampleRate;
-          uploadMime = 'audio/wav';
+        let pcmStats = { samples: 0, rms: 0, peak: 0 };
+        if (!uploadBlob && state.recordedChunks.length) {
+          pcmStats = computePcmChunkStats(state.recordedChunks);
+          const pcmWav = encodePcmChunksToWavBlob(state.recordedChunks, sr);
+          if (pcmWav && pcmWav.blob && pcmWav.blob.size > 128 && pcmStats.peak > 0) {
+            uploadBlob = pcmWav.blob;
+            uploadSr = pcmWav.sampleRate;
+            uploadMime = 'audio/wav';
+          }
         }
+        zeroFloatChunkArray(state.recordedChunks);
+        stopAllAudioCaptureAndZeroBuffer(true);
 
         const recMeta = {
           durationMs: recDurationMs,
           sizeBytes: uploadBlob ? uploadBlob.size : 0,
-          mimeType: uploadBlob ? uploadMime : 'empty'
+          mimeType: uploadBlob ? uploadMime : 'empty',
+          encodeMs: Math.round(performance.now() - tRecStop0)
         };
         state.diag.recDurationMs = recMeta.durationMs;
         state.diag.recSizeBytes = recMeta.sizeBytes;
@@ -6084,6 +6318,7 @@
             renderVoiceDiagnostics();
             renderMicDiagnostics();
             const b64 = await blobToBase64(uploadBlob);
+            recMeta.encodeMs = Math.round(performance.now() - tRecStop0);
             await submitVoiceTurn({ audioBase64: b64, sampleRate: uploadSr, recordingMeta: recMeta });
             return;
           } catch (encErr) {
@@ -6711,6 +6946,9 @@
           state.speechDetectedInTurn = false;
           state.speechFrameStreak = 0;
           state.genuineSpeechMs = 0;
+          state.speechPauseCount = 0;
+          state.wasInSpeechPause = false;
+          state.silenceGapStartAt = 0;
           state.voicedFramesCount = 0;
           state.noiseFloorRms = 0.004;
           state.ambientSamplesSum = 0;
@@ -6849,6 +7087,11 @@
                 state.speechFrameStreak += 1;
                 state.voicedFramesCount += 1;
                 if (state.speechFrameStreak >= 3) {
+                  if (state.wasInSpeechPause && state.silenceGapStartAt && (nowMs - state.silenceGapStartAt) >= 260) {
+                    state.speechPauseCount += 1;
+                  }
+                  state.wasInSpeechPause = false;
+                  state.silenceGapStartAt = 0;
                   state.genuineSpeechMs += dtMs;
                   state.lastSpeechRmsAt = nowMs;
                   if (state.genuineSpeechMs >= 120) {
@@ -6858,12 +7101,19 @@
                 }
               } else {
                 state.speechFrameStreak = 0;
-                // Strictly prevent auto-endpointing until genuine sustained speech (>=500ms) has been heard
-                if (state.speechDetectedInTurn && state.genuineSpeechMs >= 500 && (nowMs - state.lastSpeechRmsAt) >= 2800) {
+                if (state.speechDetectedInTurn && !state.wasInSpeechPause) {
+                  state.wasInSpeechPause = true;
+                  state.silenceGapStartAt = nowMs;
+                }
+                // Adaptive end-of-speech window: brisk 1450ms for clear fluent speech (>=800ms, no mid-turn pause),
+                // gentler 2100ms when speech is brief or elder paused mid-sentence.
+                const eosWindowMs = (state.genuineSpeechMs >= 800 && state.speechPauseCount === 0) ? 1450 : 2100;
+                if (state.speechDetectedInTurn && state.genuineSpeechMs >= 500 && (nowMs - state.lastSpeechRmsAt) >= eosWindowMs) {
+                  state.diag.eosDetectMs = eosWindowMs;
                   finishAndSubmitRecording();
                   return;
                 }
-                if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 1000) {
+                if (state.speechDetectedInTurn && (nowMs - state.lastSpeechRmsAt) >= 900) {
                   setVoicePhase('waiting');
                   el('voiceStateText').textContent = t('voice_prompt_waiting');
                 }
@@ -7229,7 +7479,7 @@
           const name = el('medNameInput').value.trim();
           const dosage = el('medDosageInput').value.trim() || '5mg';
           const slot = el('medSlotSelect').value;
-          const timeMap = { Morning: '08:00', Afternoon: '13:30', Evening: '20:30', Night: '21:30' };
+          const timeMap = { Morning: '08:00', Afternoon: '13:30', Evening: '20:30', Night: '22:00' };
           try {
             await apiFetch('/api/medications', {
               method: 'POST',

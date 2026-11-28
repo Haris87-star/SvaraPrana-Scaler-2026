@@ -100,6 +100,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   List<Map<String, dynamic>> _escalations = [];
   List<Map<String, dynamic>> _adherenceLogs = [];
   Map<String, dynamic>? _caregiverFollowup;
+  Map<String, dynamic>? _scheduleSummary;
 
   // Voice-First Session State
   String? _activeSessionId;
@@ -108,6 +109,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   String _smartIndicatorState = 'Ready to listen';
   String _voiceStatusNote = 'Ready for voice check-in.';
   DateTime? _promptFinishedAt;
+  DateTime? _speechEndAt;
+  double? _eosToResultMs;
+  Map<String, dynamic>? _lastTurnTimings;
   final List<VoiceTurnItem> _conversation = [];
   Map<String, dynamic>? _latestAcoustics;
   Map<String, dynamic>? _latestHesitation;
@@ -151,7 +155,24 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     if (!mounted) return;
     switch (method) {
       case 'onTtsStart':
-        setState(() => _isSpeaking = true);
+        setState(() {
+          _isSpeaking = true;
+          final prepMs = args['prepareMs'];
+          final decMs = args['decodeWriteMs'];
+          final eosToAudible =
+              _speechEndAt != null
+                  ? DateTime.now().difference(_speechEndAt!).inMilliseconds
+                  : null;
+          if (eosToAudible != null || prepMs != null) {
+            _lastTurnTimings = {
+              ...?_lastTurnTimings,
+              if (decMs != null) 'decode_write_ms': decMs,
+              if (prepMs != null) 'media_prepare_ms': prepMs,
+              if (eosToAudible != null) 'eos_to_audible_ms': eosToAudible,
+            };
+          }
+          _speechEndAt = null;
+        });
         break;
       case 'onTtsDone':
         if (_isSpeaking) {
@@ -174,6 +195,13 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           _voiceStatusNote = 'Speech detected...';
         });
         break;
+      case 'onSpeechEnd':
+        _speechEndAt = DateTime.now();
+        setState(() {
+          _smartIndicatorState = 'Processing';
+          _voiceStatusNote = _localizedProcessingText(_selectedLang);
+        });
+        break;
       case 'onSpeechPartial':
         final partial = (args['transcript'] ?? '').toString();
         if (partial.isNotEmpty) {
@@ -187,9 +215,13 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         final transcript = (args['transcript'] ?? '').toString();
         final confRaw = args['confidence'];
         final double? confidence = confRaw is num ? confRaw.toDouble() : null;
+        final eosRaw = args['eosToResultMs'];
+        _eosToResultMs = eosRaw is num ? eosRaw.toDouble() : null;
+        _speechEndAt ??= DateTime.now();
         setState(() {
           _isListening = false;
           _smartIndicatorState = 'Processing';
+          _voiceStatusNote = _localizedProcessingText(_selectedLang);
         });
         _submitVoiceTurnWithOptionalSample(
           transcript: transcript,
@@ -331,7 +363,124 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           ov['caregiver_followup'] is Map
               ? Map<String, dynamic>.from(ov['caregiver_followup'] as Map)
               : null;
+      _scheduleSummary =
+          ov['schedule_summary'] is Map
+              ? Map<String, dynamic>.from(ov['schedule_summary'] as Map)
+              : null;
     });
+  }
+
+  String _localizedProcessingText(String lang) {
+    switch (lang) {
+      case 'kn':
+        return 'ನಿಮ್ಮ ಉತ್ತರವನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ…';
+      case 'ta':
+        return 'உங்கள் பதிலைச் சரிபார்க்கிறேன்…';
+      case 'te':
+        return 'మీ సమాధానాన్ని పరిశీలిస్తున్నాము…';
+      case 'hi':
+        return 'आपका उत्तर जाँचा जा रहा है…';
+      default:
+        return 'Processing your response…';
+    }
+  }
+
+  String _caregiverUiText(String en, {String? kn, String? ta, String? te, String? hi}) {
+    switch (_caregiverLang) {
+      case 'kn':
+        return kn ?? en;
+      case 'ta':
+        return ta ?? en;
+      case 'te':
+        return te ?? en;
+      case 'hi':
+        return hi ?? en;
+      default:
+        return en;
+    }
+  }
+
+  String _localizedScheduleStatus(String status) {
+    switch (status.toLowerCase()) {
+      case 'due':
+        return _caregiverUiText('Due now', kn: 'ಈಗ ಸಮಯವಾಗಿದೆ', ta: 'இப்போது நேரம்', te: 'ఇప్పుడు సమయం', hi: 'अभी समय है');
+      case 'completed':
+        return _caregiverUiText('Completed', kn: 'ಪೂರ್ಣಗೊಂಡಿದೆ', ta: 'முடிந்தது', te: 'పూర్తయింది', hi: 'पूर्ण');
+      case 'overdue':
+        return _caregiverUiText('Overdue', kn: 'ಸಮಯ ಮೀರಿದೆ', ta: 'தாமதம்', te: 'సమయం దాటింది', hi: 'समय बीत गया');
+      case 'uncertain':
+        return _caregiverUiText('Uncertain', kn: 'ಅನಿಶ್ಚಿತ', ta: 'உறுதியற்றது', te: 'సందేహం', hi: 'अनिश्चित');
+      case 'not_taken':
+        return _caregiverUiText('Not taken', kn: 'ತೆಗೆದುಕೊಂಡಿಲ್ಲ', ta: 'எடுக்கவில்லை', te: 'వేసుకోలేదు', hi: 'नहीं ली');
+      default:
+        return _caregiverUiText('Upcoming', kn: 'ಮುಂದಿದೆ', ta: 'அடுத்து வரும்', te: 'రాబోయేది', hi: 'आगामी');
+    }
+  }
+
+  Color _scheduleBadgeBg(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+      case 'due':
+        return SvaraPranaTheme.sageSoft;
+      case 'overdue':
+        return const Color(0xFFF6E6E3);
+      case 'uncertain':
+      case 'not_taken':
+        return SvaraPranaTheme.cautionSoft;
+      default:
+        return SvaraPranaTheme.canvas;
+    }
+  }
+
+  Color _scheduleBadgeFg(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+      case 'due':
+        return SvaraPranaTheme.sageDark;
+      case 'overdue':
+        return SvaraPranaTheme.emergency;
+      case 'uncertain':
+      case 'not_taken':
+        return SvaraPranaTheme.caution;
+      default:
+        return SvaraPranaTheme.inkSecondary;
+    }
+  }
+
+  Widget _responsiveHeaderBar({
+    required Widget title,
+    required Widget action,
+    double breakpoint = 410,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final stacked = constraints.maxWidth < breakpoint || textScale > 1.1;
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              title,
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [action],
+              ),
+            ],
+          );
+        }
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: 12),
+            Flexible(fit: FlexFit.loose, child: action),
+          ],
+        );
+      },
+    );
   }
 
   void _showSnack(String msg, {bool isError = false}) {
@@ -473,7 +622,11 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     }
   }
 
-  Future<void> _speakAssistantReply(String text, String lang) async {
+  Future<void> _speakAssistantReply(
+    String text,
+    String lang, {
+    Map<String, dynamic>? inlineTts,
+  }) async {
     final clean = text.trim();
     if (clean.isEmpty) return;
     if (!_activePatient.consentVoice) {
@@ -492,24 +645,34 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     }
     if (!mounted || seq != _speechSeq) return;
 
+    final hasInline =
+        inlineTts != null &&
+        inlineTts['ok'] == true &&
+        (inlineTts['audio_base64'] ?? '').toString().isNotEmpty;
+
     setState(() {
       _isSpeaking = true;
       _isListening = false;
       _smartIndicatorState = 'Speaking';
       _voiceStatusNote =
-          'Synthesizing natural ${_languages[lang] ?? lang} voice...';
+          hasInline
+              ? 'Playing ${_languages[lang] ?? lang} response...'
+              : 'Synthesizing natural ${_languages[lang] ?? lang} voice...';
     });
 
     try {
-      final res = await _api.synthesizeTts(
-        text: clean,
-        language: lang,
-        patientId: _activePatientId,
-        sessionId: _activeSessionId,
-        pace: 0.92,
-        codec: 'mp3',
-        isPersonalized: true,
-      );
+      final res =
+          hasInline
+              ? inlineTts
+              : await _api.synthesizeTts(
+                text: clean,
+                language: lang,
+                patientId: _activePatientId,
+                sessionId: _activeSessionId,
+                pace: 0.92,
+                codec: 'wav',
+                isPersonalized: true,
+              );
       if (!mounted || seq != _speechSeq) return;
 
       final b64 = (res['audio_base64'] ?? '').toString();
@@ -537,15 +700,49 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             'Speaking ${_languages[lang] ?? lang} via $engineTag...';
       });
 
+      final partial = res['partial'] == true;
+      final contToken = (res['continuation_token'] ?? '').toString();
+      Future<Map<String, dynamic>?>? contFuture;
+      if (partial && contToken.isNotEmpty) {
+        contFuture = _api.fetchTtsContinuation(contToken);
+      }
+
       final playRes = await NativeBridge.playBase64Audio(
         b64,
         codec: codec,
         mimeType: mimeType,
-        onDone:
-            () => _onTtsPlaybackCompleted(
-              seq,
-              'Spoke ${_languages[lang] ?? lang} via $engineTag. Ready for reply.',
-            ),
+        onDone: () async {
+          if (!mounted || seq != _speechSeq) return;
+          if (contFuture != null) {
+            final cont = await contFuture;
+            if (!mounted || seq != _speechSeq) return;
+            final cB64 = (cont?['audio_base64'] ?? '').toString();
+            if (cont != null && cont['ok'] == true && cB64.isNotEmpty) {
+              final cCodec = (cont['codec'] ?? codec).toString();
+              final cMime = (cont['mime_type'] ?? mimeType).toString();
+              final play2 = await NativeBridge.playBase64Audio(
+                cB64,
+                codec: cCodec,
+                mimeType: cMime,
+                onDone:
+                    () => _onTtsPlaybackCompleted(
+                      seq,
+                      'Spoke ${_languages[lang] ?? lang} via $engineTag. Ready for reply.',
+                    ),
+                onError:
+                    () => _onTtsPlaybackCompleted(
+                      seq,
+                      'Spoke ${_languages[lang] ?? lang} via $engineTag. Ready for reply.',
+                    ),
+              );
+              if (play2['played'] == true) return;
+            }
+          }
+          _onTtsPlaybackCompleted(
+            seq,
+            'Spoke ${_languages[lang] ?? lang} via $engineTag. Ready for reply.',
+          );
+        },
         onError: () async {
           if (!mounted || seq != _speechSeq) return;
           await _speakNativeFallback(
@@ -682,14 +879,23 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                 _activePatientId,
                 language: _selectedLang,
                 mode: 'VOICE_DEMO',
+                includeTts: true,
+                ttsCodec: 'wav',
               );
 
       final prompt =
           (res['assistant_reply'] ?? res['initial_prompt'] ?? '').toString();
       final modeLabel =
           (res['call_mode'] ?? res['mode'] ?? 'VOICE_DEMO').toString();
+      final inlineTts =
+          res['tts'] is Map ? Map<String, dynamic>.from(res['tts'] as Map) : null;
       setState(() {
         _activeSessionId = res['session_id']?.toString();
+        if (res['schedule_summary'] is Map) {
+          _scheduleSummary = Map<String, dynamic>.from(
+            res['schedule_summary'] as Map,
+          );
+        }
         _conversation.add(
           VoiceTurnItem(
             role: 'assistant',
@@ -704,7 +910,7 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         _promptFinishedAt = DateTime.now();
         _isLoading = false;
       });
-      await _speakAssistantReply(prompt, _selectedLang);
+      await _speakAssistantReply(prompt, _selectedLang, inlineTts: inlineTts);
     } catch (e) {
       setState(() {
         _isLoading = false;
@@ -822,7 +1028,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     setState(() {
       _isLoading = true;
       _smartIndicatorState = 'Processing';
+      _voiceStatusNote = _localizedProcessingText(_selectedLang);
     });
+    final turnReqStart = DateTime.now();
     try {
       final res = await _api.sendVoiceTurn(
         _activeSessionId!,
@@ -834,11 +1042,20 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         language: _selectedLang,
         asrConfidence: asrConfidence,
         requestId: reqId,
+        includeTts: true,
+        ttsCodec: 'wav',
       );
       if (!mounted || myTurnSeq != _voiceTurnSeq) return;
       final nlu = Map<String, dynamic>.from((res['nlu'] as Map?) ?? {});
       final reply = (res['assistant_reply'] ?? '').toString();
       final replyLang = (res['reply_language'] ?? _selectedLang).toString();
+      final inlineTts =
+          res['tts'] is Map ? Map<String, dynamic>.from(res['tts'] as Map) : null;
+      final srvTimings =
+          res['timings_ms'] is Map
+              ? Map<String, dynamic>.from(res['timings_ms'] as Map)
+              : null;
+      final turnRttMs = DateTime.now().difference(turnReqStart).inMilliseconds;
       final aq =
           res['audio_quality'] is Map
               ? Map<String, dynamic>.from(res['audio_quality'] as Map)
@@ -878,6 +1095,16 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         _conversation.add(
           VoiceTurnItem(role: 'assistant', text: reply, language: replyLang),
         );
+        if (res['schedule_summary'] is Map) {
+          _scheduleSummary = Map<String, dynamic>.from(
+            res['schedule_summary'] as Map,
+          );
+        }
+        _lastTurnTimings = {
+          if (_eosToResultMs != null) 'eos_to_result_ms': _eosToResultMs!.round(),
+          'turn_rtt_ms': turnRttMs,
+          ...?srvTimings,
+        };
         _latestAcoustics =
             res['acoustic_summary'] is Map
                 ? Map<String, dynamic>.from(res['acoustic_summary'] as Map)
@@ -892,9 +1119,10 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         _utteranceController.clear();
         _isLoading = false;
       });
-      await _loadOverview();
+      // Refresh overview concurrently without delaying spoken playback!
+      _loadOverview().catchError((_) {});
       if (!mounted || myTurnSeq != _voiceTurnSeq) return;
-      await _speakAssistantReply(reply, replyLang);
+      await _speakAssistantReply(reply, replyLang, inlineTts: inlineTts);
     } catch (e) {
       if (!mounted || myTurnSeq != _voiceTurnSeq) return;
       setState(() {
@@ -1106,21 +1334,21 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   _stopAllVoiceAudio();
                   setState(() => _tabIndex = i);
                 },
-                destinations: const [
+                destinations: [
                   NavigationDestination(
-                    icon: Icon(Icons.mic_none),
-                    selectedIcon: Icon(Icons.mic),
-                    label: 'Voice Care',
+                    icon: const Icon(Icons.mic_none),
+                    selectedIcon: const Icon(Icons.mic),
+                    label: _caregiverUiText('Voice Care', kn: 'ಧ್ವನಿ ಆರೈಕೆ', ta: 'குரல் பராமரிப்பு', te: 'వాయిస్ కేర్', hi: 'वॉइस देखभाल'),
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.medication_outlined),
-                    selectedIcon: Icon(Icons.medication),
-                    label: 'Medications',
+                    icon: const Icon(Icons.medication_outlined),
+                    selectedIcon: const Icon(Icons.medication),
+                    label: _caregiverUiText('Medications', kn: 'ಔಷಧಿಗಳು', ta: 'மருந்துகள்', te: 'మందులు', hi: 'दवाइयाँ'),
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.health_and_safety_outlined),
-                    selectedIcon: Icon(Icons.health_and_safety),
-                    label: 'Care & Safety',
+                    icon: const Icon(Icons.health_and_safety_outlined),
+                    selectedIcon: const Icon(Icons.health_and_safety),
+                    label: _caregiverUiText('Care & Safety', kn: 'ಆರೈಕೆ ಸುರಕ್ಷತೆ', ta: 'பாதுகாப்பு', te: 'భద్రత', hi: 'सुरक्षा'),
                   ),
                 ],
               ),
@@ -1228,70 +1456,83 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _activePatientId,
-                        decoration: const InputDecoration(
-                          labelText: 'Active Care Profile',
-                        ),
-                        items:
-                            _patients
-                                .map(
-                                  (pt) => DropdownMenuItem(
-                                    value: pt.id,
-                                    child: Text(
-                                      '${pt.name} (${pt.relation})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                        onChanged: (val) {
-                          if (val == null) return;
-                          _stopAllVoiceAudio();
-                          setState(() {
-                            _activePatientId = val;
-                            _selectedLang = _activePatient.language;
-                            _caregiverLang = _activePatient.caregiverLanguage;
-                            _activeSessionId = null;
-                            _conversation.clear();
-                          });
-                          if (_backendConnected) _loadOverview();
-                        },
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                    final profileField = DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: _activePatientId,
+                      decoration: const InputDecoration(
+                        labelText: 'Active Care Profile',
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('elder_lang_$_selectedLang'),
-                        isExpanded: true,
-                        initialValue: _selectedLang,
-                        decoration: const InputDecoration(
-                          labelText: 'Elder Voice Language',
-                        ),
-                        items:
-                            _languages.entries
-                                .map(
-                                  (e) => DropdownMenuItem(
-                                    value: e.key,
-                                    child: Text(
-                                      e.value,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                      items:
+                          _patients
+                              .map(
+                                (pt) => DropdownMenuItem(
+                                  value: pt.id,
+                                  child: Text(
+                                    '${pt.name} (${pt.relation})',
+                                    overflow: TextOverflow.ellipsis,
                                   ),
-                                )
-                                .toList(),
-                        onChanged: (val) {
-                          if (val != null && val != _selectedLang) {
-                            _switchElderLanguage(val);
-                          }
-                        },
+                                ),
+                              )
+                              .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        _stopAllVoiceAudio();
+                        setState(() {
+                          _activePatientId = val;
+                          _selectedLang = _activePatient.language;
+                          _caregiverLang = _activePatient.caregiverLanguage;
+                          _activeSessionId = null;
+                          _conversation.clear();
+                        });
+                        if (_backendConnected) _loadOverview();
+                      },
+                    );
+                    final elderLangField = DropdownButtonFormField<String>(
+                      key: ValueKey('elder_lang_$_selectedLang'),
+                      isExpanded: true,
+                      initialValue: _selectedLang,
+                      decoration: const InputDecoration(
+                        labelText: 'Elder Voice Language',
                       ),
-                    ),
-                  ],
+                      items:
+                          _languages.entries
+                              .map(
+                                (e) => DropdownMenuItem(
+                                  value: e.key,
+                                  child: Text(
+                                    e.value,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: (val) {
+                        if (val != null && val != _selectedLang) {
+                          _switchElderLanguage(val);
+                        }
+                      },
+                    );
+                    if (constraints.maxWidth < 460 || textScale > 1.15) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          profileField,
+                          const SizedBox(height: 10),
+                          elderLangField,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: profileField),
+                        const SizedBox(width: 12),
+                        Expanded(child: elderLangField),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -1392,33 +1633,29 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Voice Check-In Companion',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
+                _responsiveHeaderBar(
+                  breakpoint: 400,
+                  title: const Text(
+                    'Voice Check-In Companion',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  action: Chip(
+                    backgroundColor: SvaraPranaTheme.sageSoft,
+                    side: BorderSide.none,
+                    label: Text(
+                      _smartIndicatorState,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: SvaraPranaTheme.sageDark,
                       ),
                     ),
-                    Chip(
-                      backgroundColor: SvaraPranaTheme.sageSoft,
-                      side: BorderSide.none,
-                      label: Text(
-                        _smartIndicatorState,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: SvaraPranaTheme.sageDark,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   _voiceStatusNote,
                   style: const TextStyle(
@@ -1426,6 +1663,23 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                     color: SvaraPranaTheme.inkSecondary,
                   ),
                 ),
+                if (_scheduleSummary != null) ...[
+                  const SizedBox(height: 8),
+                  _buildRoutineContextBanner(_scheduleSummary!),
+                ],
+                if (_lastTurnTimings != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pipeline latency: Backend ${_lastTurnTimings!['backend_total_ms'] ?? '?'} ms'
+                    '${_lastTurnTimings!['tts_ms'] != null ? ' (TTS ${_lastTurnTimings!['tts_ms']} ms)' : ''}'
+                    '${_lastTurnTimings!['eos_to_audible_ms'] != null ? ' • Total EOS→Audio ${_lastTurnTimings!['eos_to_audible_ms']} ms' : ''}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: SvaraPranaTheme.sageDark,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 if (_latestAudioQuality != null &&
                     _latestAudioQuality!['primary_issue'] != null &&
                     _latestAudioQuality!['primary_issue'] != 'OK') ...[
@@ -1837,6 +2091,51 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     );
   }
 
+  Widget _buildRoutineContextBanner(Map<String, dynamic> sched) {
+    final dueList = (sched['due_occurrences'] as List?) ?? const [];
+    final overdueList = (sched['overdue_occurrences'] as List?) ?? const [];
+    final nextSched = sched['next_scheduled'] is Map ? Map<String, dynamic>.from(sched['next_scheduled'] as Map) : null;
+    final activeRoutine = (sched['active_routine'] ?? '').toString();
+    final localTime = (sched['local_time'] ?? '').toString();
+    final tz = (sched['timezone'] ?? 'Asia/Kolkata').toString();
+
+    String msg;
+    Color bg = SvaraPranaTheme.canvas;
+    Color borderCol = SvaraPranaTheme.border;
+    Color txtCol = SvaraPranaTheme.inkPrimary;
+    if (dueList.isNotEmpty) {
+      final first = Map<String, dynamic>.from(dueList.first as Map);
+      msg = '${activeRoutine.isNotEmpty ? "$activeRoutine routine due" : "Due now"} ($localTime $tz): ${first['medication_name']} at ${first['scheduled_time']}.';
+      bg = SvaraPranaTheme.sageSoft;
+      txtCol = SvaraPranaTheme.sageDark;
+    } else if (overdueList.isNotEmpty) {
+      final firstOv = Map<String, dynamic>.from(overdueList.first as Map);
+      msg = 'Overdue (${firstOv['slot']} ${firstOv['scheduled_time']}): ${firstOv['medication_name']} (never double-dose).${nextSched != null ? " Next: ${nextSched['medication_name']} at ${nextSched['scheduled_time']}." : ""}';
+      bg = SvaraPranaTheme.cautionSoft;
+      txtCol = SvaraPranaTheme.caution;
+    } else if (nextSched != null) {
+      msg = 'No dose due right now ($localTime $tz). Next scheduled: ${nextSched['medication_name']} at ${nextSched['scheduled_time']} (${nextSched['slot']}).';
+    } else {
+      msg = 'No remaining scheduled doses due today ($localTime $tz).';
+      bg = SvaraPranaTheme.sageSoft;
+      txtCol = SvaraPranaTheme.sageDark;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderCol),
+      ),
+      child: Text(
+        msg,
+        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: txtCol),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // TAB 2: MEDICATIONS, REMINDERS & JAN AUSHADHI REFILL APPROVAL
   // ---------------------------------------------------------------------------
@@ -1919,23 +2218,40 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
+        _responsiveHeaderBar(
+          breakpoint: 400,
+          title: Text(
+            _caregiverUiText(
               'Daily Medication Schedule',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              kn: 'ದೈನಂದಿನ ಔಷಧಿ ವೇಳಾಪಟ್ಟಿ',
+              ta: 'தினசரி மருந்து அட்டவணை',
+              te: 'రోజువారీ మందుల పట్టిక',
+              hi: 'दैनिक दवा समय-सारणी',
             ),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: SvaraPranaTheme.sage,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          action: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: SvaraPranaTheme.sage,
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: _showAddMedicationDialog,
+            icon: const Icon(Icons.add),
+            label: Text(
+              _caregiverUiText(
+                'Add Medication',
+                kn: 'ಔಷಧಿ ಸೇರಿಸಿ',
+                ta: 'மருந்து சேர்க்க',
+                te: 'మందు చేర్చు',
+                hi: 'दवाई जोड़ें',
               ),
-              onPressed: _showAddMedicationDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add Medication'),
             ),
-          ],
+          ),
         ),
+        if (_scheduleSummary != null) ...[
+          const SizedBox(height: 10),
+          _buildRoutineContextBanner(_scheduleSummary!),
+        ],
         const SizedBox(height: 12),
         if (_medications.isEmpty)
           const Card(
@@ -1951,59 +2267,100 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             final taken = med['taken_today'] == true;
             final medId = (med['id'] as num?)?.toInt();
             final name = '${med['name']} ${med['dosage']}'.trim();
+            final schedStatus = (med['schedule_status'] ?? (taken ? 'completed' : 'upcoming')).toString();
+            final schedLabel = _localizedScheduleStatus(schedStatus);
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  title: Text(
-                    name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${med['slot']} • ${med['scheduled_time']} • ${med['tablets_remaining']}/${med['pack_size']} tablets left\nJan Aushadhi: ₹${med['jan_aushadhi_price']} (Retail MRP ₹${med['retail_mrp']})',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: SvaraPranaTheme.inkSecondary,
-                    ),
-                  ),
-                  trailing: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor:
-                          taken
-                              ? SvaraPranaTheme.sageSoft
-                              : SvaraPranaTheme.sage,
-                      foregroundColor:
-                          taken ? SvaraPranaTheme.sageDark : Colors.white,
-                    ),
-                    onPressed: () async {
-                      if (medId == null) return;
-                      try {
-                        await _api.logAdherence({
-                          'patient_id': _activePatientId,
-                          'medication_id': medId,
-                          'slot_name': med['slot'] ?? 'Morning',
-                          'medication_name': name,
-                          'status':
-                              taken ? 'SKIPPED_OR_PENDING' : 'TAKEN_CONFIRMED',
-                          'confirmation_method': 'caregiver_app',
-                          'idempotency_key':
-                              '${_activePatientId}_${medId}_${DateTime.now().toIso8601String().substring(0, 10)}_${taken ? 'undo' : 'taken'}',
-                        });
-                        await _loadOverview();
-                        _showSnack(
-                          taken
-                              ? '$name marked pending.'
-                              : '$name confirmed for today.',
-                        );
-                      } catch (e) {
-                        _showSnack('Update failed: $e', isError: true);
-                      }
-                    },
-                    child: Text(taken ? 'Confirmed' : 'Mark Taken'),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _scheduleBadgeBg(schedStatus),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: SvaraPranaTheme.border),
+                            ),
+                            child: Text(
+                              schedLabel,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: _scheduleBadgeFg(schedStatus),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${med['slot']} • ${med['scheduled_time']} • ${med['tablets_remaining']}/${med['pack_size']} tablets left\nJan Aushadhi: ₹${med['jan_aushadhi_price']} (Retail MRP ₹${med['retail_mrp']})',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: SvaraPranaTheme.inkSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  taken
+                                      ? SvaraPranaTheme.sageSoft
+                                      : SvaraPranaTheme.sage,
+                              foregroundColor:
+                                  taken ? SvaraPranaTheme.sageDark : Colors.white,
+                              minimumSize: const Size(48, 48),
+                            ),
+                            onPressed: () async {
+                              if (medId == null) return;
+                              try {
+                                await _api.logAdherence({
+                                  'patient_id': _activePatientId,
+                                  'medication_id': medId,
+                                  'slot_name': med['slot'] ?? 'Morning',
+                                  'medication_name': name,
+                                  'status':
+                                      taken
+                                          ? 'SKIPPED_OR_PENDING'
+                                          : 'TAKEN_CONFIRMED',
+                                  'confirmation_method': 'caregiver_app',
+                                  'idempotency_key':
+                                      '${_activePatientId}_${medId}_${DateTime.now().toIso8601String().substring(0, 10)}_${taken ? 'undo' : 'taken'}',
+                                });
+                                await _loadOverview();
+                                _showSnack(
+                                  taken
+                                      ? '$name marked pending.'
+                                      : '$name confirmed for today.',
+                                );
+                              } catch (e) {
+                                _showSnack('Update failed: $e', isError: true);
+                              }
+                            },
+                            child: Text(taken ? 'Confirmed' : 'Mark Taken'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -2018,22 +2375,39 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
+                _responsiveHeaderBar(
+                  breakpoint: 390,
+                  title: Text(
+                    _caregiverUiText(
                       'Scheduled Reminders',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
+                      kn: 'ನಿಗದಿತ ಜ್ಞಾಪನೆಗಳು',
+                      ta: 'நினைவூட்டல்கள்',
+                      te: 'రిమైండర్లు',
+                      hi: 'अनुस्मारक समय',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  action: OutlinedButton.icon(
+                    onPressed: _showAddReminderDialog,
+                    icon: const Icon(Icons.alarm_add, size: 18),
+                    label: Text(
+                      _caregiverUiText(
+                        'Add Reminder',
+                        kn: 'ಜ್ಞಾಪನೆ ಸೇರಿಸಿ',
+                        ta: 'சேர்க்க',
+                        te: 'జోడించు',
+                        hi: 'जोड़ें',
                       ),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: _showAddReminderDialog,
-                      icon: const Icon(Icons.alarm_add, size: 18),
-                      label: const Text('Add Reminder'),
-                    ),
-                  ],
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Displays scheduled check-in times; background push notifications are not active automatically—use Device Alarm for native alarm clock alerts.',
+                  style: TextStyle(fontSize: 12, color: SvaraPranaTheme.inkSecondary),
                 ),
                 const SizedBox(height: 8),
                 if (_reminders.isEmpty)
@@ -2043,26 +2417,50 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   )
                 else
                   ..._reminders.map(
-                    (r) => ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(r['title']?.toString() ?? ''),
-                      subtitle: Text('${r['scheduled_time']} • ${r['status']}'),
-                      trailing:
-                          NativeBridge.isAndroid
-                              ? TextButton(
-                                onPressed:
-                                    () => NativeBridge.setDeviceAlarm(
-                                      hour: 8,
-                                      minute: 30,
-                                      message:
-                                          r['title']?.toString() ??
-                                          'Medication Reminder',
-                                    ),
-                                child: const Text('Device Alarm'),
-                              )
-                              : null,
-                    ),
+                    (r) {
+                      final timeParts = (r['scheduled_time']?.toString() ?? '08:00').split(':');
+                      final almH = int.tryParse(timeParts.first) ?? 8;
+                      final almM = timeParts.length > 1 ? (int.tryParse(timeParts[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0) : 0;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              r['title']?.toString() ?? '',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 2),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${r['scheduled_time']} • ${r['status']}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: SvaraPranaTheme.inkSecondary,
+                                  ),
+                                ),
+                                if (NativeBridge.isAndroid)
+                                  TextButton(
+                                    onPressed:
+                                        () => NativeBridge.setDeviceAlarm(
+                                          hour: almH.clamp(0, 23),
+                                          minute: almM.clamp(0, 59),
+                                          message:
+                                              r['title']?.toString() ??
+                                              'Medication Reminder',
+                                        ),
+                                    child: const Text('Device Alarm'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
               ],
             ),
@@ -2077,65 +2475,62 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Jan Aushadhi Refill Tracking',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                _responsiveHeaderBar(
+                  breakpoint: 390,
+                  title: const Text(
+                    'Jan Aushadhi Refill Tracking',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: SvaraPranaTheme.sage,
-                      ),
-                      onPressed:
-                          _medications.isEmpty
-                              ? null
-                              : () async {
-                                try {
-                                  await _api.createRefillRequest({
-                                    'patient_id': _activePatientId,
-                                    'pharmacy_name':
-                                        'Jan Aushadhi Kendra (Partner Network)',
-                                    'items':
-                                        _medications
-                                            .map(
-                                              (m) => {
-                                                'medication_id': m['id'],
-                                                'name':
-                                                    '${m['name']} ${m['dosage']}'
-                                                        .trim(),
-                                                'pack_size':
-                                                    m['pack_size'] ?? 30,
-                                                'jan_aushadhi_price':
-                                                    m['jan_aushadhi_price'] ??
-                                                    0.0,
-                                                'retail_mrp':
-                                                    m['retail_mrp'] ?? 0.0,
-                                              },
-                                            )
-                                            .toList(),
-                                    'caregiver_name':
-                                        _careCircle.isNotEmpty
-                                            ? _careCircle.first['name']
-                                            : 'Caregiver',
-                                  });
-                                  await _loadOverview();
-                                  _showSnack(
-                                    'Refill request created; awaiting caregiver approval.',
-                                  );
-                                } catch (e) {
-                                  _showSnack('Refill error: $e', isError: true);
-                                }
-                              },
-                      child: const Text('Request Refill'),
+                  ),
+                  action: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: SvaraPranaTheme.sage,
+                      minimumSize: const Size(48, 48),
                     ),
-                  ],
+                    onPressed:
+                        _medications.isEmpty
+                            ? null
+                            : () async {
+                              try {
+                                await _api.createRefillRequest({
+                                  'patient_id': _activePatientId,
+                                  'pharmacy_name':
+                                      'Jan Aushadhi Kendra (Partner Network)',
+                                  'items':
+                                      _medications
+                                          .map(
+                                            (m) => {
+                                              'medication_id': m['id'],
+                                              'name':
+                                                  '${m['name']} ${m['dosage']}'
+                                                      .trim(),
+                                              'pack_size':
+                                                  m['pack_size'] ?? 30,
+                                              'jan_aushadhi_price':
+                                                  m['jan_aushadhi_price'] ??
+                                                  0.0,
+                                              'retail_mrp':
+                                                  m['retail_mrp'] ?? 0.0,
+                                            },
+                                          )
+                                          .toList(),
+                                  'caregiver_name':
+                                      _careCircle.isNotEmpty
+                                          ? _careCircle.first['name']
+                                          : 'Caregiver',
+                                });
+                                await _loadOverview();
+                                _showSnack(
+                                  'Refill request created; awaiting caregiver approval.',
+                                );
+                              } catch (e) {
+                                _showSnack('Refill error: $e', isError: true);
+                              }
+                            },
+                    child: const Text('Request Refill'),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 if (_refills.isEmpty)
@@ -2173,7 +2568,9 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                           if (!approved &&
                               status == 'PENDING_CAREGIVER_APPROVAL') ...[
                             const SizedBox(height: 8),
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 FilledButton(
                                   style: FilledButton.styleFrom(
@@ -2192,7 +2589,6 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                                   },
                                   child: const Text('Approve Refill'),
                                 ),
-                                const SizedBox(width: 8),
                                 OutlinedButton(
                                   onPressed: () async {
                                     await _api.approveRefill(
@@ -2461,25 +2857,40 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   onChanged: (val) => _toggleConsent(p.consentVoice, val),
                 ),
                 const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _backendUrlController,
-                        decoration: const InputDecoration(
-                          labelText: 'Backend API Base URL',
-                        ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                    final urlField = TextField(
+                      controller: _backendUrlController,
+                      decoration: const InputDecoration(
+                        labelText: 'Backend API Base URL',
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
+                    );
+                    final connectBtn = OutlinedButton(
                       onPressed: () {
                         _api.baseUrl = _backendUrlController.text.trim();
                         _refreshAll();
                       },
                       child: const Text('Connect'),
-                    ),
-                  ],
+                    );
+                    if (constraints.maxWidth < 360 || textScale > 1.2) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          urlField,
+                          const SizedBox(height: 8),
+                          Align(alignment: Alignment.centerLeft, child: connectBtn),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: urlField),
+                        const SizedBox(width: 8),
+                        connectBtn,
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 14),
                 OutlinedButton.icon(
@@ -2565,73 +2976,98 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   Future<void> _showAddMedicationDialog() async {
     final nameCtrl = TextEditingController();
     final doseCtrl = TextEditingController(text: '40mg');
+    final timeCtrl = TextEditingController(text: '08:00');
     String slot = 'Morning';
+    const defaultTimes = {
+      'Morning': '08:00',
+      'Afternoon': '13:30',
+      'Evening': '20:30',
+      'Night': '22:00',
+    };
     await showDialog(
       context: context,
       builder:
-          (ctx) => AlertDialog(
-            title: const Text('Add Medication'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Medication Name',
+          (ctx) => StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: const Text('Add Medication'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Medication Name',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: doseCtrl,
+                      decoration: const InputDecoration(labelText: 'Dosage'),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: slot,
+                      decoration: const InputDecoration(labelText: 'Routine Slot'),
+                      items:
+                          const ['Morning', 'Afternoon', 'Evening', 'Night']
+                              .map(
+                                (s) => DropdownMenuItem(value: s, child: Text(s)),
+                              )
+                              .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setDialogState(() {
+                            slot = v;
+                            timeCtrl.text = defaultTimes[v] ?? '08:00';
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: timeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Scheduled Time (HH:MM)',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: SvaraPranaTheme.sage,
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: doseCtrl,
-                  decoration: const InputDecoration(labelText: 'Dosage'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: slot,
-                  items:
-                      const ['Morning', 'Afternoon', 'Evening']
-                          .map(
-                            (s) => DropdownMenuItem(value: s, child: Text(s)),
-                          )
-                          .toList(),
-                  onChanged: (v) {
-                    if (v != null) slot = v;
+                  onPressed: () async {
+                    if (nameCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(ctx);
+                    try {
+                      await _api.addMedication({
+                        'patient_id': _activePatientId,
+                        'name': nameCtrl.text.trim(),
+                        'dosage': doseCtrl.text.trim(),
+                        'slot': slot,
+                        'scheduled_time':
+                            timeCtrl.text.trim().isNotEmpty
+                                ? timeCtrl.text.trim()
+                                : (defaultTimes[slot] ?? '08:00'),
+                      });
+                      await _loadOverview();
+                      _showSnack('Medication added.');
+                    } catch (e) {
+                      _showSnack('Error adding medication: $e', isError: true);
+                    }
                   },
+                  child: const Text('Save'),
                 ),
               ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: SvaraPranaTheme.sage,
-                ),
-                onPressed: () async {
-                  if (nameCtrl.text.trim().isEmpty) return;
-                  Navigator.pop(ctx);
-                  try {
-                    await _api.addMedication({
-                      'patient_id': _activePatientId,
-                      'name': nameCtrl.text.trim(),
-                      'dosage': doseCtrl.text.trim(),
-                      'slot': slot,
-                      'scheduled_time':
-                          slot == 'Morning'
-                              ? '08:00'
-                              : (slot == 'Afternoon' ? '13:30' : '20:30'),
-                    });
-                    await _loadOverview();
-                    _showSnack('Medication added.');
-                  } catch (e) {
-                    _showSnack('Error adding medication: $e', isError: true);
-                  }
-                },
-                child: const Text('Save'),
-              ),
-            ],
           ),
     );
   }
@@ -2644,21 +3080,23 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
       builder:
           (ctx) => AlertDialog(
             title: const Text('Schedule Reminder'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Reminder Title',
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Reminder Title',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: timeCtrl,
-                  decoration: const InputDecoration(labelText: 'Time (HH:MM)'),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: timeCtrl,
+                    decoration: const InputDecoration(labelText: 'Time (HH:MM)'),
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(

@@ -16,15 +16,37 @@ import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+
+from storage.scheduler import (
+    DEFAULT_PATIENT_TIMEZONE,
+    SLOT_DEFAULT_TIME,
+    build_occurrence_key,
+    evaluate_daily_schedule,
+    format_hhmm,
+    normalize_slot_name,
+    parse_scheduled_hhmm,
+    resolve_now_utc,
+    resolve_patient_local_now,
+    validate_timezone_name,
+)
 
 
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def utc_now_iso(clock: Optional[Callable[[], datetime]] = None) -> str:
+    return resolve_now_utc(clock=clock).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def local_date_str() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+def local_date_str(
+    patient_tz: Optional[str] = None,
+    *,
+    clock: Optional[Callable[[], datetime]] = None,
+    now_override: Optional[datetime | str] = None,
+) -> str:
+    return resolve_patient_local_now(
+        patient_tz or DEFAULT_PATIENT_TIMEZONE,
+        clock=clock,
+        now_override=now_override,
+    ).strftime("%Y-%m-%d")
 
 
 def sanitize_phone(raw_phone: Optional[str]) -> str:
@@ -90,7 +112,11 @@ VALID_ADHERENCE_STATUSES = frozenset({
 class DatabaseManager:
     """Thread-safe SQLite manager for SvaraPrana healthcare workflows."""
 
-    def __init__(self, db_path: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        db_path: Optional[str] = None,
+        clock: Optional[Callable[[], datetime]] = None,
+    ) -> None:
         default_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "svarapraana.db",
@@ -100,25 +126,77 @@ class DatabaseManager:
         if parent_dir:
             os.makedirs(parent_dir, exist_ok=True)
         self._lock = threading.RLock()
+        self._conn: Optional[sqlite3.Connection] = None
+        self._conn_ino: Optional[int] = None
+        self._tx_depth: int = 0
+        self._clock: Optional[Callable[[], datetime]] = clock
         self.init_schema()
         self.seed_defaults_if_empty()
+
+    def _current_db_inode(self) -> Optional[int]:
+        if self.db_path == ":memory:":
+            return None
+        try:
+            return os.stat(self.db_path).st_ino
+        except OSError:
+            return None
+
+    def _ensure_connection(self) -> sqlite3.Connection:
+        cur_ino = self._current_db_inode()
+        if self._conn is not None:
+            if cur_ino is None or self._conn_ino is None or cur_ino == self._conn_ino:
+                return self._conn
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+        conn = sqlite3.connect(self.db_path, timeout=10.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+        self._conn = conn
+        self._conn_ino = self._current_db_inode()
+        return conn
+
+    def close(self) -> None:
+        with self._lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+                self._conn_ino = None
+                self._tx_depth = 0
+
+    def __del__(self) -> None:
+        try:
+            if getattr(self, "_conn", None) is not None:
+                self._conn.close()
+        except Exception:
+            pass
 
     @contextmanager
     def connection(self):
         with self._lock:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
-            conn.execute("PRAGMA foreign_keys = ON;")
-            conn.execute("PRAGMA journal_mode = WAL;")
-            conn.execute("PRAGMA busy_timeout = 5000;")
+            conn = self._ensure_connection()
+            outer = self._tx_depth == 0
+            self._tx_depth += 1
             try:
                 yield conn
-                conn.commit()
+                if outer and conn.in_transaction:
+                    conn.commit()
             except Exception:
-                conn.rollback()
+                if outer and conn.in_transaction:
+                    conn.rollback()
                 raise
             finally:
-                conn.close()
+                self._tx_depth = max(0, self._tx_depth - 1)
 
     def init_schema(self) -> None:
         with self.connection() as conn:
@@ -282,6 +360,24 @@ class DatabaseManager:
                 cur.execute(
                     "ALTER TABLE patients ADD COLUMN caregiver_language TEXT NOT NULL DEFAULT 'en'"
                 )
+            if "timezone" not in patient_cols:
+                cur.execute(
+                    "ALTER TABLE patients ADD COLUMN timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata'"
+                )
+
+            # Re-check adherence_logs for multi-occurrence daily disambiguation
+            adh_cols = {
+                row["name"]
+                for row in cur.execute("PRAGMA table_info(adherence_logs)").fetchall()
+            }
+            if "occurrence_key" not in adh_cols:
+                cur.execute(
+                    "ALTER TABLE adherence_logs ADD COLUMN occurrence_key TEXT NOT NULL DEFAULT ''"
+                )
+            if "scheduled_time" not in adh_cols:
+                cur.execute(
+                    "ALTER TABLE adherence_logs ADD COLUMN scheduled_time TEXT NOT NULL DEFAULT ''"
+                )
             # Migrate medications table away from legacy table-level UNIQUE(patient_id, name, slot)
             # so soft-deleted medications (active = 0) can be cleanly re-added without IntegrityError.
             med_ddl_row = cur.execute(
@@ -323,12 +419,16 @@ class DatabaseManager:
                 )
                 conn.execute("PRAGMA foreign_keys = ON;")
 
+            cur.execute("DROP INDEX IF EXISTS idx_medications_active_unique")
             cur.execute(
-                "CREATE UNIQUE INDEX IF NOT EXISTS idx_medications_active_unique "
-                "ON medications(patient_id, LOWER(name), LOWER(slot)) WHERE active = 1"
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_medications_active_occ_unique "
+                "ON medications(patient_id, LOWER(name), LOWER(slot), scheduled_time) WHERE active = 1"
             )
             cur.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_adherence_idempotency ON adherence_logs(idempotency_key) WHERE idempotency_key IS NOT NULL"
+            )
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS idx_adherence_occ ON adherence_logs(patient_id, log_date, occurrence_key, medication_id)"
             )
 
     def seed_defaults_if_empty(self) -> None:
@@ -466,12 +566,13 @@ class DatabaseManager:
         relation = clean_text(payload.get("relation"), 60, "Parent")
         language = clean_text(payload.get("language") or payload.get("elder_language"), 10, "kn").lower()
         caregiver_language = clean_text(payload.get("caregiver_language"), 10, "en").lower()
+        timezone_name = validate_timezone_name(payload.get("timezone"))
         city = clean_text(payload.get("city"), 120, "")
         address = clean_text(payload.get("address"), 240, "")
         phone_type = clean_text(payload.get("phone_type"), 80, "Feature / Keypad Phone")
         consent_voice = 1 if payload.get("consent_voice", True) else 0
         consent_telemetry = 1 if payload.get("consent_telemetry", True) else 0
-        now = utc_now_iso()
+        now = utc_now_iso(clock=self._clock)
 
         with self.connection() as conn:
             existing = conn.execute("SELECT id FROM patients WHERE id = ?", (pid,)).fetchone()
@@ -479,21 +580,21 @@ class DatabaseManager:
                 conn.execute(
                     """
                     UPDATE patients
-                    SET name=?, relation=?, age=?, phone=?, language=?, caregiver_language=?, city=?, address=?,
+                    SET name=?, relation=?, age=?, phone=?, language=?, caregiver_language=?, timezone=?, city=?, address=?,
                         phone_type=?, consent_voice=?, consent_telemetry=?, consent_updated_at=?
                     WHERE id=?
                     """,
-                    (name, relation, age, phone, language, caregiver_language, city, address, phone_type, consent_voice, consent_telemetry, now, pid),
+                    (name, relation, age, phone, language, caregiver_language, timezone_name, city, address, phone_type, consent_voice, consent_telemetry, now, pid),
                 )
             else:
                 conn.execute(
                     """
                     INSERT INTO patients (
-                        id, name, relation, age, phone, language, caregiver_language, city, address,
+                        id, name, relation, age, phone, language, caregiver_language, timezone, city, address,
                         phone_type, consent_voice, consent_telemetry, consent_updated_at, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (pid, name, relation, age, phone, language, caregiver_language, city, address, phone_type, consent_voice, consent_telemetry, now, now),
+                    (pid, name, relation, age, phone, language, caregiver_language, timezone_name, city, address, phone_type, consent_voice, consent_telemetry, now, now),
                 )
         self.log_audit(pid, "PATIENT_SAVED", f"Updated profile for {name} (consent_voice={consent_voice})")
         return self.get_patient(pid)  # type: ignore
@@ -532,9 +633,17 @@ class DatabaseManager:
     # ------------------------------------------------------------------
     # Medications & Duplicate-Safe Adherence Logs
     # ------------------------------------------------------------------
-    def list_medications(self, patient_id: str) -> List[Dict[str, Any]]:
-        today = local_date_str()
+    def list_medications(
+        self,
+        patient_id: str,
+        *,
+        clock: Optional[Callable[[], datetime]] = None,
+        now_override: Optional[datetime | str] = None,
+    ) -> List[Dict[str, Any]]:
+        eff_clock = clock or self._clock
         with self.connection() as conn:
+            patient = self.get_patient(patient_id) or {"id": patient_id, "timezone": DEFAULT_PATIENT_TIMEZONE}
+            today = local_date_str(patient.get("timezone"), clock=eff_clock, now_override=now_override)
             meds = [
                 dict(r)
                 for r in conn.execute(
@@ -544,42 +653,69 @@ class DatabaseManager:
             ]
             today_logs = conn.execute(
                 """
-                SELECT medication_id, status, confirmation_method, intent, hesitation_flagged, timestamp, latency_sec
+                SELECT medication_id, occurrence_key, scheduled_time, log_date, status, confirmation_method,
+                       intent, hesitation_flagged, timestamp, latency_sec, acoustic_metrics_json
                 FROM adherence_logs
                 WHERE patient_id = ? AND log_date = ?
                 ORDER BY id DESC
                 """,
                 (patient_id, today),
             ).fetchall()
+            log_dicts = [dict(r) for r in today_logs]
+            sched = evaluate_daily_schedule(
+                patient,
+                meds,
+                log_dicts,
+                clock=eff_clock,
+                now_override=now_override,
+            )
+            occ_by_mid = {int(o["medication_id"]): o for o in sched["occurrences"]}
+            latest_by_occ: Dict[str, Dict[str, Any]] = {}
             latest_by_med: Dict[int, Dict[str, Any]] = {}
-            for row in today_logs:
+            for row in log_dicts:
+                ok_k = (row.get("occurrence_key") or "").strip()
+                if ok_k and ok_k not in latest_by_occ:
+                    latest_by_occ[ok_k] = row
                 mid = row["medication_id"]
                 if mid is not None and mid not in latest_by_med:
-                    latest_by_med[mid] = dict(row)
+                    latest_by_med[mid] = row
 
             for m in meds:
-                tlog = latest_by_med.get(m["id"])
+                occ = occ_by_mid.get(int(m["id"]), {})
+                occ_key = occ.get("occurrence_key", "")
+                tlog = latest_by_occ.get(occ_key) or latest_by_med.get(m["id"])
                 m["today_log"] = tlog
                 # Safety invariant: only unambiguous explicit confirmation marks medication taken.
                 m["taken_today"] = bool(tlog and tlog["status"] == "TAKEN_CONFIRMED")
                 m["adherence_state"] = map_adherence_state(tlog["status"] if tlog else None)
                 m["last_recorded_at"] = tlog["timestamp"] if tlog else None
+                m["occurrence_key"] = occ_key
+                m["schedule_status"] = occ.get("schedule_status", "upcoming")
+                m["schedule_status_label"] = occ.get("schedule_status_label", "Upcoming")
+                m["checkin_window_start"] = occ.get("checkin_window_start")
+                m["checkin_window_end"] = occ.get("checkin_window_end")
+                m["low_stock"] = bool(m.get("tablets_remaining", 0) <= 5)
             return meds
 
     def add_medication(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         patient_id = clean_text(payload.get("patient_id"), 64, "amma_savithri")
-        if not self.get_patient(patient_id):
+        patient = self.get_patient(patient_id)
+        if not patient:
             raise ValueError(f"Unknown patient_id: {patient_id}")
         name = clean_text(payload.get("name"), 120)
         if not name:
             raise ValueError("Medication name is required")
-        dosage = clean_text(payload.get("dosage"), 60, "")
         slot_raw = clean_text(payload.get("slot"), 30, "Morning").lower()
         slot_map = {"morning": "Morning", "afternoon": "Afternoon", "evening": "Evening", "night": "Night"}
         if slot_raw not in slot_map:
             raise ValueError("Medication slot must be Morning, Afternoon, Evening, or Night")
         slot = slot_map[slot_raw]
-        scheduled_time = clean_text(payload.get("scheduled_time"), 20, "08:00")
+        dosage = clean_text(payload.get("dosage"), 60, "")
+        raw_time = clean_text(payload.get("scheduled_time"), 20, "")
+        if not raw_time:
+            raw_time = SLOT_DEFAULT_TIME.get(slot, "08:00")
+        hh, mm = parse_scheduled_hhmm(raw_time, fallback_slot=slot)
+        scheduled_time = format_hhmm(hh, mm)
         routine_anchor = clean_text(payload.get("routine_anchor"), 140, "")
         raw_pack = payload.get("pack_size")
         pack_size = max(1, min(365, int(30 if raw_pack is None else raw_pack)))
@@ -591,15 +727,16 @@ class DatabaseManager:
         jan_price = max(0.0, float(0.0 if raw_jan is None else raw_jan))
         raw_mrp = payload.get("retail_mrp")
         retail_mrp = max(0.0, float(0.0 if raw_mrp is None else raw_mrp))
-        now = utc_now_iso()
+        now = utc_now_iso(clock=self._clock)
+        today = local_date_str(patient.get("timezone"), clock=self._clock)
 
         with self.connection() as conn:
             existing = conn.execute(
-                "SELECT id FROM medications WHERE patient_id = ? AND LOWER(name) = LOWER(?) AND LOWER(slot) = LOWER(?) AND active = 1",
-                (patient_id, name, slot),
+                "SELECT id FROM medications WHERE patient_id = ? AND LOWER(name) = LOWER(?) AND LOWER(slot) = LOWER(?) AND scheduled_time = ? AND active = 1",
+                (patient_id, name, slot, scheduled_time),
             ).fetchone()
             if existing:
-                raise ValueError(f"Medication '{name}' in slot '{slot}' already exists for this patient")
+                raise ValueError(f"Medication '{name}' in slot '{slot}' at '{scheduled_time}' already exists for this patient")
             cur = conn.execute(
                 """
                 INSERT INTO medications (
@@ -610,7 +747,7 @@ class DatabaseManager:
                 """,
                 (
                     patient_id, name, dosage, slot, scheduled_time, routine_anchor,
-                    pack_size, daily_dosage, tablets_remaining, local_date_str(),
+                    pack_size, daily_dosage, tablets_remaining, today,
                     jan_price, retail_mrp, now,
                 ),
             )
@@ -641,6 +778,9 @@ class DatabaseManager:
         idempotency_key: Optional[str] = None,
         allow_daily_update: bool = True,
         notes: Optional[str] = None,
+        occurrence_key: Optional[str] = None,
+        scheduled_time: Optional[str] = None,
+        now_override: Optional[datetime | str] = None,
     ) -> Dict[str, Any]:
         if status not in VALID_ADHERENCE_STATUSES:
             raise ValueError(f"Invalid adherence status '{status}'. Allowed: {sorted(VALID_ADHERENCE_STATUSES)}")
@@ -650,19 +790,27 @@ class DatabaseManager:
         if not patient:
             raise ValueError(f"Unknown patient_id: {patient_id}")
 
-        today = local_date_str()
-        now = utc_now_iso()
+        today = local_date_str(patient.get("timezone"), clock=self._clock, now_override=now_override)
+        now = utc_now_iso(clock=self._clock) if now_override is None else resolve_now_utc(now_override=now_override).strftime("%Y-%m-%dT%H:%M:%SZ")
         metrics_json = json.dumps(acoustic_metrics or {})
 
         with self.connection() as conn:
             conn.execute("BEGIN IMMEDIATE;")
+            resolved_sched_time = clean_text(scheduled_time, 20, "")
+            resolved_slot = clean_text(slot_name, 40, "Morning")
+            occ_key = clean_text(occurrence_key, 120, "")
             if medication_id is not None:
                 med_row = conn.execute(
-                    "SELECT id, patient_id FROM medications WHERE id = ? AND active = 1",
+                    "SELECT id, patient_id, slot, scheduled_time FROM medications WHERE id = ? AND active = 1",
                     (medication_id,),
                 ).fetchone()
                 if not med_row or med_row["patient_id"] != patient_id:
                     raise ValueError(f"Active medication {medication_id} not found for patient '{patient_id}'")
+                resolved_slot = normalize_slot_name(slot_name or med_row["slot"], resolved_sched_time or med_row["scheduled_time"])
+                if not resolved_sched_time:
+                    resolved_sched_time = str(med_row["scheduled_time"] or "")
+                if not occ_key:
+                    occ_key = build_occurrence_key(today, int(medication_id), resolved_slot, resolved_sched_time)
 
             # 1. Exact idempotency key deduplication
             if idempotency_key:
@@ -675,11 +823,16 @@ class DatabaseManager:
                     res["duplicate_prevented"] = True
                     return res
 
-            # 2. Daily per-medication duplicate prevention & transition-safe blister stock accounting
+            # 2. Daily per-occurrence duplicate prevention & transition-safe blister stock accounting
             if medication_id is not None:
                 existing_today = conn.execute(
-                    "SELECT * FROM adherence_logs WHERE patient_id = ? AND medication_id = ? AND log_date = ? ORDER BY id DESC LIMIT 1",
-                    (patient_id, medication_id, today),
+                    """
+                    SELECT * FROM adherence_logs
+                    WHERE patient_id = ? AND medication_id = ? AND log_date = ?
+                      AND (occurrence_key = ? OR occurrence_key = '')
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (patient_id, medication_id, today, occ_key),
                 ).fetchone()
                 if existing_today:
                     if existing_today["status"] == status and not allow_daily_update:
@@ -697,14 +850,17 @@ class DatabaseManager:
                         UPDATE adherence_logs
                         SET status=?, confirmation_method=?, transcript=?, detected_language=?,
                             intent=?, latency_sec=?, hesitation_flagged=?, acoustic_metrics_json=?,
-                            idempotency_key=COALESCE(?, idempotency_key), timestamp=?
+                            idempotency_key=COALESCE(?, idempotency_key),
+                            occurrence_key=COALESCE(NULLIF(?, ''), occurrence_key),
+                            scheduled_time=COALESCE(NULLIF(?, ''), scheduled_time),
+                            timestamp=?
                         WHERE id=?
                         """,
                         (
                             status, confirmation_method, clean_text(transcript, 500),
                             detected_language, intent, latency_sec,
                             1 if hesitation_flagged else 0, metrics_json,
-                            idempotency_key, now, existing_today["id"],
+                            idempotency_key, occ_key, resolved_sched_time, now, existing_today["id"],
                         ),
                     )
                     if not was_taken and is_taken:
@@ -728,14 +884,14 @@ class DatabaseManager:
                     patient_id, medication_id, elder_name, slot_name, medication, status,
                     confirmation_method, transcript, detected_language, intent,
                     latency_sec, hesitation_flagged, acoustic_metrics_json,
-                    idempotency_key, log_date, timestamp
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    idempotency_key, occurrence_key, scheduled_time, log_date, timestamp
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    patient_id, medication_id, patient["name"], slot_name, medication_name,
+                    patient_id, medication_id, patient["name"], resolved_slot, medication_name,
                     status, confirmation_method, clean_text(transcript, 500),
                     detected_language, intent, latency_sec, 1 if hesitation_flagged else 0,
-                    metrics_json, idempotency_key, today, now,
+                    metrics_json, idempotency_key, occ_key, resolved_sched_time, today, now,
                 ),
             )
             log_id = cur.lastrowid
@@ -1133,12 +1289,70 @@ class DatabaseManager:
             out.append(d)
         return out
 
-    def build_caregiver_followup_summary(self, patient_id: str) -> Dict[str, Any]:
+    def get_schedule_summary(
+        self,
+        patient_id: str,
+        *,
+        clock: Optional[Callable[[], datetime]] = None,
+        now_override: Optional[datetime | str] = None,
+    ) -> Dict[str, Any]:
+        eff_clock = clock or self._clock
+        with self.connection() as conn:
+            patient = self.get_patient(patient_id)
+            if not patient:
+                raise ValueError(f"Unknown patient_id: {patient_id}")
+            today = local_date_str(patient.get("timezone"), clock=eff_clock, now_override=now_override)
+            meds = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM medications WHERE patient_id = ? AND active = 1 ORDER BY scheduled_time ASC, id ASC",
+                    (patient_id,),
+                ).fetchall()
+            ]
+            today_logs = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT medication_id, occurrence_key, scheduled_time, log_date, status, confirmation_method,
+                           intent, hesitation_flagged, timestamp, latency_sec, acoustic_metrics_json
+                    FROM adherence_logs
+                    WHERE patient_id = ? AND log_date = ?
+                    ORDER BY id DESC
+                    """,
+                    (patient_id, today),
+                ).fetchall()
+            ]
+            sessions = self.get_recent_voice_sessions(patient_id, limit=5)
+            latest_sess = sessions[0] if sessions else None
+            l_ctx = (latest_sess or {}).get("context") or {}
+            p_conf = l_ctx.get("pending_confirmation") or {}
+            return evaluate_daily_schedule(
+                patient,
+                meds,
+                today_logs,
+                pending_confirmation_med_id=p_conf.get("medication_id"),
+                pending_confirmation_reason=str(p_conf.get("reason") or ""),
+                unable_med_id=l_ctx.get("unable_med_id") or l_ctx.get("med_id"),
+                latest_session_failed_reason=str(l_ctx.get("failure_reason") or ""),
+                clock=eff_clock,
+                now_override=now_override,
+            )
+
+    def build_caregiver_followup_summary(
+        self,
+        patient_id: str,
+        *,
+        clock: Optional[Callable[[], datetime]] = None,
+        now_override: Optional[datetime | str] = None,
+    ) -> Dict[str, Any]:
         """Builds an explainable 6-state caregiver follow-up intelligence summary."""
-        meds = self.list_medications(patient_id)
-        sessions = self.get_recent_voice_sessions(patient_id, limit=10)
-        logs = self.list_adherence_logs(patient_id, limit=30)
-        today = local_date_str()
+        eff_clock = clock or self._clock
+        with self.connection() as conn:
+            patient = self.get_patient(patient_id) or {"id": patient_id, "timezone": DEFAULT_PATIENT_TIMEZONE}
+            meds = self.list_medications(patient_id, clock=eff_clock, now_override=now_override)
+            sessions = self.get_recent_voice_sessions(patient_id, limit=10)
+            logs = self.list_adherence_logs(patient_id, limit=30)
+            today = local_date_str(patient.get("timezone"), clock=eff_clock, now_override=now_override)
 
         today_logs_by_med: Dict[int, Dict[str, Any]] = {}
         for lg in logs:
@@ -1218,9 +1432,12 @@ class DatabaseManager:
 
             item = {
                 "medication_id": mid,
+                "occurrence_key": med.get("occurrence_key", ""),
                 "name": f"{med['name']} {med.get('dosage', '')}".strip(),
                 "slot": med.get("slot"),
                 "scheduled_time": med.get("scheduled_time"),
+                "schedule_status": med.get("schedule_status"),
+                "schedule_status_label": med.get("schedule_status_label"),
                 "state": state_code,
                 "state_label": ADHERENCE_STATE_LABELS[state_code],
                 "reason": reason,
@@ -1237,6 +1454,7 @@ class DatabaseManager:
         return {
             "patient_id": patient_id,
             "date": today,
+            "timezone": validate_timezone_name(patient.get("timezone")),
             "state_labels": ADHERENCE_STATE_LABELS,
             "counts": counts,
             "latest_checkin": {
@@ -1263,6 +1481,51 @@ class DatabaseManager:
                 "quality signals only; they never estimate clinical risk or replace medical evaluation."
             ),
         }
+
+    def get_patient_overview_data(
+        self,
+        patient_id: str,
+        *,
+        clock: Optional[Callable[[], datetime]] = None,
+        now_override: Optional[datetime | str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Fetches all overview collections + time-aware schedule inside ONE transaction."""
+        eff_clock = clock or self._clock
+        with self.connection():
+            patient = self.get_patient(patient_id)
+            if not patient:
+                return None
+            meds = self.list_medications(patient_id, clock=eff_clock, now_override=now_override)
+            active_sessions = self.list_active_voice_sessions(patient_id)
+            logs = self.list_adherence_logs(patient_id, limit=25)
+            reminders = self.list_reminders(patient_id)
+            refills = self.list_refill_requests(patient_id)
+            care_circle = self.list_care_circle(patient_id)
+            escalations = self.list_escalations(patient_id, limit=15)
+            audits = self.list_audit_events(patient_id, limit=20)
+            caregiver_followup = self.build_caregiver_followup_summary(
+                patient_id,
+                clock=eff_clock,
+                now_override=now_override,
+            )
+            schedule_summary = self.get_schedule_summary(
+                patient_id,
+                clock=eff_clock,
+                now_override=now_override,
+            )
+            return {
+                "patient": patient,
+                "medications": meds,
+                "active_sessions": active_sessions,
+                "adherence_logs": logs,
+                "reminders": reminders,
+                "refill_requests": refills,
+                "care_circle": care_circle,
+                "escalations": escalations,
+                "audit_events": audits,
+                "caregiver_followup": caregiver_followup,
+                "schedule_summary": schedule_summary,
+            }
 
 
 _default_db: Optional[DatabaseManager] = None

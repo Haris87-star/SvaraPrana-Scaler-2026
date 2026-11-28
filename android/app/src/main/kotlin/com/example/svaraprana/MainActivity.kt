@@ -132,6 +132,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             stopSpeechRecognitionInternal()
             stopAudioPlaybackInternal()
 
+            val t0 = System.currentTimeMillis()
             val bytes = Base64.decode(audioBase64, Base64.DEFAULT)
             val ext = when (codec.lowercase(Locale.ROOT)) {
                 "wav" -> "wav"
@@ -142,6 +143,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             val tmp = File.createTempFile("svp_tts_", ".$ext", cacheDir)
             tmp.writeBytes(bytes)
             tempAudioFile = tmp
+            val decodeWriteMs = System.currentTimeMillis() - t0
+            val prepStart = System.currentTimeMillis()
 
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -152,7 +155,18 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 )
                 setDataSource(tmp.absolutePath)
                 setOnPreparedListener { player ->
-                    mainHandler.post { methodChannel?.invokeMethod("onTtsStart", mapOf("provider" to "local_offline_tts")) }
+                    val prepareMs = System.currentTimeMillis() - prepStart
+                    mainHandler.post {
+                        methodChannel?.invokeMethod(
+                            "onTtsStart",
+                            mapOf(
+                                "provider" to "local_offline_tts",
+                                "decodeWriteMs" to decodeWriteMs,
+                                "prepareMs" to prepareMs,
+                                "bytes" to bytes.size
+                            )
+                        )
+                    }
                     player.start()
                 }
                 setOnCompletionListener {
@@ -265,6 +279,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
             try {
                 speechRecognizer?.destroy()
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext)
+                var endOfSpeechAtMs: Long = 0L
                 speechRecognizer?.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         methodChannel?.invokeMethod("onSpeechReady", null)
@@ -282,7 +297,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
                     override fun onEndOfSpeech() {
                         isListening = false
-                        methodChannel?.invokeMethod("onSpeechEnd", null)
+                        endOfSpeechAtMs = System.currentTimeMillis()
+                        methodChannel?.invokeMethod("onSpeechEnd", mapOf("timestampMs" to endOfSpeechAtMs))
                     }
 
                     override fun onError(error: Int) {
@@ -303,13 +319,21 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
                     override fun onResults(results: Bundle?) {
                         isListening = false
+                        val nowMs = System.currentTimeMillis()
+                        val eosToResultMs = if (endOfSpeechAtMs > 0L) (nowMs - endOfSpeechAtMs) else 0L
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
                         val scores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                         val bestText = matches.firstOrNull() ?: ""
                         val conf = if (scores != null && scores.isNotEmpty()) scores[0].toDouble() else null
                         methodChannel?.invokeMethod(
                             "onSpeechResult",
-                            mapOf("transcript" to bestText, "confidence" to conf, "alternatives" to matches)
+                            mapOf(
+                                "transcript" to bestText,
+                                "confidence" to conf,
+                                "alternatives" to matches,
+                                "eosToResultMs" to eosToResultMs,
+                                "endOfSpeechAtMs" to endOfSpeechAtMs
+                            )
                         )
                     }
 
@@ -328,7 +352,9 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, toBcp47(lang))
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1550L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1550L)
                 }
                 isListening = true
                 speechRecognizer?.startListening(intent)

@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import sys
 import threading
 import time
+import uuid
+from collections import OrderedDict
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 if sys.stdout.encoding != "utf-8":
     try:
@@ -190,6 +193,7 @@ class PatientUpsertRequest(BaseModel):
     phone: str = Field(..., min_length=8, max_length=24)
     language: str = Field(default="kn", max_length=10)
     caregiver_language: str = Field(default="en", max_length=10)
+    timezone: Optional[str] = Field(default="Asia/Kolkata", max_length=64)
     city: str = Field(default="", max_length=120)
     address: str = Field(default="", max_length=240)
     phone_type: str = Field(default="Feature / Keypad Phone", max_length=80)
@@ -212,7 +216,7 @@ class MedicationCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     dosage: str = Field(default="", max_length=60)
     slot: str = Field(default="Morning", max_length=30)
-    scheduled_time: str = Field(default="08:00", max_length=20)
+    scheduled_time: Optional[str] = Field(default=None, max_length=20)
     routine_anchor: str = Field(default="", max_length=140)
     pack_size: int = Field(default=30, ge=1, le=365)
     daily_dosage: int = Field(default=1, ge=1, le=10)
@@ -368,6 +372,9 @@ class VoiceSessionStartRequest(BaseModel):
     patient_id: str = Field(default="amma_savithri", max_length=64)
     language: Optional[str] = Field(default=None, max_length=10)
     mode: str = Field(default="VOICE_DEMO", max_length=32)
+    include_tts: bool = False
+    tts_codec: str = Field(default="mp3", max_length=12)
+    tts_early_chunk: bool = False
 
 
 class VoiceTurnRequest(BaseModel):
@@ -381,6 +388,9 @@ class VoiceTurnRequest(BaseModel):
     asr_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     request_id: Optional[str] = Field(default=None, max_length=64)
     cancelled: bool = False
+    include_tts: bool = False
+    tts_codec: str = Field(default="mp3", max_length=12)
+    tts_early_chunk: bool = False
 
 
 class SessionLanguageRequest(BaseModel):
@@ -533,14 +543,20 @@ def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
 
     if not router.is_sarvam_explicitly_enabled():
         try:
+            t_q0 = time.perf_counter()
             with get_inference_coordinator().acquire("tts"):
-                return router.tts_provider.synthesize(
+                q_wait_ms = round((time.perf_counter() - t_q0) * 1000.0, 2)
+                t_s0 = time.perf_counter()
+                out = router.tts_provider.synthesize(
                     text=req.text,
                     language=req.language,
                     pace=req.pace,
                     codec=req.codec,
                     is_personalized=personalized,
                 )
+                tts_ms = round((time.perf_counter() - t_s0) * 1000.0, 2)
+            out["timings_ms"] = {"queue_wait_ms": q_wait_ms, "tts_ms": tts_ms}
+            return out
         except InferenceBusyError as exc:
             return _inference_busy_response(req.language, exc)
         except OfflineTTSError as exc:
@@ -655,12 +671,14 @@ def delete_patient_data(patient_id: str):
 
 @app.get("/api/patients/{patient_id}/overview")
 def get_patient_overview(patient_id: str):
+    t0 = time.perf_counter()
     db = get_db()
-    patient = db.get_patient(patient_id)
-    if not patient:
+    ov_data = db.get_patient_overview_data(patient_id)
+    if not ov_data:
         raise HTTPException(status_code=404, detail=f"Patient '{patient_id}' not found")
-    meds = db.list_medications(patient_id)
-    active_sessions = db.list_active_voice_sessions(patient_id)
+    patient = ov_data["patient"]
+    meds = ov_data["medications"]
+    active_sessions = ov_data["active_sessions"]
     pending_conf_med_ids = set()
     now_epoch = time.time()
     for sess in active_sessions:
@@ -674,17 +692,18 @@ def get_patient_overview(patient_id: str):
         if m.get("adherence_state") == "NOT_YET_CHECKED_IN" and m["id"] in pending_conf_med_ids:
             m["adherence_state"] = "PENDING_CONFIRMATION"
 
-    logs = db.list_adherence_logs(patient_id, limit=25)
-    reminders = db.list_reminders(patient_id)
-    refills = db.list_refill_requests(patient_id)
-    care_circle = db.list_care_circle(patient_id)
-    escalations = db.list_escalations(patient_id, limit=15)
-    audits = db.list_audit_events(patient_id, limit=20)
+    logs = ov_data["adherence_logs"]
+    reminders = ov_data["reminders"]
+    refills = ov_data["refill_requests"]
+    care_circle = ov_data["care_circle"]
+    escalations = ov_data["escalations"]
+    audits = ov_data["audit_events"]
 
     taken_today = sum(1 for m in meds if m.get("taken_today"))
     total_meds = len(meds)
     adherence_today_pct = round((taken_today / total_meds) * 100.0, 1) if total_meds > 0 else 0.0
-    caregiver_followup = db.build_caregiver_followup_summary(patient_id)
+    caregiver_followup = ov_data["caregiver_followup"]
+    schedule_summary = ov_data["schedule_summary"]
     # Sync per-med state/label consistently with caregiver follow-up intelligence
     state_by_mid: Dict[int, Dict[str, Any]] = {}
     for bucket_name in (
@@ -707,6 +726,7 @@ def get_patient_overview(patient_id: str):
     return {
         "patient": patient,
         "medications": meds,
+        "schedule_summary": schedule_summary,
         "adherence_summary_today": {
             "verified_count": taken_today,
             "total_medications": total_meds,
@@ -720,6 +740,9 @@ def get_patient_overview(patient_id: str):
         "escalations": escalations,
         "audit_events": audits,
         "telephony": get_telephony_gateway().get_capabilities(),
+        "timings_ms": {
+            "overview_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        },
     }
 
 
@@ -1194,15 +1217,169 @@ def voice_diagnostic(req: VoiceDiagnosticRequest):
     return result
 
 
+_TTS_CONTINUATIONS: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_TTS_CONT_LOCK = threading.Lock()
+
+
+def _split_first_tts_sentence(text: str) -> Tuple[str, str]:
+    clean = (text or "").strip()
+    if len(clean) < 55:
+        return clean, ""
+    parts = re.split(r"(?<=[.!?।])\s+", clean, maxsplit=1)
+    if len(parts) == 2:
+        first, rest = parts[0].strip(), parts[1].strip()
+        if len(first) >= 12 and len(rest) >= 10:
+            return first, rest
+    return clean, ""
+
+
+def _synthesize_inline_tts(
+    *,
+    text: str,
+    language: str,
+    codec: str = "mp3",
+    is_personalized: bool = True,
+    allow_early_chunk: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], float, float]:
+    """Synthesizes TTS inline for /start and /turn; supports early first-sentence playback."""
+    clean_txt = (text or "").strip()
+    if not clean_txt:
+        return None, 0.0, 0.0
+    pref_codec = "wav" if str(codec or "mp3").strip().lower() == "wav" else "mp3"
+    first_txt, rest_txt = _split_first_tts_sentence(clean_txt) if allow_early_chunk else (clean_txt, "")
+    router = get_voice_router()
+    t_q0 = time.perf_counter()
+    try:
+        with get_inference_coordinator().acquire("inline_tts"):
+            q_wait_ms = round((time.perf_counter() - t_q0) * 1000.0, 2)
+            t_s0 = time.perf_counter()
+            if not router.is_sarvam_explicitly_enabled():
+                out = router.tts_provider.synthesize(
+                    text=first_txt,
+                    language=language,
+                    pace=0.92,
+                    codec=pref_codec,
+                    is_personalized=is_personalized,
+                )
+            else:
+                out = get_tts_service().synthesize(
+                    text=first_txt,
+                    language=language,
+                    pace=0.92,
+                    codec=pref_codec,
+                    is_personalized=is_personalized,
+                )
+            tts_ms = round((time.perf_counter() - t_s0) * 1000.0, 2)
+    except (InferenceBusyError, OfflineTTSError, TTSSynthesisError) as exc:
+        q_wait_ms = round((time.perf_counter() - t_q0) * 1000.0, 2)
+        err_code = getattr(exc, "error_code", "TTS_INLINE_UNAVAILABLE")
+        return {
+            "ok": False,
+            "error_code": err_code,
+            "detail": str(exc),
+            "allow_native_fallback": getattr(exc, "allow_native_fallback", True),
+            "silent_english_fallback": False,
+        }, q_wait_ms, 0.0
+
+    if rest_txt and out.get("ok"):
+        token = f"ttsc_{uuid.uuid4().hex[:14]}"
+        ev = threading.Event()
+        with _TTS_CONT_LOCK:
+            now_mono = time.monotonic()
+            expired = [k for k, v in _TTS_CONTINUATIONS.items() if now_mono > v["expires_at"]]
+            for k in expired:
+                _TTS_CONTINUATIONS.pop(k, None)
+            while len(_TTS_CONTINUATIONS) >= 16:
+                _TTS_CONTINUATIONS.popitem(last=False)
+            _TTS_CONTINUATIONS[token] = {
+                "event": ev,
+                "expires_at": now_mono + 45.0,
+                "payload": None,
+            }
+
+        def _bg_cont() -> None:
+            payload: Dict[str, Any]
+            try:
+                with get_inference_coordinator().acquire("tts_continuation"):
+                    if not router.is_sarvam_explicitly_enabled():
+                        payload = router.tts_provider.synthesize(
+                            text=rest_txt,
+                            language=language,
+                            pace=0.92,
+                            codec=pref_codec,
+                            is_personalized=is_personalized,
+                        )
+                    else:
+                        payload = get_tts_service().synthesize(
+                            text=rest_txt,
+                            language=language,
+                            pace=0.92,
+                            codec=pref_codec,
+                            is_personalized=is_personalized,
+                        )
+            except Exception as exc:
+                payload = {"ok": False, "error_code": "TTS_CONTINUATION_FAILED", "detail": str(exc)}
+            with _TTS_CONT_LOCK:
+                slot = _TTS_CONTINUATIONS.get(token)
+                if slot is not None:
+                    slot["payload"] = payload
+            ev.set()
+
+        threading.Thread(target=_bg_cont, name=f"tts-cont-{token}", daemon=True).start()
+        out["partial"] = True
+        out["continuation_token"] = token
+    else:
+        out["partial"] = False
+    return out, q_wait_ms, tts_ms
+
+
+@app.get("/api/tts/continuation/{token}")
+def get_tts_continuation(token: str):
+    """Fetches & consumes bounded volatile second-sentence audio continuation in RAM."""
+    with _TTS_CONT_LOCK:
+        entry = _TTS_CONTINUATIONS.get(token)
+    if entry is None:
+        return {"ok": False, "reason": "EXPIRED_OR_CONSUMED"}
+    entry["event"].wait(timeout=15.0)
+    with _TTS_CONT_LOCK:
+        popped = _TTS_CONTINUATIONS.pop(token, None)
+    if not popped or popped.get("payload") is None:
+        return {"ok": False, "reason": "TIMEOUT"}
+    return popped["payload"]
+
+
 @app.post("/api/voice/session/start")
 def start_voice_session(req: VoiceSessionStartRequest):
+    t0 = time.perf_counter()
     engine = VoiceConversationEngine(get_db())
     try:
-        return engine.start_session(patient_id=req.patient_id, mode=req.mode, language=req.language)
+        started = engine.start_session(patient_id=req.patient_id, mode=req.mode, language=req.language)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+
+    nlu_db_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    q_wait_ms = 0.0
+    tts_ms = 0.0
+    if req.include_tts:
+        tts_payload, q_wait_ms, tts_ms = _synthesize_inline_tts(
+            text=started.get("assistant_reply", ""),
+            language=started.get("language", "kn"),
+            codec=req.tts_codec,
+            is_personalized=True,
+            allow_early_chunk=req.tts_early_chunk,
+        )
+        started["tts"] = tts_payload
+    started["timings_ms"] = {
+        "queue_wait_ms": q_wait_ms,
+        "audio_decode_quality_ms": 0.0,
+        "stt_ms": 0.0,
+        "nlu_db_ms": nlu_db_ms,
+        "tts_ms": tts_ms,
+        "backend_total_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
+    return started
 
 
 @app.patch("/api/voice/session/{session_id}/language")
@@ -1217,6 +1394,7 @@ def update_voice_session_language(session_id: str, req: SessionLanguageRequest):
 
 @app.post("/api/voice/session/{session_id}/turn")
 def process_voice_turn(session_id: str, req: VoiceTurnRequest):
+    t0 = time.perf_counter()
     db = get_db()
     session = db.get_voice_session(session_id)
     if not session:
@@ -1234,12 +1412,16 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     hesitation_assessment: Optional[Dict[str, Any]] = None
     stt_info: Optional[Dict[str, Any]] = None
     audio_sha256: Optional[str] = None
+    queue_wait_ms = 0.0
+    audio_decode_quality_ms = 0.0
+    stt_ms = 0.0
 
     if not req.cancelled and (req.audio_samples is not None or req.audio_base64 is not None):
         import hashlib as _hashlib
 
         audio: Optional[np.ndarray] = None
         try:
+            t_dec0 = time.perf_counter()
             audio, fs = decode_audio_payload(
                 audio_samples=req.audio_samples,
                 audio_base64=req.audio_base64,
@@ -1255,8 +1437,12 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                 audio_sha256 = _hashlib.sha256(np.clip(audio[: min(len(audio), 480000)], -1.0, 1.0).tobytes()).hexdigest()
 
             audio_quality = assess_audio_quality(audio, fs=fs, language=effective_lang)
+            audio_decode_quality_ms = round((time.perf_counter() - t_dec0) * 1000.0, 2)
             if not transcript:
+                t_q0 = time.perf_counter()
                 with get_inference_coordinator().acquire("voice_turn_stt"):
+                    queue_wait_ms = round(queue_wait_ms + (time.perf_counter() - t_q0) * 1000.0, 2)
+                    t_stt0 = time.perf_counter()
                     stt_info = get_voice_router().stt_provider.transcribe(
                         b"",
                         language=effective_lang,
@@ -1264,6 +1450,7 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
                         audio_array=audio,
                         quality_report=audio_quality,
                     )
+                    stt_ms = round((time.perf_counter() - t_stt0) * 1000.0, 2)
                 if stt_info.get("transcribed") and stt_info.get("transcript"):
                     transcript = stt_info["transcript"]
             acoustic_summary = extract_acoustic_biomarkers(
@@ -1288,6 +1475,7 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
             pause_duration_ms=acoustic_summary.get("pause_duration_ms", 0.0) if acoustic_summary else 0.0,
         )
 
+    t_nlu0 = time.perf_counter()
     engine = VoiceConversationEngine(db)
     try:
         result = engine.process_turn(
@@ -1308,6 +1496,7 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    nlu_db_ms = round((time.perf_counter() - t_nlu0) * 1000.0, 2)
 
     if isinstance(result.get("nlu"), dict):
         if req.asr_confidence is not None:
@@ -1319,6 +1508,28 @@ def process_voice_turn(session_id: str, req: VoiceTurnRequest):
     result["hesitation_assessment"] = hesitation_assessment
     if stt_info:
         result["stt_provider"] = stt_info
+
+    tts_ms = 0.0
+    if req.include_tts and not req.cancelled and result.get("assistant_reply"):
+        tts_payload, tts_q_ms, tts_ms = _synthesize_inline_tts(
+            text=result["assistant_reply"],
+            language=result.get("reply_language") or effective_lang,
+            codec=req.tts_codec,
+            is_personalized=True,
+            allow_early_chunk=req.tts_early_chunk,
+        )
+        queue_wait_ms = round(queue_wait_ms + tts_q_ms, 2)
+        result["tts"] = tts_payload
+
+    result["timings_ms"] = {
+        "queue_wait_ms": queue_wait_ms,
+        "audio_decode_quality_ms": audio_decode_quality_ms,
+        "stt_ms": stt_ms,
+        "nlu_db_ms": nlu_db_ms,
+        "tts_ms": tts_ms,
+        "tts_cache_hit": bool((result.get("tts") or {}).get("cached")) if isinstance(result.get("tts"), dict) else False,
+        "backend_total_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+    }
     return result
 
 

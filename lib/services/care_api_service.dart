@@ -87,12 +87,34 @@ class CareApiService {
   Future<Map<String, dynamic>> deletePatientData(String patientId) =>
       _request('DELETE', '/api/patients/$patientId/data');
 
-  Future<Map<String, dynamic>> startVoiceSession(String patientId, {String? language, String mode = 'VOICE_DEMO'}) =>
+  Future<Map<String, dynamic>> startVoiceSession(
+    String patientId, {
+    String? language,
+    String mode = 'VOICE_DEMO',
+    bool includeTts = true,
+    String ttsCodec = 'wav',
+    bool ttsEarlyChunk = true,
+  }) =>
       _request('POST', '/api/voice/session/start', body: {
         'patient_id': patientId,
         'language': language,
         'mode': mode,
+        'include_tts': includeTts,
+        'tts_codec': ttsCodec,
+        'tts_early_chunk': ttsEarlyChunk,
       });
+
+  Future<Map<String, dynamic>?> fetchTtsContinuation(String token) async {
+    try {
+      return await _request(
+        'GET',
+        '/api/tts/continuation/$token',
+        timeout: const Duration(seconds: 15),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<Map<String, dynamic>> updateSessionLanguage(String sessionId, String language) =>
       _request('PATCH', '/api/voice/session/$sessionId/language', body: {
@@ -105,7 +127,7 @@ class CareApiService {
     String? patientId,
     String? sessionId,
     double pace = 0.92,
-    String codec = 'mp3',
+    String codec = 'wav',
     bool isPersonalized = true,
   }) =>
       _request(
@@ -134,6 +156,9 @@ class CareApiService {
     double? asrConfidence,
     String? requestId,
     bool cancelled = false,
+    bool includeTts = true,
+    String ttsCodec = 'wav',
+    bool ttsEarlyChunk = true,
   }) =>
       _request('POST', '/api/voice/session/$sessionId/turn', body: {
         if (transcript != null) 'transcript': transcript,
@@ -145,6 +170,9 @@ class CareApiService {
         if (asrConfidence != null) 'asr_confidence': asrConfidence,
         if (requestId != null) 'request_id': requestId,
         if (cancelled) 'cancelled': true,
+        'include_tts': includeTts && !cancelled,
+        'tts_codec': ttsCodec,
+        'tts_early_chunk': ttsEarlyChunk && !cancelled,
       });
 
   Future<Map<String, dynamic>> initiateTelephonyCall(String patientId, {String? phone, String? language}) =>

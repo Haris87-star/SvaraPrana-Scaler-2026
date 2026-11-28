@@ -25,9 +25,11 @@ from voice.intent_nlu import classify_multilingual_intent
 
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
-    """Creates an isolated temporary SQLite database per test function."""
+    """Creates an isolated temporary SQLite database per test function with deterministic Morning clock."""
     db_file = tmp_path / "test_svaraprana.db"
     monkeypatch.setenv("SVARAPRANA_DB_PATH", str(db_file))
+    monkeypatch.setenv("SVARAPRANA_ALLOW_TEST_CLOCK", "true")
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T08:15:00+05:30")
     for key in (
         "TWILIO_ACCOUNT_SID",
         "TWILIO_AUTH_TOKEN",
@@ -45,8 +47,12 @@ def client(tmp_path, monkeypatch):
         "SVARAPRANA_API_AUTH_TOKEN",
     ):
         monkeypatch.delenv(key, raising=False)
+    if db_mod._default_db is not None:
+        db_mod._default_db.close()
     db_mod._default_db = None
     yield TestClient(app)
+    if db_mod._default_db is not None:
+        db_mod._default_db.close()
     db_mod._default_db = None
 
 
@@ -1444,16 +1450,35 @@ def test_phase4_end_to_end_real_tts_to_whisper_phonetic_and_multiturn_confirmati
 def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: TestClient, monkeypatch):
     import pathlib
 
-    # 1. Rapid duplicate request_id never double-deducts stock; confirms smoothly advance Med 1 -> Med 2
+    # 1. Rapid duplicate request_id never double-deducts stock; confirms smoothly advance ONLY across due Morning meds (never upcoming Afternoon)
+    add_morning2 = client.post(
+        "/api/medications",
+        json={
+            "patient_id": "amma_savithri",
+            "name": "Ecosprin",
+            "dosage": "75mg",
+            "slot": "Morning",
+            "scheduled_time": "08:25",
+            "pack_size": 30,
+            "daily_dosage": 1,
+            "tablets_remaining": 15,
+        },
+    )
+    assert add_morning2.status_code == 200
+    morning2 = add_morning2.json()["medication"]
+
     ov0 = client.get("/api/patients/amma_savithri/overview").json()
     meds0 = ov0["medications"]
-    assert len(meds0) >= 2
-    m0_init = meds0[0]["tablets_remaining"]
-    m1_init = meds0[1]["tablets_remaining"]
+    morning_med0 = next(m for m in meds0 if m["slot"] == "Morning" and m["scheduled_time"] == "08:00")
+    afternoon_med = next(m for m in meds0 if m["slot"] == "Afternoon")
+    m0_init = morning_med0["tablets_remaining"]
+    m2_init = morning2["tablets_remaining"]
+    aft_init = afternoon_med["tablets_remaining"]
 
     start = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
     sid = start["session_id"]
-    assert start["active_medication"]["id"] == meds0[0]["id"]
+    assert start["active_medication"]["id"] == morning_med0["id"]
+    assert start["due_count"] == 2
 
     req_key = "phase6_rapid_click_dedup_1"
     r1 = client.post(
@@ -1462,9 +1487,9 @@ def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: Te
     )
     assert r1.status_code == 200
     b1 = r1.json()
-    assert b1["adherence_logged"][0]["medication_id"] == meds0[0]["id"]
-    # Context must advance cleanly to second pending medicine even on keypad DTMF confirmation
-    assert b1["session"]["context"]["active_medication_id"] == meds0[1]["id"]
+    assert b1["adherence_logged"][0]["medication_id"] == morning_med0["id"]
+    # Context advances strictly to second DUE morning med (Ecosprin), NOT upcoming Afternoon Metformin
+    assert b1["session"]["context"]["active_medication_id"] == morning2["id"]
     assert b1["session"]["status"] == "ACTIVE"
 
     # Re-sending identical request_id must be ignored idempotently without advancing/deducting again
@@ -1475,8 +1500,10 @@ def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: Te
     assert r1_dup.status_code == 200
     assert r1_dup.json().get("duplicate_request_ignored") is True
     ov1 = client.get("/api/patients/amma_savithri/overview").json()
-    assert ov1["medications"][0]["tablets_remaining"] == max(0, m0_init - meds0[0]["daily_dosage"])
-    assert ov1["medications"][1]["tablets_remaining"] == m1_init
+    m0_now = next(m for m in ov1["medications"] if m["id"] == morning_med0["id"])
+    m2_now = next(m for m in ov1["medications"] if m["id"] == morning2["id"])
+    assert m0_now["tablets_remaining"] == max(0, m0_init - morning_med0["daily_dosage"])
+    assert m2_now["tablets_remaining"] == m2_init
 
     # 2. Saying "I made a mistake" right after Med 1 -> Med 2 advancement cleanly reverts Med 1 & restores stock
     r_undo = client.post(
@@ -1486,11 +1513,11 @@ def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: Te
     assert r_undo.status_code == 200
     u_body = r_undo.json()
     assert u_body["nlu"]["intent"] == "CORRECT_PREVIOUS"
-    assert u_body["adherence_logged"][0]["medication_id"] == meds0[0]["id"]
+    assert u_body["adherence_logged"][0]["medication_id"] == morning_med0["id"]
     assert u_body["adherence_logged"][0]["status"] == "SKIPPED_OR_PENDING"
-    assert u_body["session"]["context"]["active_medication_id"] == meds0[0]["id"]
+    assert u_body["session"]["context"]["active_medication_id"] == morning_med0["id"]
     ov2 = client.get("/api/patients/amma_savithri/overview").json()
-    assert ov2["medications"][0]["tablets_remaining"] == m0_init
+    assert next(m for m in ov2["medications"] if m["id"] == morning_med0["id"])["tablets_remaining"] == m0_init
 
     # Repeating correction never inflates stock above initial/pack_size
     r_undo2 = client.post(
@@ -1499,20 +1526,19 @@ def test_phase6_med_advancement_undo_dedup_privacy_and_payload_guards(client: Te
     )
     assert r_undo2.status_code == 200
     ov2b = client.get("/api/patients/amma_savithri/overview").json()
-    assert ov2b["medications"][0]["tablets_remaining"] == m0_init
+    assert next(m for m in ov2b["medications"] if m["id"] == morning_med0["id"])["tablets_remaining"] == m0_init
 
-    # 3. Completing all scheduled meds advances smoothly across every dose -> COMPLETED
-    for idx in range(len(meds0)):
-        res_step = client.post(
-            f"/api/voice/session/{sid}/turn",
-            json={"dtmf_digit": "1", "request_id": f"c_{idx}"},
-        ).json()
-        if idx + 1 < len(meds0):
-            assert res_step["session"]["context"]["active_medication_id"] == meds0[idx + 1]["id"]
-            assert res_step["session"]["status"] == "ACTIVE"
-        else:
-            assert res_step["session"]["status"] == "COMPLETED"
-            assert res_step["session"]["context"]["all_medications_confirmed_today"] is True
+    # 3. Completing both DUE morning meds -> COMPLETED cleanly while Afternoon Metformin stays UPCOMING & UNTOUCHED
+    c_m1 = client.post(f"/api/voice/session/{sid}/turn", json={"dtmf_digit": "1", "request_id": "c_0"}).json()
+    assert c_m1["session"]["context"]["active_medication_id"] == morning2["id"]
+    assert c_m1["session"]["status"] == "ACTIVE"
+    c_m2 = client.post(f"/api/voice/session/{sid}/turn", json={"dtmf_digit": "1", "request_id": "c_1"}).json()
+    assert c_m2["session"]["status"] == "COMPLETED"
+    assert c_m2["session"]["context"]["routine_completed"] is True
+    assert c_m2["session"]["context"]["all_due_medications_confirmed"] is True
+    assert c_m2["session"]["context"]["all_medications_confirmed_today"] is False
+    ov_done_am = client.get("/api/patients/amma_savithri/overview").json()
+    assert next(m for m in ov_done_am["medications"] if m["id"] == afternoon_med["id"])["tablets_remaining"] == aft_init
 
     # 4. Payload cap & malformed audio rejection + forced patient TTS privacy
     huge_b64 = "A" * 14_600_000
@@ -2239,5 +2265,261 @@ def test_phase7_initializer_checksums_concurrency_demo_reset_and_guards(client: 
     monkeypatch.setenv("SVARAPRANA_ENFORCE_TWILIO_SIGNATURE", "true")
     sig_fail = client.post("/api/telephony/twilio/voice?session_id=s1&language=en")
     assert sig_fail.status_code == 403
+
+
+# ==============================================================================
+# PHASE 7.1: TIME-AWARE MEDICATION ROUTINES, CLOCK INJECTION & INLINE LATENCY
+# ==============================================================================
+def test_phase7_1_all_15_scheduling_scenarios_and_stock_safety(client: TestClient, monkeypatch):
+    """Verifies all 15 Phase 7.1 scheduling, timezone, rollover, disambiguation & concurrency invariants."""
+    import concurrent.futures
+    from storage.scheduler import resolve_patient_local_now
+
+    ov_init = client.get("/api/patients/amma_savithri/overview").json()
+    tel_init = ov_init["medications"][0]["tablets_remaining"]
+    met_init = ov_init["medications"][1]["tablets_remaining"]
+    cal_init = ov_init["medications"][2]["tablets_remaining"]
+
+    # 1. Before morning medication time (06:30 IST < 07:30 window start for 08:00 Telmisartan)
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T06:30:00+05:30")
+    s_early = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_early["active_medication"] is None
+    assert s_early["due_count"] == 0
+    assert s_early["next_scheduled"]["medication_id"] == ov_init["medications"][0]["id"]
+    assert "no medicines are due" in s_early["assistant_reply"].lower()
+    assert "08:00" in s_early["assistant_reply"]
+    # Generic "Yes" when nothing is due must NOT touch stock!
+    t_early_yes = client.post(
+        f"/api/voice/session/{s_early['session_id']}/turn",
+        json={"transcript": "Yes I took it", "request_id": "p71_early_yes"},
+    ).json()
+    assert t_early_yes["adherence_logged"] == []
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["tablets_remaining"] == tel_init
+
+    # 2. During morning routine (08:15 IST): Morning Telmisartan due; confirm concludes Morning with Afternoon next (NO auto-advance!)
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T08:15:00+05:30")
+    s_am = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_am["active_medication"]["slot"] == "Morning"
+    assert s_am["due_count"] == 1
+    assert s_am["schedule_summary"]["counts"]["upcoming"] == 2
+    t_am = client.post(
+        f"/api/voice/session/{s_am['session_id']}/turn",
+        json={"transcript": "Yes I took my morning tablet", "request_id": "p71_am_ok"},
+    ).json()
+    assert t_am["adherence_logged"][0]["medication_id"] == ov_init["medications"][0]["id"]
+    assert t_am["session"]["status"] == "COMPLETED"
+    assert t_am["session"]["context"]["active_medication_id"] is None
+    assert t_am["session"]["context"]["routine_completed"] is True
+    assert t_am["session"]["context"]["all_medications_confirmed_today"] is False
+    assert "metformin" not in t_am["assistant_reply"].lower() or "13:30" in t_am["assistant_reply"]
+    assert "have you taken" not in t_am["assistant_reply"].lower()
+    assert "13:30" in t_am["assistant_reply"]
+    ov_after_am = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_after_am["medications"][0]["tablets_remaining"] == tel_init - 1
+    assert ov_after_am["medications"][1]["tablets_remaining"] == met_init
+    assert ov_after_am["medications"][1]["schedule_status"] == "upcoming"
+
+    # 4. Morning completed while Afternoon still upcoming (10:30 IST): new session reports no meds due + Afternoon next
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T10:30:00+05:30")
+    s_mid = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_mid["active_medication"] is None
+    assert s_mid["due_count"] == 0
+    assert s_mid["next_scheduled"]["slot"] == "Afternoon"
+    assert "13:30" in s_mid["assistant_reply"]
+    assert "metformin" in s_mid["assistant_reply"].lower()
+
+    # 5. Afternoon routine becomes due at configured time (13:45 IST)
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T13:45:00+05:30")
+    s_aft = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_aft["active_medication"]["id"] == ov_init["medications"][1]["id"]
+    assert s_aft["active_routine"] == "Afternoon"
+    t_aft = client.post(
+        f"/api/voice/session/{s_aft['session_id']}/turn",
+        json={"dtmf_digit": "1", "request_id": "p71_aft_ok"},
+    ).json()
+    assert t_aft["session"]["status"] == "COMPLETED"
+    assert "20:30" in t_aft["assistant_reply"]
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][1]["tablets_remaining"] == met_init - 1
+
+    # 6. Night routine becomes due at configured time (22:15 IST after adding a Night 22:00 med)
+    night_med = client.post(
+        "/api/medications",
+        json={
+            "patient_id": "amma_savithri",
+            "name": "Atorvastatin",
+            "dosage": "10mg",
+            "slot": "Night",
+            "scheduled_time": "22:00",
+            "tablets_remaining": 10,
+        },
+    ).json()["medication"]
+    # Confirm Evening Calcium first during Evening (20:30 IST)
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T20:30:00+05:30")
+    s_eve = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_eve["active_medication"]["id"] == ov_init["medications"][2]["id"]
+    client.post(f"/api/voice/session/{s_eve['session_id']}/turn", json={"dtmf_digit": "1", "request_id": "p71_eve_ok"})
+
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T22:15:00+05:30")
+    s_night = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_night["active_medication"]["id"] == night_med["id"]
+    assert s_night["active_routine"] == "Night"
+    t_night = client.post(
+        f"/api/voice/session/{s_night['session_id']}/turn",
+        json={"dtmf_digit": "1", "request_id": "p71_night_ok"},
+    ).json()
+    assert t_night["session"]["status"] == "COMPLETED"
+    assert t_night["session"]["context"]["all_medications_confirmed_today"] is True
+
+    # 7. No medications scheduled (all deleted/new empty patient) + completed day no-meds-due
+    s_done = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_done["active_medication"] is None
+    assert "completed" in s_done["assistant_reply"].lower()
+    client.post("/api/patients", json={"id": "empty_elder", "name": "Ravi", "phone": "+919000000199", "language": "en", "consent_voice": True})
+    s_empty = client.post("/api/voice/session/start", json={"patient_id": "empty_elder", "language": "en"}).json()
+    assert s_empty["active_medication"] is None
+    assert "no medicines" in s_empty["assistant_reply"].lower()
+
+    # 9 & 10. Midnight & date rollover + UTC-to-IST conversion (2026-11-28T19:00:00Z == 2026-11-29T00:30 IST!)
+    ist_from_utc = resolve_patient_local_now("Asia/Kolkata", now_override="2026-11-28T19:00:00Z")
+    assert ist_from_utc.strftime("%Y-%m-%d %H:%M") == "2026-11-29 00:30"
+    ny_from_utc = resolve_patient_local_now("America/New_York", now_override="2026-11-28T19:00:00Z")
+    assert ny_from_utc.strftime("%Y-%m-%d %H:%M") == "2026-11-28 14:00"
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T19:00:00Z")  # 00:30 IST on 2026-11-29!
+    ov_rollover = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_rollover["schedule_summary"]["local_date"] == "2026-11-29"
+    assert ov_rollover["adherence_summary_today"]["verified_count"] == 0
+    assert all(m["taken_today"] is False and m["schedule_status"] == "upcoming" for m in ov_rollover["medications"])
+
+    # Deterministic UTC -> IST morning check (02:45Z == 08:15 IST)
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-29T02:45:00Z")
+    ov_ist_am = client.get("/api/patients/amma_savithri/overview").json()
+    assert ov_ist_am["schedule_summary"]["local_time"] == "08:15"
+    assert ov_ist_am["schedule_summary"]["active_routine"] == "Morning"
+
+    # 8. Overdue handling: At 14:00 IST on 2026-11-29 (Morning Telmisartan was NEVER taken), Morning is overdue, Afternoon is due
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-29T14:00:00+05:30")
+    ov_od = client.get("/api/patients/amma_savithri/overview").json()
+    sched_od = ov_od["schedule_summary"]
+    assert any(o["slot"] == "Morning" for o in sched_od["overdue_occurrences"])
+    assert any(o["slot"] == "Afternoon" for o in sched_od["due_occurrences"])
+    s_od = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_od["active_medication"]["slot"] == "Afternoon"  # Never silently marks Morning taken!
+    assert len(s_od["overdue_occurrences"]) == 1
+    assert client.get("/api/patients/amma_savithri/overview").json()["medications"][0]["taken_today"] is False
+    # Explicit user-initiated historical morning report records Morning safely without touching Afternoon
+    t_hist = client.post(
+        f"/api/voice/session/{s_od['session_id']}/turn",
+        json={"transcript": "Yes, I took my morning Telmisartan earlier", "request_id": "p71_hist_am"},
+    ).json()
+    assert t_hist["adherence_logged"][0]["slot_name"] == "Morning"
+    assert t_hist["session"]["context"]["active_medication_id"] == ov_od["medications"][1]["id"]
+
+    # 11. Multiple daily occurrences of the same medication + Disambiguation + Correction + Concurrency (13, 14, 15)
+    multi_p = client.post("/api/patients", json={"id": "multi_elder", "name": "Lakshmi", "phone": "+919000000188", "language": "en", "consent_voice": True}).json()["patient"]
+    m_am = client.post("/api/medications", json={"patient_id": multi_p["id"], "name": "Metformin", "dosage": "500mg", "slot": "Morning", "scheduled_time": "08:00", "pack_size": 30, "tablets_remaining": 20}).json()["medication"]
+    m_pm = client.post("/api/medications", json={"patient_id": multi_p["id"], "name": "Metformin", "dosage": "500mg", "slot": "Night", "scheduled_time": "21:30", "pack_size": 30, "tablets_remaining": 20}).json()["medication"]
+    m_am2 = client.post("/api/medications", json={"patient_id": multi_p["id"], "name": "Vitamin D", "dosage": "1000IU", "slot": "Morning", "scheduled_time": "08:30", "pack_size": 30, "tablets_remaining": 15}).json()["medication"]
+
+    # Scenario 3 (multiple meds due in Morning 08:30 IST): Morning Metformin + Morning Vitamin D advance cleanly; Night Metformin stays untouched!
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-30T08:30:00+05:30")
+    s_m = client.post("/api/voice/session/start", json={"patient_id": multi_p["id"], "language": "en"}).json()
+    assert s_m["due_count"] == 2
+    t_m1 = client.post(f"/api/voice/session/{s_m['session_id']}/turn", json={"transcript": "Yes I took my Metformin", "request_id": "multi_1"}).json()
+    assert t_m1["adherence_logged"][0]["medication_id"] == m_am["id"]
+    assert t_m1["session"]["context"]["active_medication_id"] == m_am2["id"]
+    ov_m1 = client.get(f"/api/patients/{multi_p['id']}/overview").json()
+    assert next(m for m in ov_m1["medications"] if m["id"] == m_am["id"])["tablets_remaining"] == 19
+    assert next(m for m in ov_m1["medications"] if m["id"] == m_pm["id"])["tablets_remaining"] == 20
+
+    # Concurrent confirmation on Morning Vitamin D must deduct ONLY ONCE!
+    def _conc_turn(i: int):
+        return client.post(
+            f"/api/voice/session/{s_m['session_id']}/turn",
+            json={"dtmf_digit": "1", "request_id": f"conc_{i}"},
+        ).json()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        conc_res = list(pool.map(_conc_turn, range(3)))
+    assert sum(1 for r in conc_res if r.get("adherence_logged")) == 1
+    ov_conc = client.get(f"/api/patients/{multi_p['id']}/overview").json()
+    assert next(m for m in ov_conc["medications"] if m["id"] == m_am2["id"])["tablets_remaining"] == 14
+
+    # Duplicate confirmation replay with new request_id on Morning Metformin -> zero double decrement
+    s_dup = client.post("/api/voice/session/start", json={"patient_id": multi_p["id"], "language": "en"}).json()
+    assert s_dup["active_medication"] is None  # Morning is all completed; Night Metformin at 21:30 is upcoming!
+    # Ambiguous out-of-window "Yes I took Metformin" without specifying Morning vs Night -> disambiguation without stock change!
+    t_amb_occ = client.post(
+        f"/api/voice/session/{s_dup['session_id']}/turn",
+        json={"transcript": "Yes I took Metformin", "request_id": "amb_met_slot"},
+    ).json()
+    assert t_amb_occ["adherence_logged"] == []
+    assert "morning" in t_amb_occ["assistant_reply"].lower() and "night" in t_amb_occ["assistant_reply"].lower()
+    # Now clarify "Night": only Night Metformin (20 -> 19) changes!
+    t_night_clar = client.post(
+        f"/api/voice/session/{s_dup['session_id']}/turn",
+        json={"transcript": "Night", "request_id": "amb_met_night"},
+    ).json()
+    assert t_night_clar["adherence_logged"][0]["medication_id"] == m_pm["id"]
+    ov_after_night = client.get(f"/api/patients/{multi_p['id']}/overview").json()
+    assert next(m for m in ov_after_night["medications"] if m["id"] == m_pm["id"])["tablets_remaining"] == 19
+    assert next(m for m in ov_after_night["medications"] if m["id"] == m_am["id"])["tablets_remaining"] == 19
+
+    # Scenario 14: Explicit correction restores exact occurrence stock (Night 19 -> 20) while Morning stays 19!
+    t_corr_pm = client.post(
+        f"/api/voice/session/{s_dup['session_id']}/turn",
+        json={"transcript": "Sorry I made a mistake on my night Metformin, I have not taken it", "request_id": "corr_night_pm"},
+    ).json()
+    assert t_corr_pm["adherence_logged"][0]["medication_id"] == m_pm["id"]
+    ov_after_corr = client.get(f"/api/patients/{multi_p['id']}/overview").json()
+    assert next(m for m in ov_after_corr["medications"] if m["id"] == m_pm["id"])["tablets_remaining"] == 20
+    assert next(m for m in ov_after_corr["medications"] if m["id"] == m_am["id"])["tablets_remaining"] == 19
+
+    # Security check: Test clock env var is ignored when SVARAPRANA_ALLOW_TEST_CLOCK is false!
+    monkeypatch.setenv("SVARAPRANA_ALLOW_TEST_CLOCK", "false")
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2099-01-01T00:00:00Z")
+    no_test_year = resolve_patient_local_now("Asia/Kolkata").year
+    assert no_test_year != 2099
+
+
+@pytest.mark.parametrize("lang", ["kn", "ta", "te", "hi", "en"])
+def test_phase7_1_five_language_routine_prompts_and_inline_timings(client: TestClient, monkeypatch, lang: str):
+    """Verifies localized no-due, routine-complete, overdue, and inline TTS timings across all 5 languages."""
+    # Pre-morning check -> localized no_meds_due_next in selected script
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T06:00:00+05:30")
+    s_early = client.post(
+        "/api/voice/session/start",
+        json={"patient_id": "amma_savithri", "language": lang, "include_tts": True, "tts_codec": "wav"},
+    ).json()
+    assert s_early["due_count"] == 0
+    assert s_early["assistant_reply"].strip() != ""
+    assert "timings_ms" in s_early
+    assert s_early["timings_ms"]["nlu_db_ms"] < 250.0
+    if s_early.get("tts") and s_early["tts"].get("ok"):
+        assert s_early["tts"]["codec"] == "wav"
+        assert len(s_early["tts"]["audio_base64"]) > 100
+
+    # Morning routine complete -> concludes cleanly mentioning Afternoon 13:30 without asking Afternoon med
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T08:15:00+05:30")
+    s_am = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": lang}).json()
+    r_am = client.post(
+        f"/api/voice/session/{s_am['session_id']}/turn",
+        json={
+            "dtmf_digit": "1",
+            "include_tts": True,
+            "tts_codec": "wav",
+            "tts_early_chunk": True,
+            "request_id": f"p71_lang_{lang}",
+        },
+    ).json()
+    assert r_am["session"]["status"] == "COMPLETED"
+    assert "13:30" in r_am["assistant_reply"]
+    assert "timings_ms" in r_am and "tts_ms" in r_am["timings_ms"] and "nlu_db_ms" in r_am["timings_ms"]
+    if (r_am.get("tts") or {}).get("partial") and r_am["tts"].get("continuation_token"):
+        tok = r_am["tts"]["continuation_token"]
+        cont1 = client.get(f"/api/tts/continuation/{tok}").json()
+        assert cont1["ok"] is True and cont1["codec"] == "wav" and len(cont1["audio_base64"]) > 100
+        cont2 = client.get(f"/api/tts/continuation/{tok}").json()
+        assert cont2["ok"] is False and cont2["reason"] == "EXPIRED_OR_CONSUMED"
+
 
 

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:svaraprana/main.dart';
 import 'package:svaraprana/services/care_api_service.dart';
@@ -80,5 +80,174 @@ void main() {
   test('CareApiService defaults cleanly to SvaraPrana port 8010', () {
     final api = CareApiService();
     expect(api.baseUrl, endsWith(':8010'));
+  });
+
+  testWidgets('Daily Medication Schedule & all screens have zero RenderFlex overflow across widths and text scales', (WidgetTester tester) async {
+    const widths = <double>[320, 360, 390, 412, 430, 900];
+    const scales = <double>[1.0, 1.3, 1.5];
+    final prevOnError = FlutterError.onError;
+    final List<String> layoutErrors = [];
+    FlutterError.onError = (FlutterErrorDetails details) {
+      final msg = details.exceptionAsString();
+      if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
+        layoutErrors.add(msg);
+      } else {
+        prevOnError?.call(details);
+      }
+    };
+
+    try {
+      for (final w in widths) {
+        final h = w >= 820 ? 900.0 : 780.0;
+        for (final scale in scales) {
+          tester.view.physicalSize = Size(w, h);
+          tester.view.devicePixelRatio = 1.0;
+
+          await tester.pumpWidget(
+            MediaQuery(
+              data: MediaQueryData(size: Size(w, h), textScaler: TextScaler.linear(scale)),
+              child: SvaraPranaApp(key: ValueKey('app_${w}_$scale'), autoConnectBackend: false),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Tab 1: Medications — verify heading & Add Medication button never overflow
+          final medNavLabel = find.text('Medications').last;
+          await tester.tap(medNavLabel);
+          await tester.pumpAndSettle();
+
+          final heading = find.text('Daily Medication Schedule');
+          final addBtn = find.text('Add Medication');
+          expect(heading, findsOneWidget);
+          expect(addBtn, findsOneWidget);
+
+          final headRect = tester.getRect(heading);
+          final btnRect = tester.getRect(addBtn);
+          expect(btnRect.right, lessThanOrEqualTo(w), reason: 'Add Medication clipped at w=$w scale=$scale');
+          expect(btnRect.height, greaterThanOrEqualTo(20.0));
+          final addBtnWidget = tester.widget<FilledButton>(
+            find.ancestor(of: addBtn, matching: find.byType(FilledButton)),
+          );
+          expect(addBtnWidget, isNotNull);
+          if (w < 430 && scale > 1.0) {
+            expect(headRect.bottom, lessThanOrEqualTo(btnRect.top + 4.0), reason: 'Expected stacked header above button at w=$w scale=$scale');
+          }
+
+          // Scroll Medications tab down cleanly
+          await tester.scrollUntilVisible(
+            find.text('Jan Aushadhi Refill Tracking'),
+            200.0,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+
+          // Tab 2: Care & Safety
+          await tester.tap(find.text('Care & Safety').last);
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.text('Connect'),
+            200.0,
+            scrollable: find.byType(Scrollable).last,
+          );
+          await tester.pumpAndSettle();
+        }
+      }
+      expect(layoutErrors, isEmpty, reason: 'RenderFlex overflows detected: $layoutErrors');
+    } finally {
+      FlutterError.onError = prevOnError;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    }
+  });
+
+  testWidgets('All 5 Caregiver Languages + Night medication dialog render cleanly at 320px width and 1.5x text scale without overflow', (WidgetTester tester) async {
+    final prevOnError = FlutterError.onError;
+    final List<String> overflowErrors = [];
+    FlutterError.onError = (FlutterErrorDetails details) {
+      final msg = details.exceptionAsString();
+      if (msg.contains('overflowed') || msg.contains('RenderFlex')) {
+        overflowErrors.add(msg);
+      } else {
+        prevOnError?.call(details);
+      }
+    };
+
+    try {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1.0;
+
+      const langs = <String>[
+        'Kannada (ಕನ್ನಡ)',
+        'Tamil (தமிழ்)',
+        'Telugu (తెలుగు)',
+        'Hindi (हिन्दी)',
+        'English (India)',
+      ];
+      const medTabLabels = <String>[
+        'ಔಷಧಿಗಳು',
+        'மருந்துகள்',
+        'మందులు',
+        'दवाइयाँ',
+        'Medications',
+      ];
+      const medHeadings = <String>[
+        'ದೈನಂದಿನ ಔಷಧಿ ವೇಳಾಪಟ್ಟಿ',
+        'தினசரி மருந்து அட்டவணை',
+        'రోజువారీ మందుల పట్టిక',
+        'दैनिक दवा समय-सारणी',
+        'Daily Medication Schedule',
+      ];
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(320, 720), textScaler: TextScaler.linear(1.5)),
+          child: SvaraPranaApp(key: const ValueKey('app_5lang_320'), autoConnectBackend: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      String curCaregiverCode = 'en';
+      for (int i = 0; i < langs.length; i++) {
+        final ddFinder = find.byKey(ValueKey('caregiver_lang_$curCaregiverCode'));
+        await tester.ensureVisible(ddFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(ddFinder);
+        await tester.pumpAndSettle();
+        final optFinder = find.text(langs[i]).last;
+        await tester.ensureVisible(optFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(optFinder);
+        await tester.pumpAndSettle();
+        curCaregiverCode = ['kn', 'ta', 'te', 'hi', 'en'][i];
+
+        await tester.tap(find.text(medTabLabels[i]).last);
+        await tester.pumpAndSettle();
+        expect(find.text(medHeadings[i]), findsOneWidget);
+
+        // Return to Voice Care tab for next language switch
+        final voiceLabels = ['ಧ್ವನಿ ಆರೈಕೆ', 'குரல் பராமரிப்பு', 'వాయిస్ కేర్', 'वॉइस देखभाल', 'Voice Care'];
+        await tester.tap(find.text(voiceLabels[i]).last);
+        await tester.pumpAndSettle();
+      }
+
+      // Open Add Medication dialog at 320px width & 1.5x scale and verify Night slot is selectable
+      await tester.tap(find.text('Medications').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Medication'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Night'), findsWidgets);
+      await tester.tap(find.text('Night').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(overflowErrors, isEmpty, reason: 'Localized 320px/1.5x overflows: $overflowErrors');
+    } finally {
+      FlutterError.onError = prevOnError;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    }
   });
 }
