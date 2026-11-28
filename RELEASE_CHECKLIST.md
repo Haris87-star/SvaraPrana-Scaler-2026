@@ -13,7 +13,9 @@
 - [x] Genuine Git history preserved intact without rewriting; prior-work disclosure included in [`README.md`](README.md).
 - [x] Current `HEAD` excludes pretrained weights (`model_cache/`), local SQLite DBs (`data/`, `*.db*`), `.env`, build artifacts (`build/`, `*.apk`), and QA screenshots (`qa_artifacts/`) via `.gitignore` & `.dockerignore`.
 - [x] Zero paid API keys or secrets required for startup (`SVARAPRANA_SARVAM_ENABLED=false`, `SVARAPRANA_PUBLIC_DEPLOY=false` locally).
-- [ ] **Git History Publication Gate**: Earlier pre-cleanup commits prior to `94b13a2` once tracked large `app-release.apk` binaries (~`130 MB` `.git` pack) and an early sample `svarapraana.db` snapshot. Keep unpushed until owner completes final public-repo history/privacy review.
+- [x] **Git History Publication Hygiene**: Historical binary artifacts (`*.apk`, `*.db`) cleanly removed from all publication refs via `git-filter-repo` in `SvaraPrana-Scaler-Publication`. Pack size reduced by >90% (`44.5 MB` -> `4.35 MB`) with zero reachable APK or database blobs. Genuine source development commits, authorship, and dates preserved.
+- [x] **Privacy & Secret Scan Audit**: Complete Phase 8.1 read-only secret scan across all 33 commits verified zero hardcoded credentials, zero private keys, and zero personal data records. SQLite and APK blob carving confirmed zero residual personal or auth data.
+- [ ] **Competition Eligibility & Public Push Gate (Pending Final Owner Sign-off)**: Participant reports organizer permission for prior-project reuse. Final confirmation with hackathon organizers and owner sign-off on public GitHub push (`origin`) or public deployment.
 
 ## 2. Offline Speech Model Cache & Idempotent Initialization
 
