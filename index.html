@@ -5795,7 +5795,7 @@
             text: text,
             language: lang,
             pace: 0.92,
-            codec: 'wav',
+            codec: 'mp3',
             is_personalized: !isGenericPrompt
           };
           if (!isGenericPrompt) {
@@ -6001,7 +6001,7 @@
                 language: lang,
                 mode: 'microphone',
                 include_tts: true,
-                tts_codec: 'wav',
+                tts_codec: 'mp3',
                 tts_early_chunk: true
               })
             });
@@ -6116,7 +6116,7 @@
             asr_confidence: typeof asrConfidence === 'number' ? asrConfidence : null,
             request_id: reqId,
             include_tts: true,
-            tts_codec: 'wav',
+            tts_codec: 'mp3',
             tts_early_chunk: true
           };
           const tTurnReq0 = performance.now();

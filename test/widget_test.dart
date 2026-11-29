@@ -194,7 +194,7 @@ void main() {
             await tester.tap(find.text('Care & Safety').last);
             await tester.pumpAndSettle();
             await tester.scrollUntilVisible(
-              find.text('Connect'),
+              find.text('Save Connection'),
               200.0,
               scrollable: find.byType(Scrollable).last,
             );

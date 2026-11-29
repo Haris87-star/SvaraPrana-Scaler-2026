@@ -3,6 +3,7 @@ package com.example.svaraprana
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -18,6 +19,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -31,8 +34,13 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.KeyStore
 import java.util.Arrays
 import java.util.Locale
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
@@ -475,6 +483,50 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        val secureStorageChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.svaraprana.app/secure_storage")
+
+        secureStorageChannel.setMethodCallHandler { call, result ->
+            val prefs = getSharedPreferences("svaraprana_secure_prefs", Context.MODE_PRIVATE)
+            val keyAlias = "svaraprana_keystore_v1"
+            when (call.method) {
+                "write" -> {
+                    val k = call.argument<String>("key") ?: ""
+                    val v = call.argument<String>("value") ?: ""
+                    try {
+                        val encrypted = encryptString(v, keyAlias)
+                        prefs.edit().putString(k, encrypted).apply()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SECURE_WRITE_FAILED", e.message, null)
+                    }
+                }
+                "read" -> {
+                    val k = call.argument<String>("key") ?: ""
+                    try {
+                        val enc = prefs.getString(k, null)
+                        if (enc != null) {
+                            val decrypted = decryptString(enc, keyAlias)
+                            result.success(decrypted)
+                        } else {
+                            result.success(null)
+                        }
+                    } catch (e: Exception) {
+                        result.error("SECURE_READ_FAILED", e.message, null)
+                    }
+                }
+                "delete" -> {
+                    val k = call.argument<String>("key") ?: ""
+                    prefs.edit().remove(k).apply()
+                    result.success(true)
+                }
+                "deleteAll" -> {
+                    prefs.edit().clear().apply()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         methodChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "requestMicPermission" -> {
@@ -640,5 +692,54 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun getOrCreateSecretKey(alias: String): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!keyStore.containsAlias(alias)) {
+            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val spec = KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGen.init(spec)
+            return keyGen.generateKey()
+        }
+        val entry = keyStore.getEntry(alias, null) as KeyStore.SecretKeyEntry
+        return entry.secretKey
+    }
+
+    private fun encryptString(plainText: String, alias: String): String {
+        val secretKey = getOrCreateSecretKey(alias)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val cipherText = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + cipherText.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(cipherText, 0, combined, iv.size, cipherText.size)
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decryptString(combinedBase64: String, alias: String): String {
+        val combined = Base64.decode(combinedBase64, Base64.NO_WRAP)
+        if (combined.size < 12) {
+            throw IllegalArgumentException("Invalid encrypted payload size")
+        }
+        val iv = ByteArray(12)
+        val cipherText = ByteArray(combined.size - 12)
+        System.arraycopy(combined, 0, iv, 0, 12)
+        System.arraycopy(combined, 12, cipherText, 0, cipherText.size)
+
+        val secretKey = getOrCreateSecretKey(alias)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val spec = GCMParameterSpec(128, iv)
+        cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
+        val decrypted = cipher.doFinal(cipherText)
+        return String(decrypted, Charsets.UTF_8)
     }
 }

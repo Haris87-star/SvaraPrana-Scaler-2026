@@ -62,6 +62,12 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
   late final CareApiService _api;
   final TextEditingController _utteranceController = TextEditingController();
   final TextEditingController _backendUrlController = TextEditingController();
+  final TextEditingController _authUsernameController = TextEditingController();
+  final TextEditingController _authPasswordController = TextEditingController();
+  bool _enableServerAuth = false;
+  bool _obscurePassword = true;
+  String? _testConnectionStatus;
+  bool _isTestingConnection = false;
 
   int _tabIndex = 0;
   bool _backendConnected = false;
@@ -134,7 +140,24 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     super.initState();
     _api = widget.apiService ?? CareApiService();
     _backendUrlController.text = _api.baseUrl;
+    _enableServerAuth = _api.authEnabled;
+    _authUsernameController.text = _api.authUsername ?? '';
+    _authPasswordController.text = _api.authPassword ?? '';
+
+    _initCredentialsAndConnect();
     NativeBridge.setEventListener(_handleNativeEvent);
+  }
+
+  Future<void> _initCredentialsAndConnect() async {
+    await _api.loadPersistedCredentials();
+    if (mounted) {
+      setState(() {
+        _backendUrlController.text = _api.baseUrl;
+        _enableServerAuth = _api.authEnabled;
+        _authUsernameController.text = _api.authUsername ?? '';
+        _authPasswordController.text = _api.authPassword ?? '';
+      });
+    }
     if (widget.autoConnectBackend) {
       _refreshAll();
     }
@@ -148,6 +171,8 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
     NativeBridge.stopSpeechRecognition();
     _utteranceController.dispose();
     _backendUrlController.dispose();
+    _authUsernameController.dispose();
+    _authPasswordController.dispose();
     super.dispose();
   }
 
@@ -312,8 +337,12 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
         setState(() {
           _backendConnected = false;
           _isLoading = false;
-          _connectionError =
-              'Backend unreachable at ${_api.baseUrl}. Start `python server.py` or update URL in Settings.';
+          if (e is ApiException) {
+            _connectionError = e.message;
+          } else {
+            _connectionError =
+                'Backend unreachable at ${_api.baseUrl}. Check URL and credentials in Settings.';
+          }
         });
       }
     }
@@ -2874,40 +2903,195 @@ class _CareHomeScreenState extends State<CareHomeScreen> {
                   onChanged: (val) => _toggleConsent(p.consentVoice, val),
                 ),
                 const SizedBox(height: 10),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-                    final urlField = TextField(
-                      controller: _backendUrlController,
-                      decoration: const InputDecoration(
-                        labelText: 'Backend API Base URL',
-                      ),
-                    );
-                    final connectBtn = OutlinedButton(
-                      onPressed: () {
-                        _api.baseUrl = _backendUrlController.text.trim();
-                        _refreshAll();
-                      },
-                      child: const Text('Connect'),
-                    );
-                    if (constraints.maxWidth < 360 || textScale > 1.2) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          urlField,
-                          const SizedBox(height: 8),
-                          Align(alignment: Alignment.centerLeft, child: connectBtn),
-                        ],
-                      );
-                    }
-                    return Row(
+                Card(
+                  elevation: 0,
+                  color: SvaraPranaTheme.cardPorcelain,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: SvaraPranaTheme.borderHairline),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: urlField),
-                        const SizedBox(width: 8),
-                        connectBtn,
+                        const Text(
+                          'Backend Connectivity & Authentication',
+                          style: TextStyle(
+                            fontFamily: 'PlayfairDisplay',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: SvaraPranaTheme.charcoalInk,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _backendUrlController,
+                          decoration: const InputDecoration(
+                            labelText: 'Backend API Base URL',
+                            hintText: 'https://svaraprana.duckdns.org',
+                            prefixIcon: Icon(Icons.cloud_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Enable Server Authentication (HTTP Basic)'),
+                          subtitle: const Text('Required for authenticated public endpoints and reverse proxies'),
+                          value: _enableServerAuth,
+                          onChanged: (val) {
+                            setState(() {
+                              _enableServerAuth = val;
+                            });
+                          },
+                        ),
+                        if (_enableServerAuth) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: _authUsernameController,
+                            decoration: const InputDecoration(
+                              labelText: 'Username',
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _authPasswordController,
+                            obscureText: _obscurePassword,
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 14),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: _isTestingConnection
+                                  ? null
+                                  : () async {
+                                      setState(() {
+                                        _isTestingConnection = true;
+                                        _testConnectionStatus = 'Testing connection...';
+                                      });
+                                      final testUrl = _backendUrlController.text.trim();
+                                      final testUser = _authUsernameController.text.trim();
+                                      final testPass = _authPasswordController.text;
+
+                                      final testApi = CareApiService(
+                                        initialBaseUrl: testUrl,
+                                        storage: _api.secureStorage,
+                                      );
+                                      testApi.authEnabled = _enableServerAuth;
+                                      testApi.authUsername = testUser.isNotEmpty ? testUser : null;
+                                      testApi.authPassword = testPass.isNotEmpty ? testPass : null;
+
+                                      try {
+                                        final health = await testApi.getHealth();
+                                        if (mounted) {
+                                          setState(() {
+                                            _isTestingConnection = false;
+                                            _testConnectionStatus =
+                                                'Connected successfully: ${health['status'] ?? 'OPERATIONAL'} (${health['service'] ?? 'SvaraPrana'})';
+                                          });
+                                        }
+                                      } catch (e) {
+                                        if (mounted) {
+                                          setState(() {
+                                            _isTestingConnection = false;
+                                            _testConnectionStatus = e is ApiException ? e.message : e.toString();
+                                          });
+                                        }
+                                      }
+                                    },
+                              icon: _isTestingConnection
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2),
+                                    )
+                                  : const Icon(Icons.network_check_outlined, size: 18),
+                              label: const Text('Test Connection'),
+                            ),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: SvaraPranaTheme.deepForest,
+                                foregroundColor: SvaraPranaTheme.champagneGold,
+                              ),
+                              onPressed: () async {
+                                final newUrl = _backendUrlController.text.trim();
+                                final newUser = _authUsernameController.text.trim();
+                                final newPass = _authPasswordController.text;
+
+                                await _api.saveCredentials(
+                                  newBaseUrl: newUrl,
+                                  newAuthEnabled: _enableServerAuth,
+                                  username: newUser.isNotEmpty ? newUser : null,
+                                  password: newPass.isNotEmpty ? newPass : null,
+                                );
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('Connection & security settings saved successfully.')),
+                                  );
+                                }
+                                _refreshAll();
+                              },
+                              icon: const Icon(Icons.save_outlined, size: 18),
+                              label: const Text('Save Connection'),
+                            ),
+                          ],
+                        ),
+                        if (_testConnectionStatus != null) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: _testConnectionStatus!.contains('successfully')
+                                  ? SvaraPranaTheme.softSage
+                                  : SvaraPranaTheme.emergencySoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _testConnectionStatus!.contains('successfully')
+                                      ? Icons.check_circle_outline
+                                      : Icons.error_outline,
+                                  size: 18,
+                                  color: _testConnectionStatus!.contains('successfully')
+                                      ? SvaraPranaTheme.deepForest
+                                      : SvaraPranaTheme.emergency,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _testConnectionStatus!,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: _testConnectionStatus!.contains('successfully')
+                                          ? SvaraPranaTheme.deepForestDark
+                                          : SvaraPranaTheme.terracottaInk,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
-                    );
-                  },
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 14),
                 OutlinedButton.icon(
