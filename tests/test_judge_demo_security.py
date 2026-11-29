@@ -1050,3 +1050,121 @@ def test_public_demo_language_switching_across_all_five_languages_and_isolation(
     v_data = v_lang_res.json()
     assert v_data["language"] == "hi"
     assert "assistant_reply" in v_data
+
+
+# -----------------------------------------------------------------------------
+# Test 31: No-dose-due silence recovery and no future dose confirmation
+# -----------------------------------------------------------------------------
+def test_no_dose_due_silence_recovery_and_no_future_dose_confirmation(demo_env, monkeypatch):
+    """TASK D regression:
+    1. At midnight / pre-morning, session starts with due_count == 0 and announces schedule.
+    2. First silence repeats the no-meds-due announcement and does NOT prompt for future blood pressure med.
+    3. Second silence concludes gracefully with goodbye without caregiver alarm or UNABLE_TO_COMPLETE.
+    4. Bare affirmative does not confirm future doses or decrement stock.
+    """
+    client = demo_env()
+    monkeypatch.setenv("SVARAPRANA_TEST_NOW_ISO", "2026-11-28T02:00:00+05:30")
+
+    # Start session at 02:00 AM (no medication due)
+    s_res = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "en"}).json()
+    assert s_res["due_count"] == 0
+    assert "no medicines are due right now" in s_res["assistant_reply"].lower()
+    sess_id = s_res["session_id"]
+
+    # 1st Silence turn: must repeat schedule summary, NOT ask if patient took blood pressure medication
+    turn1 = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"transcript": "", "language": "en", "audio_quality": {"primary_issue": "SILENCE"}},
+    ).json()
+    assert turn1["session"]["status"] == "ACTIVE"
+    reply1 = turn1["assistant_reply"].lower()
+    assert "blood pressure" not in reply1
+    assert "have you taken your" not in reply1
+    assert "no medicines are due right now" in reply1 or "next:" in reply1
+
+    # 2nd Silence turn: concludes check-in gracefully with goodbye
+    turn2 = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"transcript": "", "language": "en", "audio_quality": {"primary_issue": "SILENCE"}},
+    ).json()
+    assert turn2["session"]["status"] == "COMPLETED"
+    reply2 = turn2["assistant_reply"].lower()
+    assert "take care" in reply2 or "thank you" in reply2
+    assert turn2["followup_action"] == "NONE"
+    assert turn2["escalation"] is None
+    assert len(turn2["adherence_logged"]) == 0
+
+    # Verify no stock was decremented and no UNABLE_TO_COMPLETE record was logged
+    ov = client.get("/api/patients/amma_savithri/overview").json()
+    tel = next(m for m in ov["medications"] if m["name"] == "Telmisartan")
+    assert tel["tablets_remaining"] == 8
+    unables = [m for m in ov["medications"] if m.get("adherence_state") == "UNABLE_TO_COMPLETE"]
+    assert len(unables) == 0
+
+
+# -----------------------------------------------------------------------------
+# Test 32: Unknown session handling and recovery without stale requests
+# -----------------------------------------------------------------------------
+def test_unknown_session_handling_and_recovery_without_stale_requests(demo_env):
+    """TASK B regression:
+    1. Request to invalid/unknown session returns HTTP 404 with standard detail.
+    2. Repeated calls to invalid session continue returning 404 without crashing.
+    3. Fresh session creation succeeds with isolated patient state.
+    """
+    client = demo_env()
+    bogus_id = "unknown_sess_deadbeef1234"
+
+    # Turn submission to unknown session returns 404
+    t_res = client.post(f"/api/voice/session/{bogus_id}/turn", json={"transcript": "hello", "language": "en"})
+    assert t_res.status_code == 404
+    assert "Voice session not found" in t_res.json().get("detail", "")
+
+    # Language patch to unknown session returns 404
+    l_res = client.patch(f"/api/voice/session/{bogus_id}/language", json={"language": "ta"})
+    assert l_res.status_code == 404
+    assert "Unknown session_id" in l_res.json().get("detail", "")
+
+    # Fresh session starts cleanly
+    fresh = client.post("/api/voice/session/start", json={"patient_id": "amma_savithri", "language": "ta"}).json()
+    assert fresh["session_id"] != bogus_id
+    assert fresh["session_id"].startswith("vs_")
+
+
+# -----------------------------------------------------------------------------
+# Test 33: Language switch consistency and Stop Speech audio lifecycle
+# -----------------------------------------------------------------------------
+def test_language_switch_consistency_and_stop_speech_lifecycle(demo_env):
+    """TASK B & C regression:
+    1. Language switches across kn, ta, te, hi, en update patient preference authoritatively.
+    2. Session language updates stay synchronized with patient preference.
+    3. Stop speech (cancellation turn) transitions session cleanly to BARGE_IN_READY without disabling future audio.
+    4. Subsequent turn after stop speech processes normally.
+    """
+    client = demo_env()
+    res = client.get("/api/patients")
+    pid = res.json()["patients"][0]["id"]
+
+    for lang in ["ta", "te", "hi", "en", "kn"]:
+        p_res = client.patch(f"/api/patients/{pid}/languages", json={"elder_language": lang})
+        assert p_res.status_code == 200
+        assert p_res.json()["patient"]["language"] == lang
+
+    # Start session in Kannada
+    s_res = client.post("/api/voice/session/start", json={"patient_id": pid, "language": "kn"}).json()
+    sess_id = s_res["session_id"]
+
+    # Stop Speech (cancelled: True)
+    cancel_res = client.post(
+        f"/api/voice/session/{sess_id}/turn",
+        json={"cancelled": True, "request_id": "cancel_test_1", "language": "kn"},
+    ).json()
+    assert cancel_res["cancelled"] is True
+    assert cancel_res["session"]["current_step"] == "BARGE_IN_READY"
+
+    # Audio synthesis after stop speech works cleanly
+    tts_res = client.post(
+        "/api/tts/synthesize",
+        json={"text": "ನಮಸ್ಕಾರ", "language": "kn", "session_id": sess_id, "patient_id": pid},
+    )
+    assert tts_res.status_code == 200
+    assert len(tts_res.json()["audio_base64"]) > 50

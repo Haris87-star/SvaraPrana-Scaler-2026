@@ -3748,6 +3748,8 @@
         overview: null,
         telephony: null,
         sessionId: null,
+        sessionGen: 0,
+        isRecoveringSession: false,
         activeMedQuestion: '',
         activeSlotName: '',
         confirmationNeeded: false,
@@ -5723,7 +5725,12 @@
                 language: el('langSelect').value || 'kn'
               })
             });
-          } catch (_) { }
+          } catch (err) {
+            const errStr = (err && err.message) ? err.message.toLowerCase() : '';
+            if (errStr.includes('unknown session_id') || errStr.includes('voice session not found') || errStr.includes('not found')) {
+              state.sessionId = null;
+            }
+          }
         }
       }
 
@@ -5786,9 +5793,17 @@
       }
 
       function playBase64AudioClip(b64, mimeType, lang, mySeq, statusEl, ttsProvider, ttsLatMs, onEndedCb) {
-        if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic || state.isoDiagListening || state.isMicSelfTesting) {
+        if (mySeq !== state.speechSeq || state.isoDiagListening || state.isMicSelfTesting) {
           state.isSpeaking = false;
           return Promise.resolve(false);
+        }
+        const currentSpokenLang = normalizeSpokenLang(state.diag.spokenLang || getSelectedSpokenLang(), 'kn');
+        if (lang && normalizeSpokenLang(lang, 'kn') !== currentSpokenLang) {
+          state.isSpeaking = false;
+          return Promise.resolve(false);
+        }
+        if (state.isListening || state.isOpeningMic) {
+          stopAllAudioCaptureAndZeroBuffer(true);
         }
         const tPlay0 = performance.now();
         const binStr = atob(b64);
@@ -5967,7 +5982,8 @@
           });
 
           const data = await res.json().catch(() => ({}));
-          if (mySeq !== state.speechSeq || state.isListening || state.isOpeningMic || state.isoDiagListening || state.isMicSelfTesting) {
+          const currentSpokenLang = normalizeSpokenLang(state.diag.spokenLang || getSelectedSpokenLang(), 'kn');
+          if (mySeq !== state.speechSeq || lang !== currentSpokenLang || state.isoDiagListening || state.isMicSelfTesting) {
             state.isSpeaking = false;
             return false;
           }
@@ -6054,6 +6070,8 @@
 
       function stopAllAudioCaptureAndZeroBuffer(zeroRecorded) {
         state.isListening = false;
+        state.isOpeningMic = false;
+        state.micOpenSeq += 1;
         state.speechDetectedInTurn = false;
         state.speechFrameStreak = 0;
         state.genuineSpeechMs = 0;
@@ -6362,6 +6380,9 @@
             state.confirmationNeeded = needsConf;
             state.pendingRetry = Boolean(aq && aq.primary_issue && aq.primary_issue !== 'OK' && !aq.acceptable_for_stt);
             state.sessionCompleted = Boolean(sessStatus === 'COMPLETED' || sctx.all_medications_confirmed_today);
+            if (state.sessionCompleted) {
+              state.sessionId = null;
+            }
             state.lastConfirmedMedName = sctx.last_confirmed_medication_name || '';
             if (el('btnCorrectLastConfirm')) {
               el('btnCorrectLastConfirm').style.display = state.lastConfirmedMedName ? 'inline-flex' : 'none';
@@ -6435,18 +6456,30 @@
             }
             setVoicePhase('ready');
           } else {
-            const busyErr = err && err.message && err.message.toLowerCase().includes('busy');
-            if (hasAudioUpload) {
-              state.micDiag.backendUploadStatus = busyErr ? 'Server busy (retry)' : ('Upload failed: ' + ((err && err.message) || 'error'));
-              state.micDiag.lastError = state.micDiag.backendUploadStatus;
-              renderMicDiagnostics();
+            const errStr = (err && err.message) ? err.message.toLowerCase() : '';
+            const isMissingSession = errStr.includes('unknown session_id') || errStr.includes('voice session not found') || errStr.includes('not found');
+            if (isMissingSession) {
+              state.sessionId = null;
+              state.confirmationNeeded = false;
+              state.pendingRetry = false;
+              state.sessionCompleted = false;
+              setVoicePhase('ready');
+              el('voiceStateText').textContent = t('voice_prompt_speak');
+              showToast('Check-in session concluded. Speak or tap to start fresh.', false);
+            } else {
+              const busyErr = errStr.includes('busy');
+              if (hasAudioUpload) {
+                state.micDiag.backendUploadStatus = busyErr ? 'Server busy (retry)' : ('Upload failed: ' + ((err && err.message) || 'error'));
+                state.micDiag.lastError = state.micDiag.backendUploadStatus;
+                renderMicDiagnostics();
+              }
+              state.pendingRetry = true;
+              setVoicePhase(busyErr ? 'waiting' : 'clarification_required');
+              el('voiceStateText').textContent = busyErr
+                ? 'Voice engine is finishing another check-in — please wait a moment and try again.'
+                : t('voice_prompt_retry');
+              showToast(busyErr ? 'Voice engine busy — please retry shortly.' : t('voice_prompt_retry'), true);
             }
-            state.pendingRetry = true;
-            setVoicePhase(busyErr ? 'waiting' : 'clarification_required');
-            el('voiceStateText').textContent = busyErr
-              ? 'Voice engine is finishing another check-in — please wait a moment and try again.'
-              : t('voice_prompt_retry');
-            showToast(busyErr ? 'Voice engine busy — please retry shortly.' : t('voice_prompt_retry'), true);
           }
         } finally {
           if (myTurnSeq === state.turnSeq) {
@@ -7089,7 +7122,6 @@
         stopAllAudioCaptureAndZeroBuffer();
         if (!state.sessionId) {
           await startCheckInSession(false);
-          stopActiveSpeech();
         }
 
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -7432,6 +7464,7 @@
         }
         state.isChangingLanguage = true;
         stopActiveSpeech();
+        const curGen = ++state.sessionGen;
         try {
           await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
             method: 'PATCH',
@@ -7447,14 +7480,29 @@
           renderVoiceDiagnostics();
           renderTtsStatusBadge();
           renderPatientHome();
-          if (state.sessionId) {
-            const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
-              method: 'PATCH',
-              body: JSON.stringify({ language: lang })
-            });
-            if (updated && updated.assistant_reply) {
-              state.conversation.push({ speaker: 'assistant', text: updated.assistant_reply });
-              renderConversation();
+          if (state.sessionId && !state.sessionCompleted) {
+            try {
+              const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
+                method: 'PATCH',
+                body: JSON.stringify({ language: lang })
+              });
+              if (curGen === state.sessionGen && updated && updated.assistant_reply) {
+                state.conversation.push({ speaker: 'assistant', text: updated.assistant_reply });
+                renderConversation();
+                speakText(updated.assistant_reply, lang);
+              }
+            } catch (sessErr) {
+              state.sessionId = null;
+              state.confirmationNeeded = false;
+              state.pendingRetry = false;
+              if (!state.isRecoveringSession) {
+                state.isRecoveringSession = true;
+                try {
+                  await startCheckInSession(false);
+                } catch (_) { } finally {
+                  state.isRecoveringSession = false;
+                }
+              }
             }
           }
           showToast(t('toast_pref_saved'));

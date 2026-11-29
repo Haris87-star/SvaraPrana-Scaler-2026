@@ -1451,13 +1451,14 @@ class VoiceConversationEngine:
         active_med = next((m for m in meds if m["id"] == active_med_id), None) if active_med_id is not None else None
         next_sched = sched.get("next_scheduled")
         fallback_ref = active_med or next_sched
+        # Only label active medication when an active medication is actually due/present
         med_label = ctx.get("active_medication_name") or (
             f"{active_med['name']} {active_med['dosage']}".strip()
             if active_med
-            else (next_sched.get("medication_name", "daily medication") if next_sched else "daily medication")
+            else ""
         )
         slot_label = ctx.get("active_slot") or (
-            active_med["slot"] if active_med else (next_sched.get("slot", "daily") if next_sched else "daily")
+            active_med["slot"] if active_med else ""
         )
         sched_time = ctx.get("active_scheduled_time") or (
             active_med.get("scheduled_time", "08:00")
@@ -1466,6 +1467,11 @@ class VoiceConversationEngine:
         )
         anchor = ctx.get("routine_anchor") or (
             fallback_ref.get("routine_anchor", "") if fallback_ref else ""
+        )
+        is_no_med_due = (
+            (active_med is None)
+            or (session.get("current_step") in ("NO_MED_DUE", "COMPLETED"))
+            or (ctx.get("pending_question") in ("NO_MED_DUE", "COMPLETED"))
         )
 
         # 0. Request-id deduplication + cancellation / barge-in handling
@@ -1848,7 +1854,23 @@ class VoiceConversationEngine:
 
         elif intent == "SILENCE_OR_EMPTY":
             retries = int(ctx.get("silence_retries", 0))
-            if retries < 1:
+            if is_no_med_due:
+                # Informational check-in when no dose is currently due:
+                # Do not ask about future doses, do not escalate nonadherence, do not decrement stock.
+                if retries < 1:
+                    ctx["silence_retries"] = retries + 1
+                    assistant_reply = self._build_no_meds_due_reply(reply_lang, patient, sched)
+                    next_step = "NO_MED_DUE"
+                    next_status = "ACTIVE"
+                    followup_action = "NONE"
+                else:
+                    ctx["silence_retries"] = retries + 1
+                    ctx["pending_confirmation"] = None
+                    assistant_reply = self._render(reply_lang, "goodbye", patient=patient)
+                    next_step = "COMPLETED"
+                    next_status = "COMPLETED"
+                    followup_action = "NONE"
+            elif retries < 1:
                 ctx["silence_retries"] = retries + 1
                 assistant_reply = (
                     f"{quality_msg} " + self._render(reply_lang, "silence_retry", patient=patient, med=med_label)
@@ -1888,7 +1910,10 @@ class VoiceConversationEngine:
         elif intent == "REPEAT_OR_CLARIFY":
             retries = int(ctx.get("clarify_retries", 0))
             ctx["clarify_retries"] = retries + 1
-            if retries >= 2:
+            if is_no_med_due:
+                assistant_reply = self._build_no_meds_due_reply(reply_lang, patient, sched)
+                next_step = "NO_MED_DUE"
+            elif retries >= 2:
                 assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
                 next_step = "MANUAL_FALLBACK_OFFERED"
             else:
@@ -1897,66 +1922,70 @@ class VoiceConversationEngine:
                 next_step = "CLARIFICATION"
 
         elif stt_low_confidence or quality_gated or phonetic_gated or intent == "UNCLEAR":
-            attempts = int(ctx.get("clarification_attempts", 0)) + 1
-            ctx["clarification_attempts"] = attempts
-            gate_reason = (
-                quality_issue if quality_gated
-                else ("Cross-script phonetic transcript needs confirmation" if phonetic_gated else "Low speech confidence / unclear reply")
-            )
-            followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
-            if attempts >= 3:
-                ctx["pending_confirmation"] = None
-                ctx["failure_reason"] = gate_reason
-                ctx["unable_med_id"] = active_med["id"] if active_med else None
-                assistant_reply = self._render(reply_lang, "unable_to_complete", patient=patient, med=med_label, caregiver=caregiver_name)
-                next_step = "UNABLE_TO_COMPLETE"
-                next_status = "UNABLE_TO_COMPLETE"
-                if active_med:
-                    logged_records.append(
-                        self.db.record_adherence(
-                            patient_id=patient["id"],
-                            medication_id=active_med["id"],
-                            slot_name=active_med["slot"],
-                            medication_name=med_label,
-                            status="UNABLE_TO_COMPLETE",
-                            confirmation_method=session["mode"],
-                            transcript="",
-                            detected_language=nlu["detected_language"],
-                            intent=intent,
-                            latency_sec=latency_sec,
-                            hesitation_flagged=False,
-                            acoustic_metrics=acoustic_summary,
-                            notes=f"Unable to complete after retries ({gate_reason}).",
+            if is_no_med_due:
+                assistant_reply = self._build_no_meds_due_reply(reply_lang, patient, sched)
+                next_step = "NO_MED_DUE"
+            else:
+                attempts = int(ctx.get("clarification_attempts", 0)) + 1
+                ctx["clarification_attempts"] = attempts
+                gate_reason = (
+                    quality_issue if quality_gated
+                    else ("Cross-script phonetic transcript needs confirmation" if phonetic_gated else "Low speech confidence / unclear reply")
+                )
+                followup_action = "CAREGIVER_FOLLOWUP_RECOMMENDED"
+                if attempts >= 3:
+                    ctx["pending_confirmation"] = None
+                    ctx["failure_reason"] = gate_reason
+                    ctx["unable_med_id"] = active_med["id"] if active_med else None
+                    assistant_reply = self._render(reply_lang, "unable_to_complete", patient=patient, med=med_label, caregiver=caregiver_name)
+                    next_step = "UNABLE_TO_COMPLETE"
+                    next_status = "UNABLE_TO_COMPLETE"
+                    if active_med:
+                        logged_records.append(
+                            self.db.record_adherence(
+                                patient_id=patient["id"],
+                                medication_id=active_med["id"],
+                                slot_name=active_med["slot"],
+                                medication_name=med_label,
+                                status="UNABLE_TO_COMPLETE",
+                                confirmation_method=session["mode"],
+                                transcript="",
+                                detected_language=nlu["detected_language"],
+                                intent=intent,
+                                latency_sec=latency_sec,
+                                hesitation_flagged=False,
+                                acoustic_metrics=acoustic_summary,
+                                notes=f"Unable to complete after retries ({gate_reason}).",
+                            )
                         )
-                    )
-                    state_map[str(active_med["id"])] = "UNABLE_TO_COMPLETE"
-            elif attempts == 2:
-                assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
-                next_step = "MANUAL_FALLBACK_OFFERED"
-                if active_med:
+                        state_map[str(active_med["id"])] = "UNABLE_TO_COMPLETE"
+                elif attempts == 2:
+                    assistant_reply = self._render(reply_lang, "manual_fallback_offer", patient=patient, med=med_label)
+                    next_step = "MANUAL_FALLBACK_OFFERED"
+                    if active_med:
+                        ctx["pending_confirmation"] = {
+                            "medication_id": active_med["id"],
+                            "medication_name": med_label,
+                            "slot": slot_label,
+                            "reason": gate_reason,
+                        }
+                elif stt_low_confidence or quality_gated or phonetic_gated:
+                    if quality_gated and quality_msg:
+                        assistant_reply = self._render(reply_lang, "audio_quality_retry", patient=patient, med=med_label, quality_msg=quality_msg)
+                    else:
+                        assistant_reply = self._render(reply_lang, "low_conf_clarify", patient=patient, med=med_label)
                     ctx["pending_confirmation"] = {
-                        "medication_id": active_med["id"],
+                        "medication_id": active_med["id"] if active_med else None,
                         "medication_name": med_label,
                         "slot": slot_label,
                         "reason": gate_reason,
                     }
-            elif stt_low_confidence or quality_gated or phonetic_gated:
-                if quality_gated and quality_msg:
-                    assistant_reply = self._render(reply_lang, "audio_quality_retry", patient=patient, med=med_label, quality_msg=quality_msg)
+                    if active_med:
+                        state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
+                    next_step = "PENDING_CONFIRMATION"
                 else:
-                    assistant_reply = self._render(reply_lang, "low_conf_clarify", patient=patient, med=med_label)
-                ctx["pending_confirmation"] = {
-                    "medication_id": active_med["id"] if active_med else None,
-                    "medication_name": med_label,
-                    "slot": slot_label,
-                    "reason": gate_reason,
-                }
-                if active_med:
-                    state_map[str(active_med["id"])] = "PENDING_CONFIRMATION"
-                next_step = "PENDING_CONFIRMATION"
-            else:
-                assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
-                next_step = "CLARIFICATION"
+                    assistant_reply = self._render(reply_lang, "clarify_unclear", patient=patient, med=med_label)
+                    next_step = "CLARIFICATION"
 
         elif intent == "UNCERTAIN_RESPONSE" or (intent == "CONFIRM_TAKEN" and hesitant_acoustic and not confirm_step_ready):
             if active_med is None and not nlu.get("explicit_medication_named") and not nlu.get("explicit_slot"):
