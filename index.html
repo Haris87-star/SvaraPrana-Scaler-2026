@@ -3811,6 +3811,8 @@
         lastSpokenLang: 'kn',
         playbackAudio: null,
         unlockCtx: null,
+        isSyncing: false,
+        syncTimer: null,
         recordStartedAt: 0,
         recFinishedAt: 0,
         voicedFramesCount: 0,
@@ -3905,7 +3907,7 @@
               state.unlockCtx.resume().catch(() => { });
             }
           }
-          if (!state.playbackAudio) {
+          if (!state.playbackAudio || state.playbackAudio.error) {
             const a = new Audio();
             a.preload = 'auto';
             a.volume = 1.0;
@@ -3922,6 +3924,12 @@
           }
         } catch (_) { }
       }
+
+      ['pointerdown', 'touchstart', 'click', 'keydown'].forEach((evt) => {
+        window.addEventListener(evt, () => {
+          unlockBrowserAudio();
+        }, { once: false, passive: true });
+      });
 
       function renderVoiceDiagnostics() {
         const grid = el('voiceDiagnosticsGrid');
@@ -4471,12 +4479,40 @@
       }
 
       async function apiFetch(path, options) {
-        const res = await fetch(API_BASE + path, Object.assign({
+        const opts = Object.assign({
           headers: { 'Content-Type': 'application/json' }
-        }, options || {}));
+        }, options || {});
+        let res;
+        try {
+          res = await fetch(API_BASE + path, opts);
+        } catch (netErr) {
+          throw new Error('Network connection issue. Please check your internet connection.');
+        }
         let payload = {};
         try { payload = await res.json(); } catch (_) { }
         if (!res.ok) {
+          if (res.status === 401) {
+            throw new Error(payload.detail || 'Authentication required. Please sign in or check your access token.');
+          }
+          if (res.status === 403) {
+            throw new Error(payload.detail || 'Action not permitted in demonstration mode.');
+          }
+          if (res.status === 404) {
+            throw new Error(payload.detail || 'Requested resource not found.');
+          }
+          if (res.status === 429) {
+            const retrySec = (res.headers && res.headers.get('Retry-After')) || payload.retry_after_sec || 15;
+            const msg = payload.error_code === 'DEMO_SESSION_LIMIT_EXCEEDED'
+              ? 'Public demonstration is currently at capacity (20 active visitors). Please retry in ' + retrySec + 's.'
+              : (payload.detail || ('Too many requests. Please retry in ' + retrySec + 's.'));
+            const err = new Error(msg);
+            err.statusCode = 429;
+            err.retryAfter = retrySec;
+            throw err;
+          }
+          if (res.status === 502 || res.status === 503) {
+            throw new Error(payload.detail || 'Voice engine service is temporarily unavailable. Please retry in a moment.');
+          }
           throw new Error(payload.detail || ('HTTP ' + res.status));
         }
         return payload;
@@ -5387,6 +5423,30 @@
         renderSafetyAndPrivacy();
       }
 
+      async function syncDashboardIfIdle() {
+        if (document.hidden) return;
+        if (state.isListening || state.isOpeningMic || state.isSpeaking || state.isSubmittingTurn || state.isStartingSession) return;
+        if (state.isSyncing) return;
+        state.isSyncing = true;
+        try {
+          await loadOverview(false);
+        } catch (_) {
+        } finally {
+          state.isSyncing = false;
+        }
+      }
+
+      function startDashboardSync() {
+        if (state.syncTimer) clearInterval(state.syncTimer);
+        state.syncTimer = setInterval(syncDashboardIfIdle, 7000);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) syncDashboardIfIdle();
+        });
+        window.addEventListener('focus', () => {
+          syncDashboardIfIdle();
+        });
+      }
+
       async function refreshAll(syncLang) {
         try {
           const [health, patientsRes, telStatus, ttsStatus] = await Promise.all([
@@ -5616,13 +5676,9 @@
           try {
             state.activeAudio.onended = null;
             state.activeAudio.onerror = null;
+            state.activeAudio.onplaying = null;
             state.activeAudio.pause();
-            if (state.activeAudio !== state.playbackAudio) {
-              state.activeAudio.src = '';
-            } else {
-              state.activeAudio.removeAttribute('src');
-              state.activeAudio.load();
-            }
+            state.activeAudio.currentTime = 0;
           } catch (_) { }
           state.activeAudio = null;
         }
@@ -5742,6 +5798,15 @@
         const url = URL.createObjectURL(blob);
         const audio = state.playbackAudio || new Audio();
         state.playbackAudio = audio;
+        if (state.activeAudio && state.activeAudio !== audio) {
+          try {
+            state.activeAudio.onended = null;
+            state.activeAudio.onerror = null;
+            state.activeAudio.onplaying = null;
+            state.activeAudio.pause();
+            state.activeAudio.currentTime = 0;
+          } catch (_) { }
+        }
         audio.volume = 1.0;
         audio.muted = false;
         audio.src = url;
@@ -5806,6 +5871,12 @@
               renderVoiceDiagnostics();
             }
             return true;
+          }).catch((err) => {
+            if (mySeq === state.speechSeq) {
+              state.diag.playbackStatus = 'Play interrupted/pending gesture';
+              renderVoiceDiagnostics();
+            }
+            return false;
           });
         }
         return Promise.resolve(true);
@@ -7834,6 +7905,7 @@
       renderMicDiagnostics();
       refreshMicInventoryAndPermission();
       refreshAll(true);
+      startDashboardSync();
     })();
   </script>
 </body>

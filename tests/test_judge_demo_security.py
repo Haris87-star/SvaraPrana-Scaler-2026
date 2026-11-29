@@ -452,7 +452,7 @@ def test_forged_forwarded_ip_headers_cannot_bypass_rate_limits(demo_env, monkeyp
     # But because client connection is not from 10.0.0.1, get_client_ip falls back to direct IP ("testclient")
     hit_429 = False
     for i in range(65):
-        res = client.get("/api/system/health", headers={"X-Forwarded-For": f"198.51.100.{i}"})
+        res = client.get("/api/patients", headers={"X-Forwarded-For": f"198.51.100.{i}"})
         if res.status_code == 429:
             hit_429 = True
             break
@@ -683,3 +683,291 @@ def test_model_cache_seeding_without_network_download(tmp_path, monkeypatch):
     assert result["cached"] is True
     assert (dest_dir / "test" / "rel" / "weights.bin").is_file()
     assert (dest_dir / "test" / "rel" / "weights.bin").read_bytes() == b"Hello World\n"
+
+
+# -----------------------------------------------------------------------------
+# Test 22: Cookie-free health checks at full capacity return 200 and 0 sessions
+# -----------------------------------------------------------------------------
+def test_cookie_free_health_requests_at_full_capacity_return_200_and_allocate_zero_sessions(demo_env):
+    mgr = demo_sec.get_demo_session_manager()
+    # Seed 20 visitor sessions to reach full capacity
+    for i in range(20):
+        mgr.get_or_create_session(token=None, client_ip=f"10.200.1.{i}")
+    assert mgr.get_active_count() == 20
+
+    client = demo_env()
+    # Perform 100 cookie-free health checks
+    for _ in range(100):
+        res = client.get("/api/system/health")
+        assert res.status_code == 200
+        assert res.json()["status"] == "OPERATIONAL"
+        # Must not issue a session cookie
+        assert demo_sec.DEMO_COOKIE_NAME not in client.cookies
+
+    # Capacity and active sessions must remain strictly 20
+    assert mgr.get_active_count() == 20
+
+
+# -----------------------------------------------------------------------------
+# Test 23: Repeated cookie-free static and status requests allocate 0 sessions
+# -----------------------------------------------------------------------------
+def test_repeated_cookie_free_static_and_status_requests_allocate_zero_sessions(demo_env):
+    mgr = demo_sec.get_demo_session_manager()
+    assert mgr.get_active_count() == 0
+
+    client = demo_env()
+    exempt_paths = [
+        "/api/system/health",
+        "/api/models/status",
+        "/api/tts/status",
+        "/api/telephony/status",
+        "/manifest.json",
+        "/favicon.png",
+        "/service-worker.js",
+    ]
+
+    for path in exempt_paths:
+        for _ in range(3):
+            res = client.get(path)
+            assert res.status_code in (200, 304), f"Failed for path {path}: {res.status_code}"
+            assert demo_sec.DEMO_COOKIE_NAME not in client.cookies
+
+    # Must allocate zero sessions and zero databases
+    assert mgr.get_active_count() == 0
+    db_dir = demo_sec.get_demo_db_dir()
+    if os.path.exists(db_dir):
+        db_files = [f for f in os.listdir(db_dir) if f.startswith("demo_") and f.endswith(".db")]
+        assert len(db_files) == 0
+
+
+# -----------------------------------------------------------------------------
+# Test 24: 20 independent visitors work and 21st rejected with HTML or JSON
+# -----------------------------------------------------------------------------
+def test_20_independent_visitors_work_and_21st_rejected_with_html_or_json(demo_env, monkeypatch):
+    monkeypatch.setenv("SVARAPRANA_DEMO_MAX_ACTIVE_VISITORS", "20")
+    mgr = demo_sec.get_demo_session_manager()
+    assert mgr.get_active_count() == 0
+
+    # 20 distinct clients from different IPs
+    for i in range(20):
+        client = demo_env()
+        ip = f"198.51.100.{i+1}"
+        res = client.get("/api/patients", headers={"X-Forwarded-For": ip})
+        assert res.status_code == 200
+        token = client.cookies.get(demo_sec.DEMO_COOKIE_NAME)
+        assert token is not None
+
+    assert mgr.get_active_count() == 20
+
+    # 21st visitor - browser navigation (Accept: text/html)
+    client_21_browser = demo_env()
+    ip_21 = "198.51.100.21"
+    res_browser = client_21_browser.get("/", headers={"X-Forwarded-For": ip_21, "Accept": "text/html,application/xhtml+xml"})
+    assert res_browser.status_code == 429
+    assert res_browser.headers.get("Retry-After") == "15"
+    assert "text/html" in res_browser.headers.get("content-type", "")
+    assert "Public Demo is Currently Full" in res_browser.text
+    assert "हिंदी" in res_browser.text
+    assert "ಕನ್ನಡ" in res_browser.text
+    assert "தமிழ்" in res_browser.text
+    assert "తెలుగు" in res_browser.text
+
+    # 21st visitor - API request (Accept: application/json)
+    client_21_api = demo_env()
+    ip_22 = "198.51.100.22"
+    res_api = client_21_api.get("/api/patients", headers={"X-Forwarded-For": ip_22, "Accept": "application/json"})
+    assert res_api.status_code == 429
+    assert res_api.headers.get("Retry-After") == "15"
+    data = res_api.json()
+    assert data["status"] == "RATE_LIMITED"
+    assert data["error_code"] == "DEMO_SESSION_LIMIT_EXCEEDED"
+
+
+# -----------------------------------------------------------------------------
+# Test 25: Same visitor refresh does not allocate another session
+# -----------------------------------------------------------------------------
+def test_same_visitor_refresh_does_not_allocate_another_session(demo_env):
+    client = demo_env()
+    res1 = client.get("/", headers={"X-Forwarded-For": "192.168.10.50"})
+    assert res1.status_code == 200
+    token1 = client.cookies.get(demo_sec.DEMO_COOKIE_NAME)
+    assert token1 is not None
+
+    mgr = demo_sec.get_demo_session_manager()
+    assert mgr.get_active_count() == 1
+
+    # Refresh 10 times
+    for _ in range(10):
+        res = client.get("/", headers={"X-Forwarded-For": "192.168.10.50"})
+        assert res.status_code == 200
+        assert client.cookies.get(demo_sec.DEMO_COOKIE_NAME) == token1
+
+    # Call API with same cookie
+    res_api = client.get("/api/patients", headers={"X-Forwarded-For": "192.168.10.50"})
+    assert res_api.status_code == 200
+    assert mgr.get_active_count() == 1
+
+    # Verify only 1 database file exists
+    db_dir = demo_sec.get_demo_db_dir()
+    db_files = [f for f in os.listdir(db_dir) if f.startswith("demo_") and f.endswith(".db")]
+    assert len(db_files) == 1
+
+
+# -----------------------------------------------------------------------------
+# Test 26: Independent browsers on the same IP receive distinct sessions & isolated records
+# -----------------------------------------------------------------------------
+def test_two_independent_browsers_on_same_ip_receive_distinct_sessions_and_isolated_records(demo_env):
+    shared_public_ip = "203.0.113.88"
+    mgr = demo_sec.get_demo_session_manager()
+
+    # Browser 1 visits from shared IP
+    browser_1 = demo_env()
+    res1 = browser_1.get("/", headers={"X-Forwarded-For": shared_public_ip})
+    assert res1.status_code == 200
+    token_1 = browser_1.cookies.get(demo_sec.DEMO_COOKIE_NAME)
+    assert token_1 is not None
+
+    # Browser 2 visits from the EXACT SAME shared IP (e.g. office Wi-Fi / NAT router)
+    browser_2 = demo_env()
+    res2 = browser_2.get("/", headers={"X-Forwarded-For": shared_public_ip})
+    assert res2.status_code == 200
+    token_2 = browser_2.cookies.get(demo_sec.DEMO_COOKIE_NAME)
+    assert token_2 is not None
+
+    # MUST receive distinct tokens and distinct sessions!
+    assert token_1 != token_2, "Two independent browsers on the same IP must never share a session token"
+
+    sess_1 = mgr.get_session(token_1)
+    sess_2 = mgr.get_session(token_2)
+    assert sess_1 is not None and sess_2 is not None
+    assert sess_1.visitor_id != sess_2.visitor_id
+    assert sess_1.db_path != sess_2.db_path, "Independent visitors must have separate isolated SQLite databases"
+
+    # Browser 1 starts session and confirms medication
+    pat_res1 = browser_1.get("/api/patients", headers={"X-Forwarded-For": shared_public_ip})
+    pid_1 = pat_res1.json()["patients"][0]["id"]
+    st_1 = browser_1.post("/api/voice/session/start", json={"patient_id": pid_1, "language": "en"}, headers={"X-Forwarded-For": shared_public_ip})
+    s_id_1 = st_1.json()["session_id"]
+    turn_1 = browser_1.post(
+        f"/api/voice/session/{s_id_1}/turn",
+        json={"transcript": "Yes I took my morning medicine", "language": "en"},
+        headers={"X-Forwarded-For": shared_public_ip},
+    )
+    assert turn_1.status_code == 200
+
+    # Verify Browser 1's overview has confirmed medicine
+    ov_1 = browser_1.get(f"/api/patients/{pid_1}/overview", headers={"X-Forwarded-For": shared_public_ip})
+    b1_confirmed = [m for m in ov_1.json()["medications"] if m.get("adherence_state") == "CONFIRMED_TAKEN"]
+    assert len(b1_confirmed) >= 1
+
+    # Browser 2 checks overview on the same IP: must remain completely unmodified (0 confirmed)
+    pat_res2 = browser_2.get("/api/patients", headers={"X-Forwarded-For": shared_public_ip})
+    pid_2 = pat_res2.json()["patients"][0]["id"]
+    ov_2 = browser_2.get(f"/api/patients/{pid_2}/overview", headers={"X-Forwarded-For": shared_public_ip})
+    b2_confirmed = [m for m in ov_2.json()["medications"] if m.get("adherence_state") == "CONFIRMED_TAKEN"]
+    assert len(b2_confirmed) == 0, "Browser 2 must never observe Browser 1's medication records even on the same IP"
+
+
+# -----------------------------------------------------------------------------
+# Test 27: Expired visitor session releases capacity safely and cleans up files
+# -----------------------------------------------------------------------------
+def test_expired_visitor_session_releases_capacity_safely(demo_env, monkeypatch):
+    monkeypatch.setenv("SVARAPRANA_DEMO_MAX_ACTIVE_VISITORS", "20")
+    mgr = demo_sec.get_demo_session_manager()
+
+    # Seed 20 sessions
+    sessions = []
+    for i in range(20):
+        s, _ = mgr.get_or_create_session(token=None, client_ip=f"192.168.20.{i}")
+        sessions.append(s)
+    assert mgr.get_active_count() == 20
+
+    # Simulate expiration on 5 sessions by backdating timestamps
+    for s in sessions[:5]:
+        s.last_active_at = time.monotonic() - 3600.0  # Expired
+        s.created_at = time.monotonic() - 7200.0
+
+    # 21st visitor now arrives - should trigger cleanup and succeed
+    client_new = demo_env()
+    res = client_new.get("/api/patients", headers={"X-Forwarded-For": "192.168.20.99"})
+    assert res.status_code == 200
+    assert client_new.cookies.get(demo_sec.DEMO_COOKIE_NAME) is not None
+
+    # Active count should be 15 + 1 = 16
+    assert mgr.get_active_count() == 16
+
+    # Verify that the 5 expired DB files were removed
+    db_dir = demo_sec.get_demo_db_dir()
+    db_files = [f for f in os.listdir(db_dir) if f.startswith("demo_") and f.endswith(".db")]
+    assert len(db_files) == 16
+
+
+# -----------------------------------------------------------------------------
+# Test 28: Favicon ICO and PNG routes accessible without session or 404
+# -----------------------------------------------------------------------------
+def test_favicon_ico_and_png_routes_accessible_without_session_or_404(demo_env):
+    mgr = demo_sec.get_demo_session_manager()
+    client = demo_env()
+
+    # /favicon.ico must return 200, not 404
+    res_ico = client.get("/favicon.ico")
+    assert res_ico.status_code == 200
+    assert "image/" in res_ico.headers.get("content-type", "")
+    assert demo_sec.DEMO_COOKIE_NAME not in client.cookies
+
+    # /favicon.png must return 200
+    res_png = client.get("/favicon.png")
+    assert res_png.status_code == 200
+    assert "image/png" in res_png.headers.get("content-type", "")
+    assert demo_sec.DEMO_COOKIE_NAME not in client.cookies
+
+    # Zero sessions allocated
+    assert mgr.get_active_count() == 0
+
+
+# -----------------------------------------------------------------------------
+# Test 29: Overview synchronization isolation between distinct visitors
+# -----------------------------------------------------------------------------
+def test_overview_polling_isolation_between_visitors_without_leakage(demo_env):
+    client_a = demo_env()
+    client_b = demo_env()
+
+    # Visitor A and B get sessions
+    res_a = client_a.get("/api/patients", headers={"X-Forwarded-For": "192.168.1.1"})
+    assert res_a.status_code == 200
+    pid_a = res_a.json()["patients"][0]["id"]
+
+    res_b = client_b.get("/api/patients", headers={"X-Forwarded-For": "192.168.1.2"})
+    assert res_b.status_code == 200
+    pid_b = res_b.json()["patients"][0]["id"]
+
+    # Initial overview for B has all meds pending
+    ov_b0 = client_b.get(f"/api/patients/{pid_b}/overview", headers={"X-Forwarded-For": "192.168.1.2"})
+    assert ov_b0.status_code == 200
+    assert "no-store" in ov_b0.headers.get("cache-control", "")
+    b0_meds = ov_b0.json()["medications"]
+    b0_confirmed = [m for m in b0_meds if m.get("adherence_state") == "CONFIRMED_TAKEN"]
+    assert len(b0_confirmed) == 0
+
+    # Visitor A starts session and confirms medication
+    st_a = client_a.post("/api/voice/session/start", json={"patient_id": pid_a, "language": "en"}, headers={"X-Forwarded-For": "192.168.1.1"})
+    assert st_a.status_code == 200
+    sess_id_a = st_a.json()["session_id"]
+    turn_a = client_a.post(
+        f"/api/voice/session/{sess_id_a}/turn",
+        json={"transcript": "Yes I took my morning medicine", "language": "en"},
+        headers={"X-Forwarded-For": "192.168.1.1"},
+    )
+    assert turn_a.status_code == 200
+
+    # Visitor A's overview reflects confirmed dose
+    ov_a = client_a.get(f"/api/patients/{pid_a}/overview", headers={"X-Forwarded-For": "192.168.1.1"})
+    assert ov_a.status_code == 200
+    a_confirmed = [m for m in ov_a.json()["medications"] if m.get("adherence_state") == "CONFIRMED_TAKEN"]
+    assert len(a_confirmed) >= 1
+
+    # Visitor B polls overview: must remain completely unmodified
+    ov_b1 = client_b.get(f"/api/patients/{pid_b}/overview", headers={"X-Forwarded-For": "192.168.1.2"})
+    assert ov_b1.status_code == 200
+    b1_confirmed = [m for m in ov_b1.json()["medications"] if m.get("adherence_state") == "CONFIRMED_TAKEN"]
+    assert len(b1_confirmed) == 0, "Visitor B's overview must never leak Visitor A's confirmed medication"

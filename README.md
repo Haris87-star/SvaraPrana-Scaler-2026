@@ -99,33 +99,68 @@ SvaraPrana uses a unified minimalist **Voice of Care** emblem — a champagne-go
 
 ---
 
-## 4. System Requirements, Setup & Android Builds
+## 4. System Requirements, Setup & Docker Deployments
 
 ### System Requirements
 - **CPU / GPU**: CPU-only compatible (`x86_64` / ARM64); **no GPU required**.
-- **Memory**: `>= 2 GiB` container allocation (`mem_limit: 2048m` verified in Docker Compose; `>= 4 GB` host RAM recommended).
-- **Disk Space**: `~935 MB` (`934.99 MB`) for verified `model_cache/` + `~6.6 MB` tracked source/fonts (plus Docker layers / local Android build caches when compiling APKs).
+- **Memory**: `>= 2 GiB` container allocation (`mem_limit: 2048m` in private Compose; `3072m` in demo Compose; `>= 4 GB` host RAM recommended).
+- **Disk Space**: `~935 MB` (`934.99 MB`) for verified `model_cache/` + `~6.6 MB` tracked source/fonts.
 - **Software**: Docker & Docker Compose v2 **or** Python `3.12+`; Chrome/Edge/Firefox; microphone hardware; optional Flutter SDK (`>= 3.7.0`), JDK 17/21, AGP `9.3.1`, Gradle `9.5.0`, and Kotlin `2.4.20`.
 
-### Quick Start with Docker Compose
+### Secret-Free Startup
+SvaraPrana runs **100% offline out of the box with zero external secrets or cloud accounts required**. No OpenAI, Anthropic, Twilio, Exotel, or Sarvam API keys are required. All STT and TTS neural models run strictly on local CPU via ONNX Runtime and CTranslate2.
+
+### First-Run Model Download
+Before first offline execution, download the verified 5-language ONNX/CTranslate2 model weights (`~935 MB` total):
 ```bash
-cp .env.example .env                     # Optional; defaults work with zero secrets
-python scripts/setup_models.py --verify-only   # If ./model_cache is already populated (~935 MB)
-docker compose up --build
+python scripts/setup_models.py                 # Downloads & verifies SHA-256 checksums into ./model_cache
+python scripts/setup_models.py --verify-only   # Confirms all 5 models are valid and ready
 ```
 
-- **Web Application**: `http://localhost:8010` (or QA replica `http://127.0.0.1:8011` when launched via `-p svaraprana-phase7-qa`)
-- **API & Swagger Docs**: `http://localhost:8010/docs`
-- **System & Model Health**: `http://localhost:8010/api/system/health` · `/api/models/status`
-- **Deterministic Demo Reset** (restores Amma Savithri's 3 medications at `8 / 14 / 18` tablets and clears test session logs cleanly):
-  ```bash
-  docker exec svaraprana-backend python scripts/reset_demo.py   # or locally: python scripts/reset_demo.py
-  ```
+### One-Command Docker Startup
+
+**Option A: Private Deployment (Standard Port 8010)**
+```bash
+docker compose up --build
+```
+- **Web Interface**: `http://localhost:8010`
+- **Swagger API Docs**: `http://localhost:8010/docs`
+- **Health Check**: `http://localhost:8010/api/system/health`
+
+**Option B: Secure Anonymous Public Judge Demo (Port 8012)**
+```bash
+docker compose -f docker-compose.judge-demo.yml up --build
+```
+- **Demo Web Interface**: `http://localhost:8012` (or public reverse-proxy domain)
+- **Features**: Isolated per-visitor SQLite database, cryptographically random sessions, rate limits, allowlisted routes, and 20-visitor capacity cap with automatic session expiration.
+- **Model Cache Seeding**: Reuses `./model_cache` read-only mount to initialize `./model_cache-demo` without re-downloading.
+
+### Environment Variable Reference
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `SVARAPRANA_JUDGE_DEMO` | `false` | Enables secure anonymous visitor isolation, ephemeral DBs, and allowlist. |
+| `SVARAPRANA_DEMO_MAX_ACTIVE_VISITORS` | `20` | Maximum simultaneous active judge demo visitor sessions. |
+| `SVARAPRANA_DEMO_IDLE_EXPIRY_SEC` | `1200` | Inactivity expiry before visitor session cleanup (20 minutes). |
+| `SVARAPRANA_STT_THREADS` | `2` | CPU thread count for Faster-Whisper and IndicConformer inference. |
+| `SVARAPRANA_ORT_THREADS` | `2` | ONNX Runtime intra-op thread count for VITS Rasa 13 and Kokoro. |
+| `SVARAPRANA_TRUSTED_PROXIES` | `127.0.0.1,::1` | Comma-separated list of trusted upstream reverse-proxy IPs (e.g. Caddy/Docker gateway). |
+| `SVARAPRANA_ALLOWED_ORIGINS` | `http://localhost:8010` | CORS permitted origins for browser state-changing requests. |
+| `SVARAPRANA_DB_PATH` | `/app/data/svarapraana.db` | Primary persistent SQLite database path for private deployment. |
+| `SVARAPRANA_MODEL_CACHE_DIR` | `/app/model_cache` | Writable directory storing downloaded speech model weights. |
+| `SVARAPRANA_MODEL_CACHE_SEED_DIR` | *None* | Optional read-only seed cache to copy weights from on startup. |
+| `SVARAPRANA_SARVAM_ENABLED` | `false` | Cloud API fallback toggle (disabled by default for 100% offline autonomy). |
+
+### Deterministic Demo Reset
+Restores Amma Savithri's 3 baseline medications (`8 / 14 / 18` tablets) and clears adherence logs cleanly:
+```bash
+docker exec svaraprana-backend python scripts/reset_demo.py   # or locally: python scripts/reset_demo.py
+```
 
 ### Android APK Security & Build Configuration (Flutter Client)
 - **Debug Builds** (`src/debug/res/xml/network_security_config.xml`) permit local LAN HTTP (`cleartextTrafficPermitted="true"`) for development and `adb reverse` testing.
 - **Release Builds** (`src/main/res/xml/network_security_config.xml`) enforce **HTTPS-only** (`cleartextTrafficPermitted="false"`).
-- Verified build commands using AGP `9.3.1` / Gradle `9.5.0` (**without** `--android-skip-build-dependency-validation`):
+- Verified build commands using AGP `9.3.1` / Gradle `9.5.0`:
 
 ```bash
 flutter analyze --no-fatal-infos
@@ -135,39 +170,38 @@ flutter build apk --release --dart-define=SVARAPRANA_API_URL=https://<YOUR_HTTPS
 adb install -r build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-*Note: Phase 7.2 adaptive launcher icons and deep-forest splash branding are staged cleanly in source (`android/app/src/main/res/`, `lib/main.dart`, `pubspec.yaml`) for the single final Phase 7.3 APK build; physical Android re-acceptance on the rebuilt Phase 7.3 APK will be completed after that build.*
-
 ---
 
-## 5. Verification Commands & Latest Observed Results
+## 5. Verification Commands & Latest Verified Results
 
 ```bash
 python build_index.py                          # Syncs public/ & validates JS syntax via Node
 python scripts/setup_models.py --verify-only   # Confirms all 5 local models pass SHA-256 checks
-python -m pytest -v                            # 84-test backend, scheduler, 5-lang safety & API suite
-python verify_all.py                           # 6-stage DSP, NLU, escalation, FastAPI & asset check
-ruff check --select E9,F server.py voice storage dsp scripts tests verify_all.py build_index.py
-python -W error::SyntaxWarning -m compileall -q server.py voice storage dsp scripts tests verify_all.py build_index.py
-docker compose config -q                       # Validates Compose YAML schema
-flutter analyze --no-fatal-infos               # Static Dart analysis (only pre-existing Material import infos)
-flutter test                                   # 8 Flutter widget, scheduling/overflow & API tests
+python -m pytest tests/ -v                     # 115-test complete backend, scheduler, safety & security suite
+python verify_all.py                           # 7-stage DSP, NLU, escalation, FastAPI & judge demo check
+docker compose -f docker-compose.yml config    # Validates private Compose YAML
+docker compose -f docker-compose.judge-demo.yml config  # Validates judge demo Compose YAML
+flutter analyze --no-fatal-infos               # Static Dart analysis
+flutter test                                   # 20 Flutter widget, scheduling & authentication security tests
 ```
 
-### Measured Highlights & Responsive Verification
-- **5-Language Safety & Scheduling Matrix (`pytest`)**: Covers uncertain/negative/wrong-medication/unrelated-chatter gating, concurrent double-decrement prevention, atomic `CORRECT_PREVIOUS` stock reversal, timezone conversion (`UTC -> Asia/Kolkata`), midnight rollover, pairwise-disjoint routine windows, `30m early / 60m post-grace` boundary classification (`07:30–09:00` due, `09:01+` overdue), and no premature Afternoon/Night questioning after Morning completion.
-- **Responsive Web Layout Audit (Headless Chrome CDP)**: Verified across **`320, 360, 390, 412, 430, 768, 1280 px`**, all **5 workspace tabs**, all **5 languages** (`kn, ta, te, hi, en`), open disclosure panels, and **`1.35x` root font scaling** with **`0` overflowing DOM elements**.
-- **Phase 7 Docker CPU Benchmarks (`2 vCPU / 2048 MiB`)**:
-  - Cold startup UI ready in **`9.7 s`** (`~453.3 s` full download + SHA-256 verify + prewarm); cached restart ready & prewarmed in **`18.43 s`**.
-  - Peak RSS during concurrency saturation stress: **`1.888 GiB / 2.000 GiB`** (steady state `1.48–1.51 GiB`, zero OOM kills); `7/8` concurrent requests completed, `1/8` cleanly returned `HTTP 503 VOICE_ENGINE_BUSY`.
-  - Phase 7 CPU-only 5-language median E2E turnaround (`25/25 CONFIRM_TAKEN`): **`te` `2786 ms`**, **`kn` `3729 ms`**, **`ta` `4646 ms`**, **`hi` `5580 ms`**, **`en` `7582 ms`** (followed in Phase 7.1 by reduced desktop/Android endpointing hold, pooled HTTP keep-alive, and single-roundtrip inline base64 TTS delivery).
+### Verified Test Results Summary
+- **Backend Test Suite (`pytest tests/`)**: **113 passed, 2 skipped, 0 failed** across 115 test cases (covering timezone math, pairwise disjoint routine windows, blister-pack velocity reconciliation, atomic stock deduction, and 5-language voice turn evaluation).
+- **Judge Demo Security Suite (`pytest tests/test_judge_demo_security.py`)**: **33/33 passed (100%)** (verifying stateless route exemptions, 100 cookie-free health checks at full capacity, 20-visitor isolation, localized HTML 429 capacity fallback, untrusted proxy header rejection, expired DB deletion, and cross-visitor overview isolation).
+- **System Verification (`verify_all.py`)**: **7/7 stages passed with 0 errors**.
+- **Flutter Client Suite (`flutter test`)**: **20/20 passed** (verifying quiet luxury theme tokens, zero RenderFlex overflow across phone/tablet widths, independent caregiver language selection, and origin-isolated authentication security).
+- **Web Asset & PWA Parity**: Byte-for-byte synchronization verified between `index.html` and `public/index.html` with zero syntax warnings.
 
 ---
 
-## 6. Known Limitations & Safety Boundaries
-1. **CPU-Only Whisper Turnaround**: On 2 CPU vCPUs, `Systran/faster-whisper-small` (`beam_size=5`) + multi-sentence neural TTS (`ta`, `hi`, `en`) remains noticeably slower than GPU inference, especially on long spoken replies.
-2. **Greedy CTC Decoding (`kn`, `te`)**: IndicConformer INT8 ONNX decodes without an external statistical/KenLM language model; heavy ambient noise can lower transcription precision (safely held at `PENDING_CONFIRMATION`).
-3. **PSTN Calling Is Planned (Not Active)**: `telephony/gateway.py` and `/api/telephony/call` operate in `VOICE_DEMO_MODE` for browser/app microphone interaction until Twilio/Exotel credentials and an HTTPS webhook (`PUBLIC_BASE_URL`) are provisioned.
-4. **Non-Clinical Signal Boundaries**: Acoustic metrics (`F0`, `RMS dBFS`, `SNR`, `HNR`, pause cadence) assess voice signal clarity only and **never** diagnose medical conditions or detect deception; the `108` emergency action logs simulated drills only (`SIMULATED_ONLY`) and never dials real emergency services.
+## 6. Known Limitations, Honest Prior Work & Safety Boundaries
+
+1. **Demonstrator Prototype Notice (Non-Clinical)**: SvaraPrana is a software engineering demonstration created for the Scaler × Wispr Flow Hackathon 2026. **It is NOT an approved medical device, certified clinical decision support system, or emergency response utility.** It does NOT diagnose medical conditions, prescribe medication dosages, or detect psychological deception.
+2. **CPU-Only Whisper Turnaround**: On a 2 vCPU machine without AVX-512 or GPU acceleration, `Systran/faster-whisper-small` (`beam_size=5`) + neural TTS (`ta`, `hi`, `en`) exhibits higher turnaround latency than cloud GPUs (`~2.8–5.5 s` median turn).
+3. **Greedy CTC Decoding (`kn`, `te`)**: IndicConformer INT8 ONNX decodes via greedy CTC without an external KenLM language model; heavy ambient background noise can reduce transcription confidence (safely held at `PENDING_CONFIRMATION`).
+4. **PSTN Telephony Simulated**: `/api/telephony/call` operates in `VOICE_DEMO_MODE` for browser and app microphone simulation; production PSTN calls require valid Twilio or Exotel credentials.
+5. **Simulated Emergency Dispatch**: The `108` emergency drill records an audit event tagged `SIMULATED_ONLY` and **never dials actual emergency services**.
+6. **Prior Work & Hygiene Disclosure**: SvaraPrana originated as an earlier prototype (`Saarthix Hackathon-Svaaraprana`) and was rewritten and expanded for this competition with 5 local offline neural models, atomic SQLite adherence, PWA/Flutter cross-platform clients, and secure judge demonstration isolation. Organizers permit iteration on prior projects; final eligibility remains subject to organizer rules. Historical binaries (`*.apk`, `*.db`) were cleanly filtered from git history.
 
 ---
 

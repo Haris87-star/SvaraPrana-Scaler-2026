@@ -28,7 +28,7 @@ import uuid
 from typing import Any, Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from fastapi import Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from storage.db import DatabaseManager, set_current_visitor_db
 
@@ -360,14 +360,30 @@ class DemoSessionManager:
     """
     Manages active anonymous visitor sessions, bound per-visitor SQLite databases,
     session lifecycle, eviction, and safe filesystem cleanup.
+    Independent visitors sharing the same IP receive distinct sessions and isolated databases.
     """
 
     def __init__(self) -> None:
         self._sessions_by_token: Dict[str, VisitorSession] = {}
         self._sessions_by_id: Dict[str, VisitorSession] = {}
         self._lock = threading.RLock()
+        self.clean_stale_databases_on_startup()
 
-    def get_session(self, token: Optional[str]) -> Optional[VisitorSession]:
+    def clean_stale_databases_on_startup(self) -> None:
+        """Removes any stale visitor databases left over from previous unclean process terminations."""
+        try:
+            db_dir = get_demo_db_dir()
+            if os.path.isdir(db_dir):
+                for fname in os.listdir(db_dir):
+                    if fname.startswith("demo_") and (fname.endswith(".db") or fname.endswith(".db-wal") or fname.endswith(".db-shm")):
+                        try:
+                            os.remove(os.path.join(db_dir, fname))
+                        except OSError:
+                            pass
+        except Exception:
+            pass
+
+    def get_session(self, token: Optional[str], touch: bool = True) -> Optional[VisitorSession]:
         if not token:
             return None
         with self._lock:
@@ -378,23 +394,28 @@ class DemoSessionManager:
                 session.marked_for_deletion = True
                 self._safe_cleanup_session_locked(session)
                 return None
-            session.touch()
+            if touch:
+                session.touch()
             return session
 
     def get_or_create_session(
         self,
         token: Optional[str],
         client_ip: str,
+        *,
+        touch: bool = True,
     ) -> Tuple[VisitorSession, bool]:
         """
         Returns (session, is_new).
-        Raises HTTPException(429) if visitor capacity is reached or session creation limit exceeded.
+        Raises DemoCapacityExceeded or DemoRateLimitExceeded if limits are reached.
+        Every visitor without a valid cookie receives an independent cryptographic session and database.
         """
         with self._lock:
-            # 1. Try existing valid session
-            existing = self.get_session(token)
-            if existing is not None:
-                return existing, False
+            # 1. Try existing valid session by token
+            if token:
+                existing = self.get_session(token, touch=touch)
+                if existing is not None:
+                    return existing, False
 
             # 2. Cleanup any expired sessions before evaluating capacity
             self._cleanup_expired_locked()
@@ -413,7 +434,7 @@ class DemoSessionManager:
             if len(self._sessions_by_token) >= max_visitors:
                 raise DemoCapacityExceeded(
                     status_code=429,
-                    detail="Public demonstration is currently at maximum visitor capacity (20 active visitors). "
+                    detail=f"Public demonstration is currently at maximum visitor capacity ({max_visitors} active visitors). "
                            "Please try again shortly.",
                     retry_after=15.0,
                 )
@@ -478,8 +499,9 @@ class DemoSessionManager:
     def finish_request(self, session: VisitorSession) -> None:
         with self._lock, session.lock:
             session.active_requests = max(0, session.active_requests - 1)
-            if session.marked_for_deletion and session.active_requests == 0:
-                self._safe_cleanup_session_locked(session)
+            if session.active_requests == 0:
+                if session.marked_for_deletion:
+                    self._safe_cleanup_session_locked(session)
 
     def clear_all(self) -> None:
         """Closes and deletes all sessions and their database files."""
@@ -495,6 +517,7 @@ class DemoSessionManager:
                             pass
             self._sessions_by_token.clear()
             self._sessions_by_id.clear()
+            self.clean_stale_databases_on_startup()
 
 
 _DEMO_SESSIONS = DemoSessionManager()
@@ -548,12 +571,15 @@ _ALLOWED_EXACT_ROUTES: Set[Tuple[str, str]] = {
     ("GET", "/"),
     ("GET", "/index.html"),
     ("GET", "/favicon.png"),
+    ("GET", "/favicon.ico"),
     ("GET", "/manifest.json"),
     ("GET", "/manifest.webmanifest"),
     ("GET", "/service-worker.js"),
     ("GET", "/api/system/health"),
     ("GET", "/api/models/status"),
+    ("GET", "/api/system/models/status"),
     ("GET", "/api/tts/status"),
+    ("GET", "/api/system/tts/status"),
     ("GET", "/api/telephony/status"),
     ("GET", "/api/patients"),
     ("GET", "/api/medications"),
@@ -569,6 +595,243 @@ _ALLOWED_EXACT_ROUTES: Set[Tuple[str, str]] = {
     ("POST", "/api/stt/transcribe"),
     ("POST", "/api/dsp/analyze"),
 }
+
+_EXEMPT_EXACT_ROUTES: Set[str] = {
+    "/api/system/health",
+    "/api/models/status",
+    "/api/system/models/status",
+    "/api/tts/status",
+    "/api/system/tts/status",
+    "/api/telephony/status",
+    "/favicon.png",
+    "/favicon.ico",
+    "/manifest.json",
+    "/manifest.webmanifest",
+    "/service-worker.js",
+}
+
+_EXEMPT_PREFIXES: Tuple[str, ...] = (
+    "/assets/",
+    "/static/",
+    "/public/",
+)
+
+
+def is_session_exempt_route(method: str, norm_path: str) -> bool:
+    """
+    Returns True for stateless static, asset, and status endpoints that must NEVER
+    allocate visitor sessions, databases, or refresh session expiry.
+    """
+    if method != "GET":
+        return False
+    if norm_path in _EXEMPT_EXACT_ROUTES:
+        return True
+    return norm_path.startswith(_EXEMPT_PREFIXES)
+
+
+def is_intentional_entry_route(method: str, norm_path: str) -> bool:
+    """
+    Returns True for primary web application entrypoints where an anonymous
+    visitor session should be established if not already present.
+    """
+    return method == "GET" and norm_path in ("/", "/index.html")
+
+
+CAPACITY_HTML_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SvaraPrana • Demo at Capacity</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: rgba(17, 24, 39, 0.9);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #10b981;
+      --accent-glow: rgba(16, 185, 129, 0.15);
+      --gold: #d4af37;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 1.25rem;
+      max-width: 32rem;
+      width: 100%;
+      padding: 2.25rem;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5), 0 0 40px var(--accent-glow);
+      text-align: center;
+      backdrop-filter: blur(12px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .brand-mark {
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 0.625rem;
+      background: linear-gradient(135deg, #10b981, #047857);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 1.15rem;
+    }
+    .brand-name {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      background: rgba(212, 175, 55, 0.15);
+      border: 1px solid rgba(212, 175, 55, 0.3);
+      color: var(--gold);
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 1.25rem;
+    }
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.3;
+      margin-bottom: 0.75rem;
+    }
+    p {
+      color: var(--text-muted);
+      font-size: 0.9375rem;
+      line-height: 1.6;
+      margin-bottom: 1.5rem;
+    }
+    .lang-grid {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 0.75rem;
+      padding: 1rem;
+      text-align: left;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .lang-grid strong {
+      color: var(--text);
+    }
+    .retry-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .timer {
+      font-size: 0.875rem;
+      color: var(--text-muted);
+    }
+    .timer span {
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent);
+      color: #042f2e;
+      font-weight: 600;
+      padding: 0.75rem 1.75rem;
+      border-radius: 0.75rem;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9375rem;
+      transition: all 0.15s ease;
+      width: 100%;
+    }
+    .btn:hover {
+      background: #34d399;
+      transform: translateY(-1px);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="brand-mark">स्व</div>
+      <div class="brand-name">SvaraPrana • स्वरप्राण</div>
+    </div>
+    <div class="badge">Demonstration at Capacity</div>
+    <h1>Public Demo is Currently Full</h1>
+    <p>The interactive demonstration is hosting the maximum number of simultaneous visitors (20). Sessions refresh automatically after inactivity. Please wait a moment.</p>
+
+    <div class="lang-grid">
+      <div><strong>हिंदी:</strong> प्रदर्शन अधिकतम क्षमता (20) पर है। कृपया प्रतीक्षा करें।</div>
+      <div><strong>ಕನ್ನಡ:</strong> ಡೆಮೊ ಗರಿಷ್ಠ ಸಾಮರ್ಥ್ಯದಲ್ಲಿದೆ (20). ದಯವಿಟ್ಟು ಕಾಯಿರಿ.</div>
+      <div><strong>தமிழ்:</strong> செயல்விளக்கம் முழு கொள்ளளவில் உள்ளது (20). காத்திருக்கவும்.</div>
+      <div><strong>తెలుగు:</strong> డెమో గరిష్ట పరిమితిలో ఉంది (20). వేచి ఉండండి.</div>
+    </div>
+
+    <div class="retry-box">
+      <div class="timer">Auto-retrying in <span id="countdown">15</span> seconds...</div>
+      <button class="btn" onclick="window.location.reload()">Retry Now</button>
+    </div>
+  </div>
+  <script>
+    let sec = 15;
+    const el = document.getElementById('countdown');
+    const iv = setInterval(() => {
+      sec--;
+      if (el) el.textContent = sec;
+      if (sec <= 0) {
+        clearInterval(iv);
+        window.location.reload();
+      }
+    }, 1000);
+  </script>
+</body>
+</html>"""
+
+
+def get_capacity_html_response(retry_after: float = 15.0) -> Response:
+    return HTMLResponse(
+        content=CAPACITY_HTML_PAGE,
+        status_code=429,
+        headers={
+            "Retry-After": str(int(retry_after)),
+            "Cache-Control": "no-store, no-cache, must-revalidate, private",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+def is_browser_html_request(request: Request) -> bool:
+    accept = request.headers.get("accept", "").lower()
+    norm_path = normalize_path(request.url.path)
+    return norm_path in ("/", "/index.html") and ("text/html" in accept or "*/*" in accept or not accept)
 
 _ALLOWED_PREFIX_ROUTES: List[Tuple[str, str]] = [
     ("GET", "/static/"),
@@ -758,12 +1021,14 @@ class JudgeDemoBodyLimitMiddleware:
 async def judge_demo_security_middleware(request: Request, call_next: Callable) -> Response:
     """
     Orchestrates Judge Demo security invariants:
-    - Path allowlist enforcement
+    - Path allowlist enforcement (deny-by-default)
     - Same-origin state-change verification
-    - IP rate limiting
-    - Anonymous visitor session resolution and cookie issuance
+    - Stateless route exemption (health, status, assets never touch sessions or DBs)
+    - Public IP rate limiting
+    - Anonymous visitor session resolution and cookie issuance on entry/dependent requests
     - Per-visitor & global inference rate limits
     - Ephemeral SQLite database binding
+    - Friendly localized HTML capacity page on 429 for browser navigation
     - Cache-Control no-store headers
     """
     if not is_judge_demo_mode():
@@ -775,12 +1040,12 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
 
     path = request.url.path
     method = request.method
+    norm_path = normalize_path(path)
 
     # 2. Strict Allowlist check (Deny-by-default)
     if not is_route_permitted(method, path):
-        norm = normalize_path(path)
         # Block docs and downloads with 404 to avoid route discovery
-        if norm in ("/docs", "/redoc", "/openapi.json", "/openapi.yaml") or norm.startswith("/download") or norm.endswith(".pdf"):
+        if norm_path in ("/docs", "/redoc", "/openapi.json", "/openapi.yaml") or norm_path.startswith("/download") or norm_path.endswith(".pdf"):
             return JSONResponse(status_code=404, content={"detail": "Not found"})
         return JSONResponse(
             status_code=403,
@@ -802,10 +1067,41 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
             },
         )
 
-    # 4. Resolve client IP and check IP rate limit
+    # 4. Resolve client IP
     client_ip = get_client_ip(request)
+
+    # 5. Route category dispatch
+    # Category A: Session-exempt routes (health, status, static assets)
+    # MUST NEVER create visitor sessions, databases, or refresh session expiry
+    if is_session_exempt_route(method, norm_path):
+        # Docker health check is completely independent of public IP rate limits and visitor capacity
+        if norm_path != "/api/system/health":
+            allowed_ip, retry_after = _IP_LIMITERS.check_request(client_ip)
+            if not allowed_ip:
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": str(int(retry_after))},
+                    content={
+                        "status": "RATE_LIMITED",
+                        "error_code": "IP_RATE_LIMIT_EXCEEDED",
+                        "detail": f"Rate limit exceeded for this IP. Please wait {int(retry_after)} seconds.",
+                        "retry_after_sec": int(retry_after),
+                    },
+                )
+
+        # Pass through with NO session allocation, NO database creation, and NO session touch
+        response = await call_next(request)
+        if norm_path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
+
+    # Non-exempt routes enforce public IP rate limiting
     allowed_ip, retry_after = _IP_LIMITERS.check_request(client_ip)
     if not allowed_ip:
+        if is_browser_html_request(request):
+            return get_capacity_html_response(retry_after=retry_after)
         return JSONResponse(
             status_code=429,
             headers={"Retry-After": str(int(retry_after))},
@@ -817,27 +1113,76 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
             },
         )
 
-    # 5. Resolve or create anonymous visitor session
     token = request.cookies.get(DEMO_COOKIE_NAME)
     session_manager = get_demo_session_manager()
 
-    try:
-        session, is_new = session_manager.get_or_create_session(token, client_ip)
-    except DemoRateLimitExceeded as exc:
-        return JSONResponse(
-            status_code=exc.status_code,
-            headers={"Retry-After": str(int(exc.retry_after))},
-            content={
-                "status": "RATE_LIMITED",
-                "error_code": "DEMO_SESSION_LIMIT_EXCEEDED",
-                "detail": exc.detail,
-                "retry_after_sec": int(exc.retry_after),
-            },
-        )
+    # Category B: Intentional application entry (GET / or GET /index.html)
+    if is_intentional_entry_route(method, norm_path):
+        session = session_manager.get_session(token, touch=True)
+        is_new = False
+        if session is None:
+            try:
+                session, is_new = session_manager.get_or_create_session(token=None, client_ip=client_ip, touch=True)
+            except DemoCapacityExceeded as exc:
+                if is_browser_html_request(request):
+                    return get_capacity_html_response(retry_after=exc.retry_after)
+                return JSONResponse(
+                    status_code=429,
+                    headers={"Retry-After": str(int(exc.retry_after))},
+                    content={
+                        "status": "RATE_LIMITED",
+                        "error_code": "DEMO_SESSION_LIMIT_EXCEEDED",
+                        "detail": exc.detail,
+                        "retry_after_sec": int(exc.retry_after),
+                    },
+                )
+            except DemoRateLimitExceeded as exc:
+                return JSONResponse(
+                    status_code=exc.status_code,
+                    headers={"Retry-After": str(int(exc.retry_after))},
+                    content={
+                        "status": "RATE_LIMITED",
+                        "error_code": "DEMO_SESSION_LIMIT_EXCEEDED",
+                        "detail": exc.detail,
+                        "retry_after_sec": int(exc.retry_after),
+                    },
+                )
 
-    # 6. Endpoint-specific rate limiting
-    # 6a. Voice session start: 6 / min per visitor
-    norm_path = normalize_path(path)
+        response = await call_next(request)
+        is_https = is_request_https(request)
+        if is_new or token != session.token:
+            response.set_cookie(
+                key=DEMO_COOKIE_NAME,
+                value=session.token,
+                max_age=int(get_absolute_lifetime_sec()),
+                httponly=True,
+                samesite="lax",
+                secure=is_https,
+                path="/",
+            )
+        return response
+
+    # Category C: Session-dependent API endpoints
+    # (e.g. /api/patients, /api/medications, /api/voice/session/*, etc.)
+    session = session_manager.get_session(token, touch=True)
+    is_new = False
+    if session is None:
+        # Client has no cookie or expired cookie, but called an approved session-dependent route
+        try:
+            session, is_new = session_manager.get_or_create_session(token=None, client_ip=client_ip, touch=True)
+        except DemoRateLimitExceeded as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                headers={"Retry-After": str(int(exc.retry_after))},
+                content={
+                    "status": "RATE_LIMITED",
+                    "error_code": "DEMO_SESSION_LIMIT_EXCEEDED",
+                    "detail": exc.detail,
+                    "retry_after_sec": int(exc.retry_after),
+                },
+            )
+
+    # Check endpoint-specific rate limits for session
     if method == "POST" and norm_path == "/api/voice/session/start":
         allowed_start, retry_start = session.voice_start_limiter.acquire()
         if not allowed_start:
@@ -852,7 +1197,6 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
                 },
             )
 
-    # 6b. Voice turns: 15 / min per visitor
     if method == "POST" and norm_path.startswith("/api/voice/session/") and norm_path.endswith("/turn"):
         allowed_turn, retry_turn = session.voice_turn_limiter.acquire()
         if not allowed_turn:
@@ -867,7 +1211,7 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
                 },
             )
 
-    # 6c. Global inference budget: 30 / min
+    # Global inference budget check: 30 / min
     if (
         (method == "POST" and norm_path in ("/api/voice/session/start", "/api/tts/synthesize", "/api/stt/transcribe", "/api/voice/diagnostic"))
         or (method == "POST" and norm_path.startswith("/api/voice/session/") and norm_path.endswith("/turn"))
@@ -885,7 +1229,7 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
                 },
             )
 
-    # 7. Bind visitor database to ContextVar
+    # Bind visitor database to ContextVar
     with session.lock:
         session.active_requests += 1
 
@@ -897,7 +1241,6 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
         set_current_visitor_db(None, visitor_id=None)
         session_manager.finish_request(session)
 
-    # 8. Set secure anonymous session cookie if newly generated or refreshing
     is_https = is_request_https(request)
     if is_new or token != session.token:
         response.set_cookie(
@@ -910,8 +1253,7 @@ async def judge_demo_security_middleware(request: Request, call_next: Callable) 
             path="/",
         )
 
-    # 9. Enforce Cache-Control: no-store for all API responses
-    if path.startswith("/api/"):
+    if norm_path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"

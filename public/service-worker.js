@@ -69,7 +69,10 @@ self.addEventListener('fetch', (event) => {
         return response;
       });
     }).catch(() => {
-      return caches.match('/');
+      if (event.request.mode === 'navigate') {
+        return caches.match('/');
+      }
+      return new Response(null, { status: 404, statusText: 'Not Found' });
     })
   );
 });

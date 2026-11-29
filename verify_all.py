@@ -254,6 +254,16 @@ def run_judge_demo_security_tests():
     assert jd.is_route_permitted("POST", "/api/emergency/dispatch") is False, "POST /api/emergency/dispatch must be blocked"
     assert jd.is_route_permitted("GET", "/docs") is False, "GET /docs must be blocked"
 
+    # Verify session-exempt and entry route categorization
+    assert jd.is_session_exempt_route("GET", "/api/system/health") is True
+    assert jd.is_session_exempt_route("GET", "/api/models/status") is True
+    assert jd.is_session_exempt_route("GET", "/manifest.json") is True
+    assert jd.is_session_exempt_route("GET", "/assets/icons/icon-192.png") is True
+    assert jd.is_session_exempt_route("GET", "/api/patients") is False
+    assert jd.is_intentional_entry_route("GET", "/") is True
+    assert jd.is_intentional_entry_route("GET", "/index.html") is True
+    assert jd.is_intentional_entry_route("GET", "/api/system/health") is False
+
     # Verify path normalization prevents traversal
     assert jd.normalize_path("//api/patients") == "/api/patients"
     assert jd.normalize_path("/api/../api/patients") == "/api/patients"

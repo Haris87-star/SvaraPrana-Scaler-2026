@@ -1781,8 +1781,12 @@ def serve_index():
     return FileResponse(os.path.join(STATIC_DIR, "index.html"), headers=_NO_STORE_HEADERS)
 
 
+@app.get("/favicon.ico")
 @app.get("/favicon.png")
 def serve_favicon():
+    root_ico = os.path.join(BASE_DIR, "favicon.ico")
+    if os.path.exists(root_ico):
+        return FileResponse(root_ico, media_type="image/x-icon")
     root_favicon = os.path.join(BASE_DIR, "favicon.png")
     if os.path.exists(root_favicon):
         return FileResponse(root_favicon, media_type="image/png")

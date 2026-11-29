@@ -404,6 +404,11 @@ class LocalOfflineTTS(BaseTTSProvider):
                     warmed[code] = {"ready": True, "load_time_ms": self._kokoro_load_ms}
             except OfflineTTSError as exc:
                 warmed[code] = {"ready": False, "error": exc.error_code}
+        # Eagerly warm PyAV / libmp3lame encoder so first TTS request doesn't pay import/codec init overhead
+        try:
+            _encode_pcm_to_mp3_or_wav(np.zeros(240, dtype=np.float32), "mp3", TTS_SAMPLE_RATE)
+        except Exception:
+            pass
         return warmed
 
     def _get_vits_engine(self, language: str) -> Tuple[Any, Dict[str, int]]:
