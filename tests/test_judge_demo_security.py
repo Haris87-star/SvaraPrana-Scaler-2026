@@ -316,7 +316,7 @@ def test_administrative_endpoints_blocked(demo_env):
     assert client.post("/api/patients", json={"name": "Hacked"}).status_code == 403
     assert client.put("/api/patients/amma_savithri", json={"name": "Hacked"}).status_code == 403
     assert client.delete("/api/patients/amma_savithri").status_code == 403
-    assert client.patch("/api/patients/amma_savithri/languages", json={"elder_language": "hi"}).status_code == 403
+    assert client.patch("/api/patients/amma_savithri", json={"name": "Hacked"}).status_code == 403
     assert client.delete("/api/patients/amma_savithri/data").status_code == 403
 
     # Blocked: Medication create/delete
@@ -971,3 +971,82 @@ def test_overview_polling_isolation_between_visitors_without_leakage(demo_env):
     assert ov_b1.status_code == 200
     b1_confirmed = [m for m in ov_b1.json()["medications"] if m.get("adherence_state") == "CONFIRMED_TAKEN"]
     assert len(b1_confirmed) == 0, "Visitor B's overview must never leak Visitor A's confirmed medication"
+
+
+# -----------------------------------------------------------------------------
+# Test 30: Public demo language switching across all five languages and isolation
+# -----------------------------------------------------------------------------
+def test_public_demo_language_switching_across_all_five_languages_and_isolation(demo_env):
+    """Verify:
+    1. PATCH /api/patients/{id}/languages is permitted in demo mode for kn, ta, te, hi, en.
+    2. Invalid language returns HTTP 400.
+    3. Language changes are strictly isolated to the visitor's ephemeral database.
+    4. Administrative PATCH /api/patients/{id} remains strictly blocked with HTTP 403.
+    5. PATCH /api/voice/session/{session_id}/language succeeds and updates voice session.
+    """
+    client_a = demo_env()
+    client_b = demo_env()
+
+    # Visitor A establishes session
+    res_a = client_a.get("/api/patients", headers={"X-Forwarded-For": "192.168.1.10"})
+    assert res_a.status_code == 200
+    pid_a = res_a.json()["patients"][0]["id"]
+
+    # 1. Test all 5 supported Indian languages for elder_language
+    for lang in ["kn", "ta", "te", "hi", "en"]:
+        patch_res = client_a.patch(
+            f"/api/patients/{pid_a}/languages",
+            json={"elder_language": lang, "caregiver_language": "en"},
+            headers={"X-Forwarded-For": "192.168.1.10"},
+        )
+        assert patch_res.status_code == 200, f"Failed for language {lang}: {patch_res.text}"
+        data = patch_res.json()
+        assert data.get("status") == "LANGUAGES_UPDATED"
+        assert data["patient"]["language"] == lang
+
+    # 2. Reject unsupported/invalid language with HTTP 400
+    bad_res = client_a.patch(
+        f"/api/patients/{pid_a}/languages",
+        json={"elder_language": "fr"},
+        headers={"X-Forwarded-For": "192.168.1.10"},
+    )
+    assert bad_res.status_code == 400
+    assert "Unsupported elder_language" in bad_res.json().get("detail", "")
+
+    # 3. Verify visitor isolation: Visitor A set elder_language='en' (last iteration above).
+    # Visitor B gets their own patient record, which must still have the default 'kn'.
+    res_b = client_b.get("/api/patients", headers={"X-Forwarded-For": "192.168.1.20"})
+    assert res_b.status_code == 200
+    pid_b = res_b.json()["patients"][0]["id"]
+    pat_b = res_b.json()["patients"][0]
+    assert pat_b["language"] == "kn", (
+        f"Visitor B's patient language was mutated by Visitor A! Expected 'kn', got '{pat_b['language']}'"
+    )
+
+    # 4. Strict deny-by-default: Administrative PATCH /api/patients/{id} MUST be blocked with 403
+    admin_patch = client_a.patch(
+        f"/api/patients/{pid_a}",
+        json={"name": "Hacked Name"},
+        headers={"X-Forwarded-For": "192.168.1.10"},
+    )
+    assert admin_patch.status_code == 403
+    assert admin_patch.json().get("error_code") == "DEMO_ROUTE_BLOCKED"
+
+    # 5. Voice session language update succeeds in demo mode
+    start_res = client_a.post(
+        "/api/voice/session/start",
+        json={"patient_id": pid_a, "language": "kn"},
+        headers={"X-Forwarded-For": "192.168.1.10"},
+    )
+    assert start_res.status_code == 200
+    sess_id = start_res.json()["session_id"]
+
+    v_lang_res = client_a.patch(
+        f"/api/voice/session/{sess_id}/language",
+        json={"language": "hi"},
+        headers={"X-Forwarded-For": "192.168.1.10"},
+    )
+    assert v_lang_res.status_code == 200
+    v_data = v_lang_res.json()
+    assert v_data["language"] == "hi"
+    assert "assistant_reply" in v_data

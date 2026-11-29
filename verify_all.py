@@ -249,6 +249,8 @@ def run_judge_demo_security_tests():
     assert jd.is_route_permitted("GET", "/api/system/health") is True
     assert jd.is_route_permitted("GET", "/api/patients") is True
     assert jd.is_route_permitted("POST", "/api/voice/session/start") is True
+    assert jd.is_route_permitted("PATCH", "/api/patients/amma_savithri/languages") is True
+    assert jd.is_route_permitted("PATCH", "/api/patients/amma_savithri") is False, "PATCH /api/patients/{id} must be blocked"
     assert jd.is_route_permitted("POST", "/api/patients") is False, "POST /api/patients must be blocked"
     assert jd.is_route_permitted("POST", "/api/telephony/call") is False, "POST /api/telephony/call must be blocked"
     assert jd.is_route_permitted("POST", "/api/emergency/dispatch") is False, "POST /api/emergency/dispatch must be blocked"

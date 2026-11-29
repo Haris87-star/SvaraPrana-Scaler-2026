@@ -844,6 +844,8 @@ _ALLOWED_REGEX_ROUTES: List[Tuple[str, re.Pattern]] = [
     ("GET", re.compile(r"^/api/patients/[a-zA-Z0-9_\-]+$")),
     # GET /api/patients/{patient_id}/overview
     ("GET", re.compile(r"^/api/patients/[a-zA-Z0-9_\-]+/overview$")),
+    # PATCH /api/patients/{patient_id}/languages (legitimate language preference update)
+    ("PATCH", re.compile(r"^/api/patients/[a-zA-Z0-9_\-]+/languages$")),
     # POST /api/voice/session/{session_id}/turn
     ("POST", re.compile(r"^/api/voice/session/[a-zA-Z0-9_\-]+/turn$")),
     # PATCH /api/voice/session/{session_id}/language

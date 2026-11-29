@@ -3813,6 +3813,7 @@
         unlockCtx: null,
         isSyncing: false,
         syncTimer: null,
+        isChangingLanguage: false,
         recordStartedAt: 0,
         recFinishedAt: 0,
         voicedFramesCount: 0,
@@ -7422,34 +7423,51 @@
 
       async function handleElderLanguageChange(newLang) {
         const lang = normalizeSpokenLang(newLang, 'kn');
-        syncLanguageSelectors(lang, null);
-        state.diag.spokenLang = lang;
-        state.diag.sttSentLang = lang;
-        if (el('testVoiceStatusBadge')) {
-          el('testVoiceStatusBadge').className = 'badge';
-          el('testVoiceStatusBadge').textContent = t('test_voice_idle');
+        const prevLang = state.diag.spokenLang || 'kn';
+        if (lang === prevLang && !state.sessionId) {
+          return;
         }
-        renderVoiceDiagnostics();
-        renderTtsStatusBadge();
-        renderPatientHome();
+        if (state.isChangingLanguage) {
+          return;
+        }
+        state.isChangingLanguage = true;
         stopActiveSpeech();
         try {
           await apiFetch('/api/patients/' + encodeURIComponent(state.activePatientId) + '/languages', {
             method: 'PATCH',
             body: JSON.stringify({ elder_language: lang })
           });
+          syncLanguageSelectors(lang, null);
+          state.diag.spokenLang = lang;
+          state.diag.sttSentLang = lang;
+          if (el('testVoiceStatusBadge')) {
+            el('testVoiceStatusBadge').className = 'badge';
+            el('testVoiceStatusBadge').textContent = t('test_voice_idle');
+          }
+          renderVoiceDiagnostics();
+          renderTtsStatusBadge();
+          renderPatientHome();
           if (state.sessionId) {
             const updated = await apiFetch('/api/voice/session/' + encodeURIComponent(state.sessionId) + '/language', {
               method: 'PATCH',
               body: JSON.stringify({ language: lang })
             });
-            state.conversation.push({ speaker: 'assistant', text: updated.assistant_reply });
-            renderConversation();
-            speakText(updated.assistant_reply, lang);
+            if (updated && updated.assistant_reply) {
+              state.conversation.push({ speaker: 'assistant', text: updated.assistant_reply });
+              renderConversation();
+            }
           }
           showToast(t('toast_pref_saved'));
         } catch (err) {
+          syncLanguageSelectors(prevLang, null);
+          state.diag.spokenLang = prevLang;
+          state.diag.sttSentLang = prevLang;
+          renderVoiceDiagnostics();
+          renderTtsStatusBadge();
+          renderPatientHome();
           showToast(err.message, true);
+        } finally {
+          state.isChangingLanguage = false;
         }
       }
 
