@@ -55,7 +55,9 @@ PHASE7_RESUME.md
 *.db-wal
 *.db-shm
 data/
+data-*/
 model_cache/
+model_cache-*/
 
 # Audio Caches & Build Outputs
 *.wav

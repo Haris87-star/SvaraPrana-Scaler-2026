@@ -1726,6 +1726,7 @@
       <img src="assets/icons/svaraprana-mark.svg" alt="" width="32" height="32" class="brand-svg-mark"
         style="width:32px;height:32px;">
       <div class="mobile-topbar-title">SvaraPrana</div>
+      <span id="mobileDemoBadge" class="badge" style="display:none; font-size:11px; padding:2px 8px; margin-left:6px; background:rgba(200,160,90,0.22); color:#936015; border:1px solid rgba(200,160,90,0.45); border-radius:6px; font-weight:600; text-transform:uppercase; letter-spacing:0.03em;">Interactive Demo</span>
     </div>
     <select id="mobilePatientMirror" class="mobile-select" data-i18n-aria="active_elder"
       aria-label="Active Elder"></select>
@@ -1738,7 +1739,10 @@
         <div class="rail-brand">
           <img src="assets/icons/svaraprana-mark.svg" alt="" width="40" height="40" class="brand-svg-mark">
           <div>
-            <h1 class="brand-wordmark">SvaraPrana</h1>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <h1 class="brand-wordmark">SvaraPrana</h1>
+              <span id="railDemoBadge" class="badge" style="display:none; font-size:11px; padding:2px 8px; background:rgba(200,160,90,0.22); color:#936015; border:1px solid rgba(200,160,90,0.45); border-radius:6px; font-weight:600; text-transform:uppercase; letter-spacing:0.03em;">Demo</span>
+            </div>
             <p class="brand-tagline" data-i18n="tagline">Care that listens.</p>
           </div>
         </div>
@@ -1815,6 +1819,16 @@
       <main class="editorial-stage">
         <div id="connectionAlert" class="connection-alert" role="alert" data-i18n="offline_banner">
           Unable to reach the care server. Please ensure the local server is running.
+        </div>
+
+        <!-- Human-Designed Interactive Demo Banner -->
+        <div id="judgeDemoBanner" class="notice notice--demo" style="display:none; margin-bottom:18px; align-items:center; gap:12px; background:rgba(23,60,52,0.06); border:1px solid rgba(23,60,52,0.18); border-radius:12px; padding:12px 18px;" role="region" aria-label="Demo information">
+          <div style="display:flex; align-items:center; gap:10px; width:100%;">
+            <span class="badge" style="background:#173C34; color:#FFF; font-weight:600; font-size:12px; padding:3px 9px; border-radius:6px; letter-spacing:0.02em;">Interactive Demo</span>
+            <span style="font-size:13.5px; color:#173C34; font-weight:500; line-height:1.4;">
+              Interactive demonstration using fictional patient data. Please do not share real medical or personal information.
+            </span>
+          </div>
         </div>
 
         <!-- 1. PATIENT HOME (60% Voice Hero / 40% Timeline) -->
@@ -5386,6 +5400,8 @@
           state.ttsStatus = ttsStatus || health.tts || null;
           state.sttStatus = health.stt || null;
           state.modelInit = health.model_init || null;
+          state.isJudgeDemo = Boolean(health && health.security_posture && health.security_posture.judge_demo_mode);
+          renderJudgeDemoUI();
           if (state.sttStatus) {
             state.diag.modelLangConfig = state.sttStatus.ready
               ? ((state.sttStatus.model || 'whisper-small') + (state.sttStatus.multilingual ? ' · multilingual' : '') + ' · task=' + (state.sttStatus.task || 'transcribe'))
@@ -5411,6 +5427,75 @@
         } catch (err) {
           setBackendStatus(false);
           renderPatientHome();
+        }
+      }
+
+      function renderJudgeDemoUI() {
+        const isDemo = Boolean(state.isJudgeDemo);
+        const banner = el('judgeDemoBanner');
+        if (banner) banner.style.display = isDemo ? 'flex' : 'none';
+        const mobileBadge = el('mobileDemoBadge');
+        if (mobileBadge) mobileBadge.style.display = isDemo ? 'inline-block' : 'none';
+        const railBadge = el('railDemoBadge');
+        if (railBadge) railBadge.style.display = isDemo ? 'inline-block' : 'none';
+
+        if (isDemo) {
+          const retryInit = el('btnRetryModelInit');
+          if (retryInit) retryInit.style.display = 'none';
+
+          const callBtn = el('btnStartCallOrDemo');
+          if (callBtn) {
+            callBtn.disabled = true;
+            callBtn.title = 'Live phone calls disabled in demo mode';
+            callBtn.style.opacity = '0.5';
+            callBtn.style.cursor = 'not-allowed';
+          }
+
+          const shareWaBtn = el('btnShareWhatsApp');
+          if (shareWaBtn) {
+            shareWaBtn.disabled = true;
+            shareWaBtn.title = 'External messaging disabled in demo mode';
+            shareWaBtn.style.opacity = '0.5';
+            shareWaBtn.style.cursor = 'not-allowed';
+          }
+
+          const sosBtn = el('btnTriggerSOSDrill');
+          if (sosBtn) {
+            sosBtn.disabled = true;
+            sosBtn.title = 'Emergency dispatch drill disabled in demo mode';
+            sosBtn.style.opacity = '0.5';
+            sosBtn.style.cursor = 'not-allowed';
+          }
+
+          const refillBtn = el('btnRequestRefill');
+          if (refillBtn) {
+            refillBtn.disabled = true;
+            refillBtn.title = 'Refill requests disabled in demo mode';
+            refillBtn.style.opacity = '0.5';
+            refillBtn.style.cursor = 'not-allowed';
+          }
+
+          const privacyBtn = el('btnPrivacyShield');
+          if (privacyBtn) {
+            privacyBtn.disabled = true;
+            privacyBtn.title = 'Ephemeral visitor data automatically erased upon session expiry';
+            privacyBtn.style.opacity = '0.5';
+            privacyBtn.style.cursor = 'not-allowed';
+          }
+
+          const manageMeds = el('manageMedicationsPanel');
+          if (manageMeds) manageMeds.style.display = 'none';
+
+          const editForm = el('editPatientForm');
+          if (editForm) {
+            const submitBtn = editForm.querySelector('button[type="submit"]');
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.title = 'Patient editing disabled in demo mode';
+              submitBtn.style.opacity = '0.5';
+              submitBtn.style.cursor = 'not-allowed';
+            }
+          }
         }
       }
 

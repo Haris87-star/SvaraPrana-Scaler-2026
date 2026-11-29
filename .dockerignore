@@ -28,7 +28,9 @@ public/css
 public/js
 *.apk
 model_cache
+model_cache-*
 data
+data-*
 *.db
 *.sqlite*
 *.db-journal

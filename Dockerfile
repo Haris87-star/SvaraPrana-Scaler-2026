@@ -24,8 +24,9 @@ COPY dsp ./dsp
 COPY storage ./storage
 COPY voice ./voice
 COPY telephony ./telephony
+COPY security ./security
 
-RUN mkdir -p /app/data /app/model_cache
+RUN mkdir -p /app/data /app/model_cache /app/data-demo /app/model_cache-demo
 
 EXPOSE 8000
 

@@ -1,0 +1,35 @@
+# SvaraPrana (स्वरप्राण) - Secure Anonymous Public Judge Demo
+# Caddy 2.6.2 Configuration (Zero Custom Plugins Required)
+# Scaler × Wispr Flow Hackathon 2026
+
+svaraprana-demo.duckdns.org {
+    # Automatic HTTPS via Let's Encrypt / ZeroSSL
+
+    # Security headers
+    header {
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+
+    # Edge request body safety cap (4 MiB)
+    request_body {
+        max_size 4MB
+    }
+
+    # Reverse proxy to isolated demo backend container
+    reverse_proxy 127.0.0.1:8012 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+
+        transport http {
+            response_header_timeout 60s
+            dial_timeout 5s
+        }
+    }
+}

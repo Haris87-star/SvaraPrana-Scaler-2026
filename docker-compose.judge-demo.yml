@@ -1,0 +1,55 @@
+name: svaraprana-judge-demo
+
+services:
+  svaraprana-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: svaraprana-demo
+    ports:
+      - "127.0.0.1:8012:8000"
+    environment:
+      PORT: 8000
+      TZ: ${TZ:-Asia/Kolkata}
+      SVARAPRANA_JUDGE_DEMO: "true"
+      SVARAPRANA_DB_PATH: /app/data-demo/svarapraana.db
+      SVARAPRANA_DEMO_DB_DIR: /app/data-demo/demo_visitors
+      SVARAPRANA_MODEL_CACHE_DIR: /app/model_cache-demo
+      SVARAPRANA_MODEL_CACHE_SEED_DIR: /app/model_cache-seed
+      SVARAPRANA_TTS_PROVIDER: local_offline
+      SVARAPRANA_WHISPER_MODEL: small
+      SVARAPRANA_KOKORO_VARIANT: quantized
+      SVARAPRANA_SARVAM_ENABLED: "false"
+      SVARAPRANA_AUTO_INIT_MODELS: "true"
+      SVARAPRANA_PREWARM_MODELS: "true"
+      SVARAPRANA_STT_THREADS: "2"
+      SVARAPRANA_ORT_THREADS: "2"
+      SVARAPRANA_MAX_CONCURRENT_INFERENCE: "1"
+      SVARAPRANA_MAX_INFERENCE_QUEUE: "6"
+      SVARAPRANA_ALLOWED_ORIGINS: "https://svaraprana-demo.duckdns.org,http://localhost:8012,http://127.0.0.1:8012"
+      SVARAPRANA_TRUSTED_PROXIES: "127.0.0.1,::1,172.28.0.1"
+      SVARAPRANA_TRUST_DOCKER_GATEWAY: "true"
+    volumes:
+      - ./data-demo:/app/data-demo
+      - ./model_cache-demo:/app/model_cache-demo
+      - ./model_cache:/app/model_cache-seed:ro
+    networks:
+      - demo-network
+    mem_limit: 3072m
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/system/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+networks:
+  demo-network:
+    name: svaraprana-demo-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          gateway: 172.28.0.1

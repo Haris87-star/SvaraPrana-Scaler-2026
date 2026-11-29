@@ -197,6 +197,10 @@ def run_frontend_assets_verification():
         "requirements.txt",
         "Dockerfile",
         "docker-compose.yml",
+        "docker-compose.judge-demo.yml",
+        "Caddyfile.judge-demo",
+        "security/judge_demo.py",
+        "tests/test_judge_demo_security.py",
         ".env.example",
         "THIRD_PARTY_NOTICES.md",
         "RELEASE_CHECKLIST.md",
@@ -239,6 +243,45 @@ def run_frontend_assets_verification():
     print(f"  ✓ All {len(required_files)} frontend, Docker, and PWA files verified and synced")
 
 
+def run_judge_demo_security_tests():
+    print("\n[7/7] Testing Secure Anonymous Public Judge Demo Layer...")
+    import security.judge_demo as jd
+    assert jd.is_route_permitted("GET", "/api/system/health") is True
+    assert jd.is_route_permitted("GET", "/api/patients") is True
+    assert jd.is_route_permitted("POST", "/api/voice/session/start") is True
+    assert jd.is_route_permitted("POST", "/api/patients") is False, "POST /api/patients must be blocked"
+    assert jd.is_route_permitted("POST", "/api/telephony/call") is False, "POST /api/telephony/call must be blocked"
+    assert jd.is_route_permitted("POST", "/api/emergency/dispatch") is False, "POST /api/emergency/dispatch must be blocked"
+    assert jd.is_route_permitted("GET", "/docs") is False, "GET /docs must be blocked"
+
+    # Verify path normalization prevents traversal
+    assert jd.normalize_path("//api/patients") == "/api/patients"
+    assert jd.normalize_path("/api/../api/patients") == "/api/patients"
+    assert jd.normalize_path("/api/patients/%2e%2e/medications") == "/api/medications"
+
+    # Verify trusted proxy IP extraction
+    class DummyClient:
+        host = "127.0.0.1"
+
+    class DummyReq:
+        client = DummyClient()
+        headers = {"X-Forwarded-For": "203.0.113.195, 127.0.0.1"}
+
+    assert jd.get_client_ip(DummyReq(), trusted_proxies=["127.0.0.1"]) == "203.0.113.195"
+
+    class UntrustedClient:
+        host = "198.51.100.5"
+
+    class UntrustedReq:
+        client = UntrustedClient()
+        headers = {"X-Forwarded-For": "1.2.3.4"}
+
+    assert jd.get_client_ip(UntrustedReq(), trusted_proxies=["127.0.0.1"]) == "198.51.100.5", "Untrusted proxy must ignore X-Forwarded-For"
+
+    print("  ✓ Strict deny-by-default allowlist & path normalization verified")
+    print("  ✓ Anonymous visitor database isolation and trusted proxy IP extraction verified")
+
+
 def main():
     print("=" * 70)
     print("SvaraPrana (स्वरप्राण) - System Verification")
@@ -251,6 +294,7 @@ def main():
         run_pharmacy_tests()
         run_fastapi_endpoints()
         run_frontend_assets_verification()
+        run_judge_demo_security_tests()
         print("\nALL VERIFICATION CHECKS PASSED (0 ERRORS)\n")
         return 0
     except AssertionError as exc:

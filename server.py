@@ -47,7 +47,19 @@ from dsp.escalation_matrix import (
     generate_whatsapp_caregiver_digest,
 )
 from dsp.pharmacy_reconciliation import reconcile_blister_pack_velocity
-from storage.db import VALID_ADHERENCE_STATUSES, clean_text, get_db
+from security.judge_demo import (
+    JudgeDemoBodyLimitMiddleware,
+    get_max_tts_chars,
+    is_judge_demo_mode,
+    judge_demo_security_middleware,
+    validate_judge_demo_config,
+)
+from storage.db import (
+    VALID_ADHERENCE_STATUSES,
+    clean_text,
+    get_current_visitor_id,
+    get_db,
+)
 from telephony.gateway import get_telephony_gateway
 from voice.concurrency import InferenceBusyError, get_inference_coordinator
 from voice.intent_nlu import (
@@ -106,16 +118,25 @@ def _start_background_prewarm() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    validate_judge_demo_config()
     _start_background_prewarm()
     yield
 
+
+_demo_mode_active = is_judge_demo_mode()
 
 app = FastAPI(
     title="SvaraPrana Voice-First Healthcare & Telephony API",
     description="Voice-first eldercare companion with genuine acoustic analysis, multilingual NLU, SQLite persistence, and modular offline voice interfaces.",
     version="3.1.0-round2-phase1",
     lifespan=_lifespan,
+    docs_url=None if _demo_mode_active else "/docs",
+    redoc_url=None if _demo_mode_active else "/redoc",
+    openapi_url=None if _demo_mode_active else "/openapi.json",
 )
+
+app.add_middleware(JudgeDemoBodyLimitMiddleware)
+app.middleware("http")(judge_demo_security_middleware)
 
 _PROTECTED_PATH_PREFIXES = (
     "/api/patients",
@@ -142,8 +163,9 @@ async def public_deployment_access_guard(request: Request, call_next):
     """
     Allows zero-secret local demo execution while protecting patient endpoints
     when SVARAPRANA_PUBLIC_DEPLOY=true or SVARAPRANA_API_AUTH_TOKEN is configured.
+    Bypassed in SVARAPRANA_JUDGE_DEMO mode where judge demo security middleware governs access.
     """
-    if request.method == "OPTIONS":
+    if is_judge_demo_mode() or request.method == "OPTIONS":
         return await call_next(request)
 
     path = request.url.path
@@ -462,6 +484,7 @@ def get_system_health():
     concurrency = get_inference_coordinator().get_stats()
     public_deploy = os.environ.get("SVARAPRANA_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes")
     auth_configured = bool(os.environ.get("SVARAPRANA_API_AUTH_TOKEN", "").strip())
+    demo_active = is_judge_demo_mode()
     return {
         "status": "OPERATIONAL",
         "service": "SvaraPrana Voice-First Eldercare Backend",
@@ -480,12 +503,19 @@ def get_system_health():
         "security_posture": {
             "public_deploy_mode": public_deploy,
             "bearer_auth_configured": auth_configured,
+            "judge_demo_mode": demo_active,
             "unauthenticated_patient_access_blocked_in_public_mode": True,
+            "demo_isolation": "PER_VISITOR_EPHEMERAL_SQLITE" if demo_active else "SHARED_LOCAL",
         },
         "dpdp_privacy": {
             "consent_required": True,
             "audio_storage_policy": "EPHEMERAL_RAM_ZEROED_ZERO_DISK_WRITES",
             "data_deletion_endpoint": "/api/patients/{patient_id}/data",
+            "demo_notice": (
+                "Interactive demonstration using fictional patient data. Please do not share real medical or personal information."
+                if demo_active
+                else None
+            ),
         },
         "timestamp_utc": time.strftime("%Y-%m-%d %H:%M:%SZ", time.gmtime()),
     }
@@ -518,6 +548,11 @@ def get_tts_status():
 
 @app.post("/api/tts/synthesize")
 def synthesize_tts_endpoint(req: TTSSynthesizeRequest):
+    if is_judge_demo_mode() and len(req.text) > get_max_tts_chars():
+        raise HTTPException(
+            status_code=400,
+            detail=f"TTS text exceeds maximum allowed length of {get_max_tts_chars()} characters in demo mode.",
+        )
     db = get_db()
     resolved_patient_id = req.patient_id
     if req.session_id and not resolved_patient_id:
@@ -1283,6 +1318,7 @@ def _synthesize_inline_tts(
     if rest_txt and out.get("ok"):
         token = f"ttsc_{uuid.uuid4().hex[:14]}"
         ev = threading.Event()
+        current_vid = get_current_visitor_id()
         with _TTS_CONT_LOCK:
             now_mono = time.monotonic()
             expired = [k for k, v in _TTS_CONTINUATIONS.items() if now_mono > v["expires_at"]]
@@ -1294,6 +1330,7 @@ def _synthesize_inline_tts(
                 "event": ev,
                 "expires_at": now_mono + 45.0,
                 "payload": None,
+                "visitor_id": current_vid,
             }
 
         def _bg_cont() -> None:
@@ -1339,6 +1376,10 @@ def get_tts_continuation(token: str):
         entry = _TTS_CONTINUATIONS.get(token)
     if entry is None:
         return {"ok": False, "reason": "EXPIRED_OR_CONSUMED"}
+    if is_judge_demo_mode():
+        curr_vid = get_current_visitor_id()
+        if entry.get("visitor_id") and entry["visitor_id"] != curr_vid:
+            raise HTTPException(status_code=404, detail="TTS continuation not found")
     entry["event"].wait(timeout=15.0)
     with _TTS_CONT_LOCK:
         popped = _TTS_CONTINUATIONS.pop(token, None)

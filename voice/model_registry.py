@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -316,6 +317,34 @@ def download_and_verify_spec(
     for rel_file, min_size in spec.required_files.items():
         dst = target_dir / rel_file
         pinned = spec.pinned_files.get(rel_file)
+
+        # Support reusing existing cached model files from seed directory before network download
+        if not force and not dst.is_file():
+            seed_env = os.getenv("SVARAPRANA_MODEL_CACHE_SEED_DIR", "").strip()
+            seed_candidates: List[Path] = []
+            if seed_env:
+                seed_candidates.append(Path(seed_env))
+            for fallback in [Path("/app/model_cache-seed"), Path("/app/model_cache"), PROJECT_ROOT / "model_cache"]:
+                if fallback.is_dir() and fallback.resolve() != root.resolve() and fallback not in seed_candidates:
+                    seed_candidates.append(fallback)
+
+            for s_dir in seed_candidates:
+                s_file = s_dir / spec.rel_dir / rel_file
+                if s_file.is_file():
+                    valid_seed = False
+                    if pinned is not None:
+                        exp_bytes, exp_sha = pinned
+                        if s_file.stat().st_size == exp_bytes and sha256_file(s_file) == exp_sha:
+                            valid_seed = True
+                    elif s_file.stat().st_size >= min_size:
+                        valid_seed = True
+
+                    if valid_seed:
+                        emit(f"  [seed] Reusing cached {rel_file} from {s_dir}")
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(s_file, dst)
+                        break
+
         if not force and dst.is_file():
             if pinned is not None:
                 exp_bytes, exp_sha = pinned

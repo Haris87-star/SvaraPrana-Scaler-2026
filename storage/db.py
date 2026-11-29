@@ -1529,15 +1529,41 @@ class DatabaseManager:
             }
 
 
+import contextvars
+
 _default_db: Optional[DatabaseManager] = None
+_current_visitor_db: contextvars.ContextVar[Optional[DatabaseManager]] = contextvars.ContextVar("current_visitor_db", default=None)
+_current_visitor_id: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("current_visitor_id", default=None)
 _SESSION_LOCKS_GUARD = threading.Lock()
 _SESSION_LOCKS: Dict[str, threading.RLock] = {}
+
+
+def set_current_visitor_db(db: Optional[DatabaseManager], visitor_id: Optional[str] = None) -> None:
+    _current_visitor_db.set(db)
+    _current_visitor_id.set(visitor_id)
+
+
+def get_current_visitor_id() -> Optional[str]:
+    return _current_visitor_id.get()
+
+
+def get_current_visitor_db() -> Optional[DatabaseManager]:
+    return _current_visitor_db.get()
 
 
 def get_db(db_path: Optional[str] = None) -> DatabaseManager:
     global _default_db
     if db_path is not None:
         return DatabaseManager(db_path=db_path)
+    visitor_db = _current_visitor_db.get()
+    if visitor_db is not None:
+        return visitor_db
+    from security.judge_demo import is_judge_demo_mode
+    if is_judge_demo_mode():
+        raise RuntimeError(
+            "FAIL CLOSED: No active visitor database in Judge Demo mode. "
+            "Direct access to private database is strictly prohibited."
+        )
     if _default_db is None:
         _default_db = DatabaseManager()
     return _default_db
